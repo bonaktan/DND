@@ -29,23 +29,18 @@ setup_pre_commit() {
 }
 
 case "${1-}" in
-    ''|build|test|run)
+    build|test)
         setup_pre_commit
         ./gradlew :app:spotlessApply || exit $?
         ;;
 esac
 
-if [ "$#" -eq 0 ]; then
-    ./gradlew build :app:installDist || exit $?
-    set -- run
-fi
-
-case "$1" in
+case "${1-run}" in
     build) exec ./gradlew build :app:installDist ;;
     test) exec ./gradlew test ;;
     -h|--help)
         echo "Usage: ./run [build|test|run|-h|--help]"
-        echo "  No command builds and runs the app."
+        echo "  With no command, starts the built app."
         echo "  build: build and prepare the app; test: run tests; run: start the built app."
         exit 0
         ;;

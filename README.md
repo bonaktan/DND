@@ -7,17 +7,16 @@ From the project root:
 | --- | --- | --- |
 | Build and prepare the app | `./run build` | `.\run.bat build` |
 | Run tests | `./run test` | `.\run.bat test` |
-| Run the built app | `./run run` | `.\run.bat run` |
-| Build and run | `./run` | `.\run.bat` |
+| Run the built app | `./run` or `./run run` | `.\run.bat` or `.\run.bat run` |
 | Show help | `./run --help` | `.\run.bat --help` |
 
-Use JDK 25 for development. Gradle pins the compiler and test runtime to Java 25. The repository launchers apply Spotless formatting to Java sources before building, testing, or running. The `run` command uses the existing build. Build again after changing the source. `-h` also shows help.
+Use JDK 25 to build and test. The repository launchers apply Spotless formatting before either command. To start an existing build, a Java 25 runtime is sufficient. Point `JAVA_HOME` at the runtime folder or make `java` available on `PATH`. Run the `build` command before launching from a fresh checkout and after changing the source. `-h` also shows help.
 
 On Linux, arguments after `./run run` are passed to the app. On Windows, pass application arguments directly to `app\build\install\app\bin\app.bat`.
 
 ## Pre-commit Java formatting
 
-The first build, test, or launch through `./run` enables the repository’s pre-commit hook in that clone. The runner preserves a configured hooks path and any installed Git hooks. To enable the hook manually on a clone with no existing hooks, run `git config --local core.hooksPath .githooks`.
+The first build or test through `./run` enables the repository’s pre-commit hook in that clone. The runner preserves a configured hooks path and any installed Git hooks. To enable the hook manually on a clone with no existing hooks, run `git config --local core.hooksPath .githooks`.
 
 The hook runs Spotless on staged Java sources and stages any formatting fixes. If a file needs formatting and also contains unstaged edits, the hook stops the commit and leaves those edits in place. Commits without staged Java changes skip Spotless.
 
