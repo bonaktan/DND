@@ -72,5 +72,6 @@
         "Placeholder2.tsx",
         "Placeholder.tsx",
         "TestingMap"
-    ]
+    ],
+    "tileset.lastUsedFormat": "tsx"
 }

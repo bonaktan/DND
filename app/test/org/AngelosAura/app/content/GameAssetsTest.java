@@ -1,6 +1,9 @@
 package org.AngelosAura.app.content;
 
+import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -17,21 +20,52 @@ import org.junit.jupiter.api.io.TempDir;
 final class GameAssetsTest {
     @Test
     void shippedAssetsPassStartupValidation() {
-        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")));
-        assertTrue(assets.tuning().keySet().containsAll(GameTuning.SETTINGS));
+        assertDoesNotThrow(() -> GameAssets.load(Path.of(System.getProperty("dnd.assets"))));
     }
 
     @Test
-    void selectingTestingMapLoadsItsOwnPathAndSpawnRules() {
-        Path root = Path.of(System.getProperty("dnd.assets"));
-        var village = GameAssets.load(root);
-        var testing = GameAssets.load(root, "testing");
+    void selectedMapAppliesItsOwnOverrides(@TempDir Path root) throws IOException {
+        Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
+        Path sourceMap = GameAssets.load(shippedRoot).map();
+        Path baseMap = Files.copy(sourceMap, root.resolve("base.tmx"));
+        Path alternateMap = Files.copy(sourceMap, root.resolve("alternate.tmx"));
+        Path texturePath = Path.of("textures/mobs/cat.png");
+        Files.createDirectories(root.resolve(texturePath).getParent());
+        Path texture = Files.copy(shippedRoot.resolve(texturePath), root.resolve(texturePath));
 
-        assertEquals(root.resolve("map/TheVillage.tmx"), village.map());
-        assertTrue(village.spawnCat());
-        assertEquals(root.resolve("map/TestingMap.tmx"), testing.map());
-        assertFalse(testing.spawnCat());
-        assertEquals(village.tuning(), testing.tuning());
+        int baseSpeed = 6;
+        int alternateSpeed = 9;
+        Path mobs = Files.createDirectory(root.resolve("mobs"));
+        Files.writeString(mobs.resolve("cat.json"), "{\"speed\": %d}".formatted(baseSpeed));
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {
+                  "startMap": "base",
+                  "maps": {
+                    "base": {"tmx": "base.tmx"},
+                    "alternate": {
+                      "tmx": "alternate.tmx",
+                      "spawnCat": false,
+                      "catSpeed": %d
+                    }
+                  }
+                }
+                """
+                        .formatted(alternateSpeed));
+
+        var base = GameAssets.load(root);
+        var alternate = GameAssets.load(root, "alternate");
+
+        assertEquals(baseMap, base.map());
+        assertTrue(base.spawnCat());
+        assertEquals(texture, base.playerTexture());
+        assertEquals(texture, base.catTexture());
+        assertEquals(baseSpeed, base.tuning().get(CAT_SPEED));
+        assertEquals(RENDER_FPS.defaultValue(), new GameTuning(base.tuning()).get(RENDER_FPS));
+        assertEquals(alternateMap, alternate.map());
+        assertFalse(alternate.spawnCat());
+        assertEquals(alternateSpeed, alternate.tuning().get(CAT_SPEED));
     }
 
     @Test
@@ -39,10 +73,9 @@ final class GameAssetsTest {
         Path root = Path.of(System.getProperty("dnd.assets"));
         var exception =
                 assertThrows(
-                        IllegalArgumentException.class, () -> GameAssets.load(root, "missing"));
-        assertTrue(exception.getMessage().contains("Unknown map 'missing'"));
-        assertTrue(exception.getMessage().contains("village"));
-        assertTrue(exception.getMessage().contains("testing"));
+                        IllegalArgumentException.class, () -> GameAssets.load(root, "<missing>"));
+        assertTrue(exception.getMessage().contains("Unknown map '<missing>'"));
+        assertTrue(exception.getMessage().contains("available maps:"));
     }
 
     @Test

@@ -1,5 +1,5 @@
 {
-  "texture": "textures/cat.png",
+  "texture": "textures/mobs/cat.png",
   "speed": 8,
   "acceleration": 60,
   "deceleration": 75

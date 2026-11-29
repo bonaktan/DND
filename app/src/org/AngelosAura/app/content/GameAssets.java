@@ -80,8 +80,8 @@ public record GameAssets(
         tuning.putAll(map.tuning());
         return new GameAssets(
                 map.path(),
-                player.reference(root, "texture", "textures/cat.png"),
-                cat.reference(root, "texture", "textures/cat.png"),
+                player.reference(root, "texture", "textures/mobs/cat.png"),
+                cat.reference(root, "texture", "textures/mobs/cat.png"),
                 map.spawnCat(),
                 map.spawnAreaSize(),
                 tuning);
