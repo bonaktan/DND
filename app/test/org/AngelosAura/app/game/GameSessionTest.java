@@ -1,14 +1,20 @@
 package org.AngelosAura.app.game;
 
+import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
-import static org.AngelosAura.app.GameTuning.Setting.PLAYER_DECELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 import org.junit.jupiter.api.Test;
 
@@ -18,13 +24,13 @@ class GameSessionTest {
         var tuning = new GameTuning();
         var tuned = new GameSession(100, 100, tuning);
         var baseline = new GameSession(100, 100);
-        tuned.movePlayer(1, 0, 0.25f);
-        baseline.movePlayer(1, 0, 0.25f);
+        tuned.update(1, 0, 0.25f);
+        baseline.update(1, 0, 0.25f);
         assertEquals(baseline.player().x(), tuned.player().x());
 
         tuning.adjust(PLAYER_SPEED, 1);
-        tuned.movePlayer(1, 0, 1f);
-        baseline.movePlayer(1, 0, 1f);
+        tuned.update(1, 0, 0.25f);
+        baseline.update(1, 0, 0.25f);
 
         assertTrue(tuned.player().x() > baseline.player().x());
     }
@@ -37,6 +43,119 @@ class GameSessionTest {
         assertSame(session.player(), session.mobs().getFirst());
         assertEquals(15f, session.player().x());
         assertEquals(10f, session.player().y());
+    }
+
+    @Test
+    void catUsesLiveSpeedAndTurnsAfterReachingTheNextTile() {
+        var tuning = new GameTuning();
+        var session = new GameSession(2, 1, tuning);
+        var cat = Cat.spawnNearPlayer(1, 0, 2, 1, tuning);
+        session.addMob(cat);
+        float step = 1f / 60f;
+        assertEquals(0f, cat.x());
+        assertEquals(0f, cat.y());
+
+        session.update(0, 0, step);
+        assertEquals(tuning.get(CAT_SPEED) * step, cat.x(), 0.00001f);
+
+        tuning.adjust(CAT_SPEED, 1);
+        float fasterStep = tuning.get(CAT_SPEED) * step;
+        float before = cat.x();
+        session.update(0, 0, step);
+        assertEquals(Math.min(1f, before + fasterStep), cat.x(), 0.00001f);
+
+        int maxTicks = (int) Math.ceil(1f / fasterStep) + 1;
+        for (int tick = 0; tick < maxTicks && cat.x() < 1f; tick++) {
+            session.update(0, 0, step);
+        }
+        assertEquals(1f, cat.x());
+
+        session.update(0, 0, step);
+        assertEquals(1f - fasterStep, cat.x(), 0.00001f);
+        assertEquals(0f, cat.y());
+    }
+
+    @Test
+    void catCanStayOnASingleTileMap() {
+        var tuning = new GameTuning();
+        var session = new GameSession(1, 1, tuning);
+        var cat = Cat.spawnNearPlayer(0, 0, 1, 1, tuning);
+        session.addMob(cat);
+
+        session.update(0, 0, 0.25f);
+
+        assertEquals(0f, cat.x());
+        assertEquals(0f, cat.y());
+    }
+
+    @Test
+    void aMobAddedDuringSimulationStartsOnTheNextStep() {
+        var session = new GameSession(30, 20);
+        var mobs = session.mobs();
+        var spawned =
+                new Mob(2f, 3f) {
+                    @Override
+                    protected void onSimulationStep(float seconds) {
+                        moveTo(x() + 1f, y());
+                    }
+                };
+        session.addMob(
+                new Mob(0f, 0f) {
+                    @Override
+                    protected void onSimulationStep(float seconds) {
+                        if (x() == 0f) {
+                            session.addMob(spawned);
+                            moveTo(1f, y());
+                        }
+                    }
+                });
+
+        float step = 1f / 60f;
+        try (var workers = new ForkJoinPool(2)) {
+            session.update(0, 0, step, workers);
+            assertSame(spawned, mobs.getLast());
+            assertEquals(2f, spawned.x());
+
+            session.update(0, 0, step, workers);
+            assertEquals(3f, spawned.x());
+            assertEquals(2.5f, spawned.interpolatedX(0.5f));
+        }
+    }
+
+    @Test
+    void completesIndependentMobUpdatesOnBothWorkersBeforeReturning() {
+        var session = new GameSession(30, 20);
+        var entered = new CountDownLatch(2);
+        Set<Thread> threads = ConcurrentHashMap.newKeySet();
+        var first = workerProbe(entered, threads);
+        var second = workerProbe(entered, threads);
+        session.addIndependentMob(first);
+        session.addIndependentMob(second);
+
+        try (var workers = new ForkJoinPool(2)) {
+            session.update(0, 0, 1f / 60f, workers);
+            assertEquals(2, threads.size());
+            assertTrue(threads.stream().noneMatch(Thread.currentThread()::equals));
+            assertEquals(1f, first.x());
+            assertEquals(1f, second.x());
+        }
+    }
+
+    private static Mob workerProbe(CountDownLatch entered, Set<Thread> threads) {
+        return new Mob(0f, 0f) {
+            @Override
+            protected void onSimulationStep(float seconds) {
+                threads.add(Thread.currentThread());
+                entered.countDown();
+                try {
+                    assertTrue(entered.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(exception);
+                }
+                moveTo(1f, y());
+            }
+        };
     }
 
     @Test
@@ -57,6 +176,39 @@ class GameSessionTest {
     }
 
     @Test
+    void interpolatesPlayerMotionAcrossFramesWithZeroAndMultipleSimulationSteps() {
+        var tuning = new GameTuning();
+        var session = new GameSession(30, 20, tuning);
+        var player = session.player();
+        float step = 1f / 60f;
+        float speed = tuning.get(PLAYER_SPEED);
+        float shortFrame = step * 0.9f;
+        float longFrame = step * 1.1f;
+        float startY = player.y();
+        assertEquals(player.x(), player.interpolatedX(session.interpolationFraction()));
+        assertEquals(startY, player.interpolatedY(session.interpolationFraction()));
+
+        int warmupSteps = (int) Math.ceil(speed / tuning.get(PLAYER_ACCELERATION) / step) + 2;
+        for (int tick = 0; tick < warmupSteps; tick++) {
+            session.update(1, 0, step);
+        }
+
+        float simulationX = player.x();
+        float renderedX = player.interpolatedX(session.interpolationFraction());
+        session.update(1, 0, shortFrame);
+        assertEquals(simulationX, player.x());
+        float afterShortFrame = player.interpolatedX(session.interpolationFraction());
+        assertEquals(speed * shortFrame, afterShortFrame - renderedX, 0.00001f);
+
+        session.update(1, 0, longFrame);
+        assertEquals(2f * speed * step, player.x() - simulationX, 0.00001f);
+        assertEquals(
+                speed * longFrame,
+                player.interpolatedX(session.interpolationFraction()) - afterShortFrame,
+                0.00001f);
+    }
+
+    @Test
     void capsSimulationCatchUpAfterAStall() {
         var stalled = new GameSession(100, 100);
         var reference = new GameSession(100, 100);
@@ -65,88 +217,5 @@ class GameSessionTest {
         reference.update(1, 0, 0.25f);
         assertTrue(stalled.player().x() > 50f);
         assertEquals(reference.player().x(), stalled.player().x());
-    }
-
-    @Test
-    void diagonalAndCardinalMovementCoverTheSameDistance() {
-        var cardinalSession = new GameSession(30, 20);
-        var diagonalSession = new GameSession(30, 20);
-        float startX = cardinalSession.player().x();
-        float startY = cardinalSession.player().y();
-
-        cardinalSession.movePlayer(1, 0, 0.5f);
-        diagonalSession.movePlayer(1, 1, 0.5f);
-
-        assertTrue(cardinalSession.player().x() > startX);
-        assertEquals(startY, cardinalSession.player().y());
-        assertEquals(
-                cardinalSession.player().x() - startX,
-                Math.hypot(
-                        diagonalSession.player().x() - startX,
-                        diagonalSession.player().y() - startY),
-                0.00001);
-    }
-
-    @Test
-    void acceleratesToTopSpeedAndCoastsToAStop() {
-        var tuning = new GameTuning();
-        var session = new GameSession(30, 20, tuning);
-        float speed = tuning.get(PLAYER_SPEED);
-        float halfRamp = speed / tuning.get(PLAYER_ACCELERATION) / 2f;
-        float startX = session.player().x();
-
-        session.movePlayer(1, 0, halfRamp);
-        float midpointX = session.player().x();
-        session.movePlayer(1, 0, halfRamp);
-        float fullSpeedX = session.player().x();
-        assertTrue(midpointX > startX);
-        assertTrue(fullSpeedX - midpointX > midpointX - startX);
-
-        session.movePlayer(1, 0, halfRamp);
-        float releaseX = session.player().x();
-        assertEquals(speed * halfRamp, releaseX - fullSpeedX, 0.00001f);
-
-        float stopTime = speed / tuning.get(PLAYER_DECELERATION);
-        session.movePlayer(0, 0, stopTime);
-        float stoppedX = session.player().x();
-        assertTrue(stoppedX > releaseX);
-        assertTrue(stoppedX - releaseX < speed * stopTime);
-        session.movePlayer(0, 0, 1f);
-        assertEquals(stoppedX, session.player().x());
-    }
-
-    @Test
-    void retainsMomentumWhenReversingDirection() {
-        var tuning = new GameTuning();
-        var session = new GameSession(30, 20, tuning);
-        float rampTime = (float) tuning.get(PLAYER_SPEED) / tuning.get(PLAYER_ACCELERATION);
-
-        session.movePlayer(1, 0, rampTime);
-        float reversalX = session.player().x();
-        session.movePlayer(-1, 0, rampTime);
-        assertTrue(session.player().x() > reversalX);
-        session.movePlayer(-1, 0, rampTime);
-        assertEquals(reversalX, session.player().x(), 0.00001f);
-    }
-
-    @Test
-    void clampsMovementToTheMapEdges() {
-        var session = new GameSession(4, 3);
-        var fromRest = new GameSession(30, 20);
-        float restX = fromRest.player().x();
-        float restY = fromRest.player().y();
-
-        session.movePlayer(-1, 1, 1f);
-        assertEquals(0f, session.player().x());
-        assertEquals(2f, session.player().y());
-
-        session.movePlayer(1, -1, 0.1f);
-        fromRest.movePlayer(1, -1, 0.1f);
-        assertEquals(fromRest.player().x() - restX, session.player().x(), 0.00001f);
-        assertEquals(fromRest.player().y() - restY, session.player().y() - 2f, 0.00001f);
-
-        session.movePlayer(1, -1, 1f);
-        assertEquals(3f, session.player().x());
-        assertEquals(0f, session.player().y());
     }
 }

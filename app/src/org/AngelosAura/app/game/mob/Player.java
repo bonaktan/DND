@@ -8,14 +8,41 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
 
 public final class Player extends Mob {
+    private final int columns;
+    private final int rows;
+    private final GameTuning tuning;
+    private int inputX;
+    private int inputY;
+    private int pendingMoveX;
+    private int pendingMoveY;
     private float velocityX;
     private float velocityY;
 
-    public Player(float x, float y) {
+    public Player(float x, float y, int columns, int rows, GameTuning tuning) {
         super(x, y);
+        this.columns = columns;
+        this.rows = rows;
+        this.tuning = tuning;
     }
 
-    public void move(int dx, int dy, float seconds, int columns, int rows, GameTuning tuning) {
+    public void setMovementInput(int dx, int dy) {
+        inputX = dx;
+        inputY = dy;
+        // Keep a movement input that begins and ends between simulation updates.
+        if (dx != 0 || dy != 0) {
+            pendingMoveX = dx;
+            pendingMoveY = dy;
+        }
+    }
+
+    @Override
+    protected void onSimulationStep(float seconds) {
+        boolean hasPendingMove = pendingMoveX != 0 || pendingMoveY != 0;
+        int dx = hasPendingMove ? pendingMoveX : inputX;
+        int dy = hasPendingMove ? pendingMoveY : inputY;
+        pendingMoveX = 0;
+        pendingMoveY = 0;
+
         float inputLength = (float) Math.hypot(dx, dy);
         float speedPerInput = tuning.get(PLAYER_SPEED) / Math.max(1f, inputLength);
         float targetX = dx * speedPerInput;

@@ -1,0 +1,116 @@
+package org.AngelosAura.app.content;
+
+import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
+import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import org.AngelosAura.app.GameTuning;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+final class GameAssetsTest {
+    @Test
+    void shippedAssetsPassStartupValidation() {
+        assertDoesNotThrow(() -> GameAssets.load(Path.of(System.getProperty("dnd.assets"))));
+    }
+
+    @Test
+    void selectedMapAppliesItsOwnOverrides(@TempDir Path root) throws IOException {
+        Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
+        Path sourceMap = GameAssets.load(shippedRoot).map();
+        Path baseMap = Files.copy(sourceMap, root.resolve("base.tmx"));
+        Path alternateMap = Files.copy(sourceMap, root.resolve("alternate.tmx"));
+        Path texturePath = Path.of("textures/mobs/cat.png");
+        Files.createDirectories(root.resolve(texturePath).getParent());
+        Path texture = Files.copy(shippedRoot.resolve(texturePath), root.resolve(texturePath));
+
+        int baseSpeed = 6;
+        int alternateSpeed = 9;
+        Path mobs = Files.createDirectory(root.resolve("mobs"));
+        Files.writeString(mobs.resolve("cat.json"), "{\"speed\": %d}".formatted(baseSpeed));
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {
+                  "startMap": "base",
+                  "maps": {
+                    "base": {"tmx": "base.tmx"},
+                    "alternate": {
+                      "tmx": "alternate.tmx",
+                      "spawnCat": false,
+                      "catSpeed": %d
+                    }
+                  }
+                }
+                """
+                        .formatted(alternateSpeed));
+
+        var base = GameAssets.load(root);
+        var alternate = GameAssets.load(root, "alternate");
+
+        assertEquals(baseMap, base.map());
+        assertTrue(base.spawnCat());
+        assertEquals(texture, base.playerTexture());
+        assertEquals(texture, base.catTexture());
+        assertEquals(baseSpeed, base.tuning().get(CAT_SPEED));
+        assertEquals(RENDER_FPS.defaultValue(), new GameTuning(base.tuning()).get(RENDER_FPS));
+        assertEquals(alternateMap, alternate.map());
+        assertFalse(alternate.spawnCat());
+        assertEquals(alternateSpeed, alternate.tuning().get(CAT_SPEED));
+    }
+
+    @Test
+    void unknownMapReportsAvailableIds() {
+        Path root = Path.of(System.getProperty("dnd.assets"));
+        var exception =
+                assertThrows(
+                        IllegalArgumentException.class, () -> GameAssets.load(root, "<missing>"));
+        assertTrue(exception.getMessage().contains("Unknown map '<missing>'"));
+        assertTrue(exception.getMessage().contains("available maps:"));
+    }
+
+    @Test
+    void invalidMapOverrideIdentifiesMapAndField(@TempDir Path root) throws IOException {
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {"maps":{"village":{"tmx":"map/TheVillage.tmx","catSpeed":0}}}
+                """);
+        var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+        assertTrue(exception.getMessage().contains("game.json: maps.village: catSpeed:"));
+    }
+
+    @Test
+    void tuningResetsToAuthoredValue() {
+        int authoredSpeed = PLAYER_SPEED.defaultValue() + 1;
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, authoredSpeed));
+
+        assertEquals(authoredSpeed, tuning.get(PLAYER_SPEED));
+        tuning.adjust(PLAYER_SPEED, -1);
+        assertEquals(PLAYER_SPEED.defaultValue(), tuning.get(PLAYER_SPEED));
+        tuning.reset(PLAYER_SPEED);
+        assertEquals(authoredSpeed, tuning.get(PLAYER_SPEED));
+    }
+
+    @Test
+    void invalidMobSettingIdentifiesItsFileAndField(@TempDir Path root) throws IOException {
+        Path file = Files.createDirectory(root.resolve("mobs")).resolve("cat.json");
+        Files.writeString(
+                file,
+                """
+                {"speed": 0}
+                """);
+
+        var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+        assertTrue(exception.getMessage().contains(file + ": speed:"));
+    }
+}

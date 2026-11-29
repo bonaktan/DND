@@ -20,18 +20,18 @@ class WorldCameraTest {
         int tileSize = 32;
 
         camera.positionForRender(tileSize);
-        assertEquals(100f, camera.x());
-        assertEquals(100f + 1f / tileSize, camera.y());
-
-        tuning.adjust(CAMERA_PIXEL_SNAP, -1);
-        camera.positionForRender(tileSize);
         assertEquals(camera.centerX(), camera.x());
         assertEquals(camera.centerY(), camera.y());
 
-        tuning.reset(CAMERA_PIXEL_SNAP);
+        tuning.adjust(CAMERA_PIXEL_SNAP, 1);
         camera.positionForRender(tileSize);
         assertEquals(100f, camera.x());
         assertEquals(100f + 1f / tileSize, camera.y());
+
+        tuning.reset(CAMERA_PIXEL_SNAP);
+        camera.positionForRender(tileSize);
+        assertEquals(camera.centerX(), camera.x());
+        assertEquals(camera.centerY(), camera.y());
     }
 
     @Test

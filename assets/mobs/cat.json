@@ -1,0 +1,5 @@
+{
+  "texture": "textures/mobs/cat.png",
+  "speed": 4,
+  "spawnAreaSize": 15
+}
