@@ -16,7 +16,7 @@ public abstract class Mob {
         return y;
     }
 
-    final void moveTo(float x, float y) {
+    protected final void moveTo(float x, float y) {
         this.x = x;
         this.y = y;
     }

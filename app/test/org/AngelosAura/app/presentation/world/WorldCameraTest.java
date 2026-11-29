@@ -1,6 +1,9 @@
 package org.AngelosAura.app.presentation.world;
 
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_DEADZONE_PERCENT;
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_FOLLOW_MILLIS;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_PADDING_PERCENT;
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_PIXEL_SNAP;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_COLUMNS;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_ROWS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -10,6 +13,27 @@ import org.AngelosAura.app.GameTuning;
 import org.junit.jupiter.api.Test;
 
 class WorldCameraTest {
+    @Test
+    void canTogglePixelSnappingOnARunningCamera() {
+        var tuning = new GameTuning();
+        var camera = new WorldCamera(100.01f, 100.02f, 200, 200, tuning);
+        int tileSize = 32;
+
+        camera.positionForRender(tileSize);
+        assertEquals(100f, camera.x());
+        assertEquals(100f + 1f / tileSize, camera.y());
+
+        tuning.adjust(CAMERA_PIXEL_SNAP, -1);
+        camera.positionForRender(tileSize);
+        assertEquals(camera.centerX(), camera.x());
+        assertEquals(camera.centerY(), camera.y());
+
+        tuning.reset(CAMERA_PIXEL_SNAP);
+        camera.positionForRender(tileSize);
+        assertEquals(100f, camera.x());
+        assertEquals(100f + 1f / tileSize, camera.y());
+    }
+
     @Test
     void expandsTheViewToMatchWideAndTallScreens() {
         int minColumns = CAMERA_VIEW_COLUMNS.defaultValue();
@@ -59,8 +83,45 @@ class WorldCameraTest {
     }
 
     @Test
-    void followsTargetsInTheInterior() {
-        assertEquals(50.5f, boundedCenter(50f, 45, 100));
+    void pansOnlyToTheDeadzoneEdgeAndHoldsWhenTheTargetReturns() {
+        var tuning = new GameTuning();
+        var camera = new WorldCamera(100f, 100f, 200, 200, tuning);
+        float startX = camera.centerX();
+        float startY = camera.centerY();
+        float halfDeadzone = tuning.get(CAMERA_DEADZONE_PERCENT) / 200f;
+        float halfWidth = camera.viewColumns() * halfDeadzone;
+        float halfHeight = camera.viewRows() * halfDeadzone;
+        float followSeconds = tuning.get(CAMERA_FOLLOW_MILLIS) / 1000f;
+
+        camera.follow(100f + halfWidth / 2f, 100f - halfHeight / 2f, followSeconds);
+        assertEquals(startX, camera.centerX());
+        assertEquals(startY, camera.centerY());
+
+        camera.follow(100f + halfWidth * 1.5f, 100f - halfHeight * 1.5f, followSeconds);
+        assertEquals(startX + halfWidth / 2f, camera.centerX(), 0.00001f);
+        assertEquals(startY - halfHeight / 2f, camera.centerY(), 0.00001f);
+
+        float pannedX = camera.centerX();
+        float pannedY = camera.centerY();
+        camera.follow(100f, 100f, followSeconds);
+        assertEquals(pannedX, camera.centerX());
+        assertEquals(pannedY, camera.centerY());
+    }
+
+    @Test
+    void stopsAnInProgressPanWhenTheTargetReentersTheDeadzone() {
+        var tuning = new GameTuning();
+        var camera = new WorldCamera(100f, 100f, 200, 200, tuning);
+        float startX = camera.centerX();
+        float deadzoneWidth = camera.viewColumns() * tuning.get(CAMERA_DEADZONE_PERCENT) / 100f;
+        float followSeconds = tuning.get(CAMERA_FOLLOW_MILLIS) / 1000f;
+
+        camera.follow(100f + deadzoneWidth, 100f, followSeconds / 4f);
+        float pannedX = camera.centerX();
+        assertTrue(pannedX > startX);
+
+        camera.follow(100f, 100f, followSeconds);
+        assertEquals(pannedX, camera.centerX());
     }
 
     @Test

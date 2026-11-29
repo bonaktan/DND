@@ -13,9 +13,6 @@ import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 
 public final class GameApplication extends ApplicationAdapter {
-    private static final float SIMULATION_STEP_SECONDS = 1f / 60f;
-    private static final float MAX_CATCH_UP_SECONDS = 0.25f;
-
     private final DesktopWindow desktopWindow;
     private final GameTuning tuning = new GameTuning();
     private final RenderTimeAverage renderTimeAverage = new RenderTimeAverage();
@@ -27,9 +24,6 @@ public final class GameApplication extends ApplicationAdapter {
     private boolean showEnvironment;
     private boolean showTuning;
     private int selectedTuningIndex;
-    private float simulationTime;
-    private int pendingMoveX;
-    private int pendingMoveY;
 
     public GameApplication(DesktopWindow desktopWindow) {
         this.desktopWindow = desktopWindow;
@@ -65,12 +59,12 @@ public final class GameApplication extends ApplicationAdapter {
 
         float dt = Gdx.graphics.getDeltaTime();
         long simulationStart = showPerformance ? System.nanoTime() : 0;
-        updateMovement(dt);
+        updateSimulation(dt);
         long renderStart = System.nanoTime();
 
         var player = gameSession.player();
         camera.follow(player.x(), player.y(), dt);
-        worldRenderer.render(camera, player.x(), player.y());
+        worldRenderer.render(camera, gameSession.mobs());
         long averageRenderNanos = renderTimeAverage.record(renderStart, System.nanoTime());
 
         if (showPerformance || showEnvironment || showTuning) {
@@ -138,7 +132,7 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
-    private void updateMovement(float dt) {
+    private void updateSimulation(float dt) {
         int dx = 0;
         int dy = 0;
         if (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
@@ -153,23 +147,7 @@ public final class GameApplication extends ApplicationAdapter {
         if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
             dy--;
         }
-        // Keep a movement input that begins and ends between simulation updates.
-        if (dx != 0 || dy != 0) {
-            pendingMoveX = dx;
-            pendingMoveY = dy;
-        }
-
-        simulationTime = Math.min(simulationTime + dt, MAX_CATCH_UP_SECONDS);
-        int moveX = pendingMoveX;
-        int moveY = pendingMoveY;
-        while (simulationTime >= SIMULATION_STEP_SECONDS) {
-            gameSession.movePlayer(moveX, moveY, SIMULATION_STEP_SECONDS);
-            simulationTime -= SIMULATION_STEP_SECONDS;
-            pendingMoveX = 0;
-            pendingMoveY = 0;
-            moveX = dx;
-            moveY = dy;
-        }
+        gameSession.update(dx, dy, dt);
     }
 
     @Override
