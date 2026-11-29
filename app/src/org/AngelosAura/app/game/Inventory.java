@@ -1,0 +1,34 @@
+package org.AngelosAura.app.game;
+
+public class Inventory {
+    Item[] items = new Item[8]; // how do we define null
+    Item selectedItem;
+
+    public void addItem(Item item) {
+
+        boolean found = false;
+        int emptySlot = -1;
+
+        for(int i = 0; i < items.size(); i++){
+            Item storedItem = items.get(index);
+            if item == storedItem {
+                storedItem.qty += 1;
+                found = True
+                return
+            }
+            if storedItem.id == 0 && emptySlot == -1{
+                emptySlot = index;
+            }
+            if !found && emptySlot != -1 {
+                items[emptySlot] = item;
+            }
+        }
+    }
+
+    public void equipItem(int index) {}
+
+    public void selectedItem () {
+        
+
+    }
+}
