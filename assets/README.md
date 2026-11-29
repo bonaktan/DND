@@ -1,5 +1,28 @@
 # Game assets
 
+Edit the JSON files in the assets folder used by your launcher, then restart
+the game to apply your changes. For an installed build, this is the `assets/`
+folder alongside `bin/` and `lib/`. Gradle's `:app:run` uses the repository
+copy. Backspace in the Shift+F3 tuning panel restores the value loaded at startup.
+
+| File | Editable properties |
+| --- | --- |
+| `game.json` | `startMap` and `maps`, camera follow time (50–2000 ms), easing power (1–8), deadzone and edge padding (0–50 percent each), pixel snapping (0 or 1), minimum view columns and rows (1–120 each), and render FPS cap (15–240). |
+| `mobs/player.json` | `texture`, `speed` (1–30 tiles/s), `acceleration` and `deceleration` (1–100 tiles/s² each). |
+| `mobs/cat.json` | `texture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
+
+Paths are relative to the assets root. Numeric values are integers. Omitted
+fields or files use the built-in defaults.
+
+Register a map in `game.json` under `maps` with a unique lowercase ID and a
+`tmx` path. Set `startMap` to the default ID. To choose a map for one launch,
+run `./run run --map testing` or pass `--map testing` to the installed launcher.
+Older files with a single top-level `map` path still load as `village`.
+
+Each map can set `spawnCat` to `false`, or override the cat's movement speed
+with `catSpeed` and spawn area side length with `catSpawnAreaSize`. Maps that
+omit these fields spawn a cat using the defaults from `mobs/cat.json`.
+
 Map image sources and mob texture paths can point directly to `.ase` or
 `.aseprite` files. The game loads the first frame of RGB or grayscale sprites
 with flat, normal image layers. It composites visible layers using their cel

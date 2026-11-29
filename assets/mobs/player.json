@@ -1,0 +1,6 @@
+{
+  "texture": "textures/cat.png",
+  "speed": 8,
+  "acceleration": 60,
+  "deceleration": 75
+}

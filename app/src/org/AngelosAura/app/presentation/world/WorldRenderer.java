@@ -18,14 +18,25 @@ import org.AngelosAura.app.presentation.map.MapRenderer;
 public final class WorldRenderer implements Disposable {
     private final MapRenderer mapRenderer;
     private final Map<Class<? extends Mob>, Texture> mobTextures;
+    private int terrainDrawCalls;
+    private int mobDrawCalls;
 
-    public WorldRenderer(Path mapPath, Path catTexturePath) {
+    public WorldRenderer(Path mapPath, Path playerTexturePath, Path catTexturePath) {
         mapRenderer = new MapRenderer(mapPath);
+        Texture playerTexture = null;
         try {
+            playerTexture =
+                    TextureAssets.load(Gdx.files.absolute(playerTexturePath.toString()), false);
             var catTexture =
-                    TextureAssets.load(Gdx.files.absolute(catTexturePath.toString()), false);
-            mobTextures = Map.of(Player.class, catTexture, Cat.class, catTexture);
+                    playerTexturePath.equals(catTexturePath)
+                            ? playerTexture
+                            : TextureAssets.load(
+                                    Gdx.files.absolute(catTexturePath.toString()), false);
+            mobTextures = Map.of(Player.class, playerTexture, Cat.class, catTexture);
         } catch (RuntimeException exception) {
+            if (playerTexture != null) {
+                playerTexture.dispose();
+            }
             mapRenderer.dispose();
             throw exception;
         }
@@ -45,6 +56,7 @@ public final class WorldRenderer implements Disposable {
         mapRenderer.render(view);
 
         var batch = mapRenderer.batch();
+        terrainDrawCalls = batch.renderCalls;
         batch.begin();
         for (Mob mob : mobs) {
             batch.draw(
@@ -55,6 +67,15 @@ public final class WorldRenderer implements Disposable {
                     1f);
         }
         batch.end();
+        mobDrawCalls = batch.renderCalls;
+    }
+
+    public int terrainDrawCalls() {
+        return terrainDrawCalls;
+    }
+
+    public int mobDrawCalls() {
+        return mobDrawCalls;
     }
 
     @Override

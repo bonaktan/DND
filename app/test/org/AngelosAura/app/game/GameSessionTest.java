@@ -8,6 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
@@ -106,13 +111,51 @@ class GameSessionTest {
                 });
 
         float step = 1f / 60f;
-        session.update(0, 0, step);
-        assertSame(spawned, mobs.getLast());
-        assertEquals(2f, spawned.x());
+        try (var workers = new ForkJoinPool(2)) {
+            session.update(0, 0, step, workers);
+            assertSame(spawned, mobs.getLast());
+            assertEquals(2f, spawned.x());
 
-        session.update(0, 0, step);
-        assertEquals(3f, spawned.x());
-        assertEquals(2.5f, spawned.interpolatedX(0.5f));
+            session.update(0, 0, step, workers);
+            assertEquals(3f, spawned.x());
+            assertEquals(2.5f, spawned.interpolatedX(0.5f));
+        }
+    }
+
+    @Test
+    void completesIndependentMobUpdatesOnBothWorkersBeforeReturning() {
+        var session = new GameSession(30, 20);
+        var entered = new CountDownLatch(2);
+        Set<Thread> threads = ConcurrentHashMap.newKeySet();
+        var first = workerProbe(entered, threads);
+        var second = workerProbe(entered, threads);
+        session.addIndependentMob(first);
+        session.addIndependentMob(second);
+
+        try (var workers = new ForkJoinPool(2)) {
+            session.update(0, 0, 1f / 60f, workers);
+            assertEquals(2, threads.size());
+            assertTrue(threads.stream().noneMatch(Thread.currentThread()::equals));
+            assertEquals(1f, first.x());
+            assertEquals(1f, second.x());
+        }
+    }
+
+    private static Mob workerProbe(CountDownLatch entered, Set<Thread> threads) {
+        return new Mob(0f, 0f) {
+            @Override
+            protected void onSimulationStep(float seconds) {
+                threads.add(Thread.currentThread());
+                entered.countDown();
+                try {
+                    assertTrue(entered.await(5, TimeUnit.SECONDS));
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(exception);
+                }
+                moveTo(1f, y());
+            }
+        };
     }
 
     @Test

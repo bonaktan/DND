@@ -7,7 +7,7 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
 
 public final class Cat extends Mob {
-    private static final int SPAWN_AREA_SIZE = 15;
+    public static final int DEFAULT_SPAWN_AREA_SIZE = 15;
 
     private final int columns;
     private final int rows;
@@ -26,8 +26,16 @@ public final class Cat extends Mob {
 
     public static Cat spawnNearPlayer(
             int playerX, int playerY, int columns, int rows, GameTuning tuning) {
-        int spawnColumns = Math.min(columns, SPAWN_AREA_SIZE);
-        int spawnRows = Math.min(rows, SPAWN_AREA_SIZE);
+        return spawnNearPlayer(playerX, playerY, columns, rows, tuning, DEFAULT_SPAWN_AREA_SIZE);
+    }
+
+    public static Cat spawnNearPlayer(
+            int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize) {
+        if (spawnAreaSize < 1) {
+            throw new IllegalArgumentException("Spawn area size must be positive");
+        }
+        int spawnColumns = Math.min(columns, spawnAreaSize);
+        int spawnRows = Math.min(rows, spawnAreaSize);
         int left = Math.clamp(playerX - spawnColumns / 2, 0, columns - spawnColumns);
         int bottom = Math.clamp(playerY - spawnRows / 2, 0, rows - spawnRows);
         long playerTile = (long) (playerY - bottom) * spawnColumns + playerX - left;

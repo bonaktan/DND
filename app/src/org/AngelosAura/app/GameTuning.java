@@ -2,6 +2,7 @@ package org.AngelosAura.app;
 
 import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 public final class GameTuning {
     public enum Setting {
@@ -13,7 +14,7 @@ public final class GameTuning {
         CAMERA_EASING_POWER("Camera easing power", 6, 1, 8, 1),
         CAMERA_DEADZONE_PERCENT("Camera deadzone (% of view)", 10, 0, 50, 1),
         CAMERA_PADDING_PERCENT("Camera edge padding (%)", 0, 0, 50, 1),
-        CAMERA_PIXEL_SNAP("Camera pixel snapping (0=off)", 1, 0, 1, 1),
+        CAMERA_PIXEL_SNAP("Camera pixel snapping (0=off)", 0, 0, 1, 1),
         CAMERA_VIEW_COLUMNS("Minimum camera view columns", 40, 1, 120, 1),
         CAMERA_VIEW_ROWS("Minimum camera view rows", 25, 1, 120, 1),
         RENDER_FPS("Render FPS cap", 60, 15, 240, 1);
@@ -39,14 +40,33 @@ public final class GameTuning {
         public int defaultValue() {
             return defaultValue;
         }
+
+        public int validate(long value) {
+            if (value < minimum || value > maximum) {
+                throw new IllegalArgumentException(
+                        "expected an integer from " + minimum + " to " + maximum);
+            }
+            return (int) value;
+        }
     }
 
     public static final List<Setting> SETTINGS = List.of(Setting.values());
 
+    private final Map<Setting, Integer> authoredValues;
     private final EnumMap<Setting, Integer> overrides = new EnumMap<>(Setting.class);
 
+    public GameTuning() {
+        this(Map.of());
+    }
+
+    public GameTuning(Map<Setting, Integer> authoredValues) {
+        this.authoredValues = Map.copyOf(authoredValues);
+        this.authoredValues.forEach(Setting::validate);
+    }
+
     public int get(Setting setting) {
-        return overrides.getOrDefault(setting, setting.defaultValue);
+        return overrides.getOrDefault(
+                setting, authoredValues.getOrDefault(setting, setting.defaultValue));
     }
 
     public void adjust(Setting setting, int direction) {
