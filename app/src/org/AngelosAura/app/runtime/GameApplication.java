@@ -9,6 +9,7 @@ import java.net.URISyntaxException;
 import java.nio.file.Path;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 
@@ -40,6 +41,8 @@ public final class GameApplication extends ApplicationAdapter {
         int rows = worldRenderer.rows();
         gameSession = new GameSession(columns, rows, tuning);
         var player = gameSession.player();
+        gameSession.addMob(
+                Cat.spawnNearPlayer((int) player.x(), (int) player.y(), columns, rows, tuning));
         camera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
         desktopWindow.installFullscreenShortcut();
         Gdx.graphics.requestRendering();
@@ -63,8 +66,12 @@ public final class GameApplication extends ApplicationAdapter {
         long renderStart = System.nanoTime();
 
         var player = gameSession.player();
-        camera.follow(player.x(), player.y(), dt);
-        worldRenderer.render(camera, gameSession.mobs());
+        float interpolationFraction = gameSession.interpolationFraction();
+        camera.follow(
+                player.interpolatedX(interpolationFraction),
+                player.interpolatedY(interpolationFraction),
+                dt);
+        worldRenderer.render(camera, gameSession.mobs(), interpolationFraction);
         long averageRenderNanos = renderTimeAverage.record(renderStart, System.nanoTime());
 
         if (showPerformance || showEnvironment || showTuning) {

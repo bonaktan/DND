@@ -3,16 +3,20 @@ package org.AngelosAura.app.presentation.map;
 import com.badlogic.gdx.assets.loaders.resolvers.AbsoluteFileHandleResolver;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.OrthographicCamera;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.maps.ImageResolver;
+import com.badlogic.gdx.maps.ImageResolver.DirectImageResolver;
 import com.badlogic.gdx.maps.tiled.TiledMap;
 import com.badlogic.gdx.maps.tiled.TiledMapTileSet;
 import com.badlogic.gdx.maps.tiled.TmxMapLoader;
 import com.badlogic.gdx.maps.tiled.renderers.OrthogonalTiledMapRenderer;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.utils.ObjectMap;
 import com.badlogic.gdx.utils.XmlReader.Element;
 import java.nio.file.Path;
+import org.AngelosAura.app.presentation.assets.TextureAssets;
 
 public final class MapRenderer implements Disposable {
     private final TiledMap map;
@@ -64,6 +68,30 @@ public final class MapRenderer implements Disposable {
     private static final class RelativeTilesetMapLoader extends TmxMapLoader {
         private RelativeTilesetMapLoader() {
             super(new AbsoluteFileHandleResolver());
+        }
+
+        @Override
+        public TiledMap load(String fileName, Parameters parameters) {
+            FileHandle mapFile = resolve(fileName);
+            root = xml.parse(mapFile);
+            ObjectMap<String, Texture> textures = new ObjectMap<>();
+            try {
+                for (FileHandle file : getDependencyFileHandles(mapFile)) {
+                    if (!textures.containsKey(file.path())) {
+                        Texture texture = TextureAssets.load(file, parameters.generateMipMaps);
+                        textures.put(file.path(), texture);
+                        texture.setFilter(parameters.textureMinFilter, parameters.textureMagFilter);
+                    }
+                }
+                TiledMap map = loadTiledMap(mapFile, parameters, new DirectImageResolver(textures));
+                map.setOwnedResources(textures.values().toArray());
+                return map;
+            } catch (RuntimeException exception) {
+                for (Texture texture : textures.values()) {
+                    texture.dispose();
+                }
+                throw exception;
+            }
         }
 
         @Override

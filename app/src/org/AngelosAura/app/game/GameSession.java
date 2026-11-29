@@ -1,6 +1,9 @@
 package org.AngelosAura.app.game;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.mob.Player;
 
@@ -8,25 +11,18 @@ public final class GameSession {
     private static final float SIMULATION_STEP_SECONDS = 1f / 60f;
     private static final float MAX_CATCH_UP_SECONDS = 0.25f;
 
-    private final int columns;
-    private final int rows;
-    private final GameTuning tuning;
     private final Player player;
-    private final List<Mob> mobs;
+    private final List<Mob> mobs = new ArrayList<>();
+    private final List<Mob> mobView = Collections.unmodifiableList(mobs);
     private float simulationTime;
-    private int pendingMoveX;
-    private int pendingMoveY;
 
     public GameSession(int columns, int rows) {
         this(columns, rows, new GameTuning());
     }
 
     public GameSession(int columns, int rows, GameTuning tuning) {
-        this.columns = columns;
-        this.rows = rows;
-        this.tuning = tuning;
-        player = new Player(columns / 2, rows / 2);
-        mobs = List.of(player);
+        player = new Player(columns / 2, rows / 2, columns, rows, tuning);
+        addMob(player);
     }
 
     public Mob player() {
@@ -34,30 +30,26 @@ public final class GameSession {
     }
 
     public List<Mob> mobs() {
-        return mobs;
+        return mobView;
+    }
+
+    public void addMob(Mob mob) {
+        mobs.add(Objects.requireNonNull(mob));
+    }
+
+    public float interpolationFraction() {
+        return simulationTime / SIMULATION_STEP_SECONDS;
     }
 
     public void update(int dx, int dy, float seconds) {
-        // Keep a movement input that begins and ends between simulation updates.
-        if (dx != 0 || dy != 0) {
-            pendingMoveX = dx;
-            pendingMoveY = dy;
-        }
-
+        player.setMovementInput(dx, dy);
         simulationTime = Math.min(simulationTime + seconds, MAX_CATCH_UP_SECONDS);
-        int moveX = pendingMoveX;
-        int moveY = pendingMoveY;
         while (simulationTime >= SIMULATION_STEP_SECONDS) {
-            movePlayer(moveX, moveY, SIMULATION_STEP_SECONDS);
+            int mobsAtStepStart = mobs.size();
+            for (int index = 0; index < mobsAtStepStart; index++) {
+                mobs.get(index).simulateStep(SIMULATION_STEP_SECONDS);
+            }
             simulationTime -= SIMULATION_STEP_SECONDS;
-            pendingMoveX = 0;
-            pendingMoveY = 0;
-            moveX = dx;
-            moveY = dy;
         }
-    }
-
-    void movePlayer(int dx, int dy, float seconds) {
-        player.move(dx, dy, seconds, columns, rows, tuning);
     }
 }

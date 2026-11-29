@@ -8,6 +8,7 @@ public final class GameTuning {
         PLAYER_SPEED("Player speed (tiles/s)", 8, 1, 30, 1),
         PLAYER_ACCELERATION("Player acceleration (tiles/s^2)", 60, 1, 100, 5),
         PLAYER_DECELERATION("Player deceleration (tiles/s^2)", 75, 1, 100, 5),
+        CAT_SPEED("Cat speed (tiles/s)", 4, 1, 30, 1),
         CAMERA_FOLLOW_MILLIS("Camera follow time (ms)", 750, 50, 2000, 50),
         CAMERA_EASING_POWER("Camera easing power", 6, 1, 8, 1),
         CAMERA_DEADZONE_PERCENT("Camera deadzone (% of view)", 10, 0, 50, 1),
