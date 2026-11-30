@@ -25,10 +25,12 @@ public class Inventory {
         }
     }
 
-    public void equipItem(int index) {}
-
-    public void selectedItem () {
-        
-
+    public void selectItem(int requestedSlot) {
+    if (requestedSlot < 1 || requestedSlot > items.length) {
+        throw new IllegalArgumentException("Slot must be between 1 and 8");
     }
+
+    selectedItem = items[requestedSlot - 1];
+}
+
 }
