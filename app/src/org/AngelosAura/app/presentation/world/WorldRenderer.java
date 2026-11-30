@@ -16,6 +16,8 @@ import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
 
 public final class WorldRenderer implements Disposable {
+    private static final float MOB_WIDTH_PIXELS = 32f;
+
     private final MapRenderer mapRenderer;
     private final Map<Class<? extends Mob>, Texture> mobTextures;
     private int terrainDrawCalls;
@@ -51,20 +53,24 @@ public final class WorldRenderer implements Disposable {
     }
 
     public void render(WorldCamera camera, List<Mob> mobs, float interpolationFraction) {
-        var view = camera.apply(mapRenderer.tileSize());
+        int tileSize = mapRenderer.tileSize();
+        var view = camera.apply(tileSize);
         ScreenUtils.clear(Color.BLACK);
         mapRenderer.render(view);
 
         var batch = mapRenderer.batch();
         terrainDrawCalls = batch.renderCalls;
+        float width = MOB_WIDTH_PIXELS / tileSize;
         batch.begin();
         for (Mob mob : mobs) {
+            Texture texture = mobTextures.get(mob.getClass());
+            float height = width * texture.getHeight() / texture.getWidth();
             batch.draw(
-                    mobTextures.get(mob.getClass()),
+                    texture,
                     mob.interpolatedX(interpolationFraction),
                     mob.interpolatedY(interpolationFraction),
-                    1f,
-                    1f);
+                    width,
+                    height);
         }
         batch.end();
         mobDrawCalls = batch.renderCalls;
