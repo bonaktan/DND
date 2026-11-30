@@ -14,7 +14,7 @@
   "cameraDeadzonePercent": 10,
   "cameraPaddingPercent": 0,
   "cameraPixelSnap": 0,
-  "cameraViewColumns": 40,
-  "cameraViewRows": 25,
+  "cameraViewColumns": 20,
+  "cameraViewRows": 10,
   "renderFps": 60
 }
