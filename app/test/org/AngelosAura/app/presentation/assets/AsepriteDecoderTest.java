@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -42,6 +44,34 @@ final class AsepriteDecoderTest {
                 }
             }
         }
+    }
+
+    @Test
+    void decodesInventorySpritesAtTheSameSize() throws IOException {
+        var textures = Path.of(System.getProperty("dnd.assets"), "textures");
+        var normal =
+                AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("ui/Inventory.ase")));
+        var selected =
+                AsepriteDecoder.decode(
+                        Files.readAllBytes(textures.resolve("ui/Inventory-Selected.ase")));
+        var necklace =
+                AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("items/Necklace.ase")));
+
+        assertEquals(normal.getWidth(), selected.getWidth());
+        assertEquals(normal.getHeight(), selected.getHeight());
+        assertEquals(normal.getWidth(), necklace.getWidth());
+        assertEquals(normal.getHeight(), necklace.getHeight());
+    }
+
+    @Test
+    void decodesTheDroppedNecklaceSprite() throws IOException {
+        var sprite =
+                Path.of(
+                        System.getProperty("dnd.assets"),
+                        "textures",
+                        "items",
+                        "Necklace-Dropped.ase");
+        AsepriteDecoder.decode(Files.readAllBytes(sprite));
     }
 
     @Test

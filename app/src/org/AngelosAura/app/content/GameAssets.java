@@ -23,10 +23,15 @@ public record GameAssets(
         Path catTexture,
         boolean spawnCat,
         int catSpawnAreaSize,
+        Map<String, ItemArtwork> items,
+        String startingItem,
         Map<Setting, Integer> tuning) {
     public GameAssets {
+        items = Map.copyOf(items);
         tuning = Map.copyOf(tuning);
     }
+
+    public record ItemArtwork(Path inventory, Path dropped) {}
 
     public static GameAssets load(Path assetsRoot) {
         return load(assetsRoot, null);
@@ -60,7 +65,7 @@ public record GameAssets(
         var player =
                 new Config(
                         root.resolve("mobs/player.json"),
-                        Set.of("texture"),
+                        Set.of("texture", "startingItem"),
                         Map.of(
                                 "speed",
                                 PLAYER_SPEED,
@@ -77,6 +82,14 @@ public record GameAssets(
                         tuning);
         int spawnAreaSize = cat.positiveInt("spawnAreaSize", Cat.DEFAULT_SPAWN_AREA_SIZE);
         var map = selectMap(root, game, mapId, spawnAreaSize);
+        var items = loadItems(root);
+        String startingItem =
+                player.fields.containsKey("startingItem")
+                        ? player.string("startingItem", null)
+                        : null;
+        if (startingItem != null && !items.containsKey(startingItem)) {
+            throw player.invalid("startingItem", "unknown item '" + startingItem + "'");
+        }
         tuning.putAll(map.tuning());
         return new GameAssets(
                 map.path(),
@@ -84,7 +97,41 @@ public record GameAssets(
                 cat.reference(root, "texture", "textures/mobs/cat.png"),
                 map.spawnCat(),
                 map.spawnAreaSize(),
+                items,
+                startingItem,
                 tuning);
+    }
+
+    private static Map<String, ItemArtwork> loadItems(Path root) {
+        Path directory = root.resolve("data/items");
+        var items = new HashMap<String, ItemArtwork>();
+        if (Files.notExists(directory)) {
+            return items;
+        }
+        try (var files = Files.newDirectoryStream(directory, "*.json")) {
+            for (Path file : files) {
+                String name = file.getFileName().toString();
+                String id = name.substring(0, name.length() - ".json".length());
+                if (!id.matches("[a-z0-9][a-z0-9-]*")) {
+                    throw new IllegalArgumentException(file + ": invalid item ID '" + id + "'");
+                }
+                var item =
+                        new Config(
+                                file,
+                                Set.of("inventoryTexture", "droppedTexture"),
+                                Map.of(),
+                                Map.of());
+                items.put(
+                        id,
+                        new ItemArtwork(
+                                item.reference(root, "inventoryTexture", null),
+                                item.reference(root, "droppedTexture", null)));
+            }
+        } catch (IOException exception) {
+            throw new IllegalArgumentException(
+                    "Cannot read item definitions in " + directory, exception);
+        }
+        return items;
     }
 
     private record MapDefinition(

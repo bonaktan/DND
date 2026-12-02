@@ -1,12 +1,37 @@
 package org.AngelosAura.app.game;
 
+import java.util.Arrays;
+
 public class Inventory {
-    Item[] items = new Item[8]; // how do we define null
-    Item selectedItem;
-    int selectedItemIndex = 0;
+    private static final Item EMPTY_SLOT = new Item();
+    private final Item[] items = new Item[8];
+    private int selectedItemIndex;
 
     public Inventory() {
-        selectedItem = items[0];
+        Arrays.fill(items, EMPTY_SLOT);
+    }
+
+    public int slotCount() {
+        return items.length;
+    }
+
+    public int selectedSlot() {
+        return selectedItemIndex + 1;
+    }
+
+    public Item selectedItem() {
+        return itemAt(selectedSlot());
+    }
+
+    public Item itemAt(int slot) {
+        Item item = items[slot - 1];
+        return item == EMPTY_SLOT ? null : item;
+    }
+
+    Item removeSelectedItem() {
+        Item item = selectedItem();
+        items[selectedItemIndex] = EMPTY_SLOT;
+        return item;
     }
 
     public boolean addItem(Item item) {
@@ -22,7 +47,7 @@ public class Inventory {
                 found = true;
                 return true;
             }
-            if (storedItem.id == 0
+            if (storedItem == EMPTY_SLOT
                     && emptySlot == -1) { // if an empty slot is found, note it. will be used later
                 emptySlot = i;
             }
@@ -41,6 +66,6 @@ public class Inventory {
             throw new IllegalArgumentException("Slot must be between 1 and 8");
         }
 
-        selectedItem = items[requestedSlot - 1];
+        selectedItemIndex = requestedSlot - 1;
     }
 }

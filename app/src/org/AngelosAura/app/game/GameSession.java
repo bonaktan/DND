@@ -14,8 +14,11 @@ public final class GameSession {
     private static final float MAX_CATCH_UP_SECONDS = 0.25f;
 
     private final Player player;
+    private final Inventory inventory = new Inventory();
     private final List<Mob> mobs = new ArrayList<>();
     private final List<Mob> mobView = Collections.unmodifiableList(mobs);
+    private final List<DroppedItem> droppedItems = new ArrayList<>();
+    private final List<DroppedItem> droppedItemView = Collections.unmodifiableList(droppedItems);
     private float simulationTime;
     private boolean independentMobsOnly = true;
 
@@ -30,6 +33,23 @@ public final class GameSession {
 
     public Mob player() {
         return player;
+    }
+
+    public Inventory inventory() {
+        return inventory;
+    }
+
+    public record DroppedItem(Item item, float x, float y) {}
+
+    public List<DroppedItem> droppedItems() {
+        return droppedItemView;
+    }
+
+    public void dropSelectedItem() {
+        Item item = inventory.removeSelectedItem();
+        if (item != null) {
+            droppedItems.add(new DroppedItem(item, player.x(), player.y()));
+        }
     }
 
     public List<Mob> mobs() {

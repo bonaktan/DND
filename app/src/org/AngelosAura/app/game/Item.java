@@ -1,8 +1,23 @@
 package org.AngelosAura.app.game;
 
-public abstract class Item {
-    int id; // null = 0;
+import java.util.Objects;
+
+public class Item {
+    private final String id;
     int qty;
 
-    public abstract void applyEffects();
+    Item() {
+        id = null;
+    }
+
+    public Item(String id) {
+        this.id = Objects.requireNonNull(id);
+        qty = 1;
+    }
+
+    public final String id() {
+        return id;
+    }
+
+    public void applyEffects() {}
 }

@@ -9,9 +9,11 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.AngelosAura.app.game.GameSession.DroppedItem;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
+import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
 
@@ -20,10 +22,13 @@ public final class WorldRenderer implements Disposable {
 
     private final MapRenderer mapRenderer;
     private final Map<Class<? extends Mob>, Texture> mobTextures;
+    private final ItemTextures itemTextures;
     private int terrainDrawCalls;
     private int mobDrawCalls;
 
-    public WorldRenderer(Path mapPath, Path playerTexturePath, Path catTexturePath) {
+    public WorldRenderer(
+            Path mapPath, Path playerTexturePath, Path catTexturePath, ItemTextures itemTextures) {
+        this.itemTextures = itemTextures;
         mapRenderer = new MapRenderer(mapPath);
         Texture playerTexture = null;
         try {
@@ -52,7 +57,11 @@ public final class WorldRenderer implements Disposable {
         return mapRenderer.rows();
     }
 
-    public void render(WorldCamera camera, List<Mob> mobs, float interpolationFraction) {
+    public void render(
+            WorldCamera camera,
+            List<Mob> mobs,
+            List<DroppedItem> droppedItems,
+            float interpolationFraction) {
         int tileSize = mapRenderer.tileSize();
         var view = camera.apply(tileSize);
         ScreenUtils.clear(Color.BLACK);
@@ -60,6 +69,24 @@ public final class WorldRenderer implements Disposable {
 
         var batch = mapRenderer.batch();
         terrainDrawCalls = batch.renderCalls;
+        if (!droppedItems.isEmpty()) {
+            batch.begin();
+            try {
+                for (DroppedItem drop : droppedItems) {
+                    Texture texture = itemTextures.dropped(drop.item());
+                    float itemWidth = (float) texture.getWidth() / tileSize;
+                    float itemHeight = (float) texture.getHeight() / tileSize;
+                    batch.draw(
+                            texture,
+                            drop.x() + (1f - itemWidth) / 2f,
+                            drop.y() + (1f - itemHeight) / 2f,
+                            itemWidth,
+                            itemHeight);
+                }
+            } finally {
+                batch.end();
+            }
+        }
         float width = MOB_WIDTH_PIXELS / tileSize;
         batch.begin();
         for (Mob mob : mobs) {
