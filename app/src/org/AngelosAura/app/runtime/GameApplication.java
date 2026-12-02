@@ -22,7 +22,9 @@ public final class GameApplication extends ApplicationAdapter {
     private final GameAssets assets;
     private final GameTuning tuning;
     private final Path assetsRoot;
-    private final RenderTimeAverage renderTimeAverage = new RenderTimeAverage();
+    private final TimingWindow frameIntervals = new TimingWindow();
+    private final TimingWindow renderTimes = new TimingWindow();
+    private final TimingWindow simulationTimes = new TimingWindow();
     private final ForkJoinPool simulationWorkers = new ForkJoinPool(2);
     private WorldRenderer worldRenderer;
     private InventoryHud inventoryHud;
@@ -90,7 +92,7 @@ public final class GameApplication extends ApplicationAdapter {
         }
 
         float dt = Gdx.graphics.getDeltaTime();
-        long simulationStart = showPerformance ? System.nanoTime() : 0;
+        long simulationStart = System.nanoTime();
         updateSimulation(dt);
         long renderStart = System.nanoTime();
 
@@ -103,7 +105,10 @@ public final class GameApplication extends ApplicationAdapter {
         worldRenderer.render(
                 camera, gameSession.mobs(), gameSession.droppedItems(), interpolationFraction);
         inventoryHud.render(gameSession.inventory());
-        long averageRenderNanos = renderTimeAverage.record(renderStart, System.nanoTime());
+        long renderEnd = System.nanoTime();
+        frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
+        simulationTimes.record(renderStart, renderStart - simulationStart);
+        renderTimes.record(renderEnd, renderEnd - renderStart);
 
         if (showPerformance || showEnvironment || showTuning) {
             if (debugPopups == null) {
@@ -112,10 +117,11 @@ public final class GameApplication extends ApplicationAdapter {
             if (showPerformance) {
                 debugPopups.renderPerformance(
                         Gdx.graphics.getFramesPerSecond(),
-                        Math.round(dt * 1_000_000_000d),
-                        averageRenderNanos,
-                        renderStart - simulationStart,
+                        frameIntervals.statistics(),
+                        renderTimes.statistics(),
+                        simulationTimes.statistics(),
                         worldRenderer.terrainDrawCalls(),
+                        worldRenderer.droppedItemDrawCalls(),
                         worldRenderer.mobDrawCalls());
             }
             if (showEnvironment) {

@@ -30,22 +30,23 @@ final class DebugPopups implements Disposable {
 
     void renderPerformance(
             int fps,
-            long frameNanos,
-            long averageRenderNanos,
-            long simulationNanos,
+            TimingWindow.Statistics frameIntervals,
+            TimingWindow.Statistics renderTimes,
+            TimingWindow.Statistics simulationTimes,
             int terrainDrawCalls,
+            int droppedItemDrawCalls,
             int mobDrawCalls) {
         text.setLength(0);
-        text.append("FPS: ").append(fps).append("\nFrame interval: ");
-        appendMilliseconds(frameNanos);
-        text.append("\nRender time (1s avg): ");
-        appendMilliseconds(averageRenderNanos);
-        text.append("\nSimulation time: ");
-        appendMilliseconds(simulationNanos);
+        text.append("FPS: ").append(fps).append(" | Timings over 1s");
+        appendTiming("Frame interval", frameIntervals);
+        appendTiming("Render time", renderTimes);
+        appendTiming("Simulation time", simulationTimes);
         text.append("\nWorld draw calls: ")
-                .append(terrainDrawCalls + mobDrawCalls)
+                .append(terrainDrawCalls + droppedItemDrawCalls + mobDrawCalls)
                 .append(" (terrain ")
                 .append(terrainDrawCalls)
+                .append(", items ")
+                .append(droppedItemDrawCalls)
                 .append(", mobs ")
                 .append(mobDrawCalls)
                 .append(')');
@@ -132,6 +133,15 @@ final class DebugPopups implements Disposable {
         batch.begin();
         font.draw(batch, layout, SCREEN_MARGIN + PANEL_PADDING, panelTop - PANEL_PADDING);
         batch.end();
+    }
+
+    private void appendTiming(String label, TimingWindow.Statistics timing) {
+        text.append('\n').append(label).append(": avg ");
+        appendMilliseconds(timing.averageNanos());
+        text.append(" | p95 ");
+        appendMilliseconds(timing.p95Nanos());
+        text.append(" | p99 ");
+        appendMilliseconds(timing.p99Nanos());
     }
 
     private void appendMilliseconds(long nanos) {

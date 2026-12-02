@@ -24,6 +24,7 @@ public final class WorldRenderer implements Disposable {
     private final Map<Class<? extends Mob>, Texture> mobTextures;
     private final ItemTextures itemTextures;
     private int terrainDrawCalls;
+    private int droppedItemDrawCalls;
     private int mobDrawCalls;
 
     public WorldRenderer(
@@ -69,6 +70,7 @@ public final class WorldRenderer implements Disposable {
 
         var batch = mapRenderer.batch();
         terrainDrawCalls = batch.renderCalls;
+        droppedItemDrawCalls = 0;
         if (!droppedItems.isEmpty()) {
             batch.begin();
             try {
@@ -86,6 +88,7 @@ public final class WorldRenderer implements Disposable {
             } finally {
                 batch.end();
             }
+            droppedItemDrawCalls = batch.renderCalls;
         }
         float width = MOB_WIDTH_PIXELS / tileSize;
         batch.begin();
@@ -105,6 +108,10 @@ public final class WorldRenderer implements Disposable {
 
     public int terrainDrawCalls() {
         return terrainDrawCalls;
+    }
+
+    public int droppedItemDrawCalls() {
+        return droppedItemDrawCalls;
     }
 
     public int mobDrawCalls() {
