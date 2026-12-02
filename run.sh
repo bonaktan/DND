@@ -38,10 +38,12 @@ esac
 case "${1-run}" in
     build) exec ./gradlew build :app:installDist ;;
     test) exec ./gradlew test ;;
+    release) shift; exec python3 scripts/release.py "$@" ;;
     -h|--help)
-        echo "Usage: ./run [build|test|run|-h|--help]"
+        echo "Usage: ./run [build|test|release|run|-h|--help]"
         echo "  With no command, starts the built app."
         echo "  build: build and prepare the app; test: run tests; run: start the built app."
+        echo "  release: commit and publish the version bump on main (requires Python 3)."
         exit 0
         ;;
     run)
@@ -53,5 +55,5 @@ case "${1-run}" in
         fi
         exec "$launcher" "$@"
         ;;
-    *) echo "Usage: ./run [build|test|run|-h|--help]" >&2; exit 1 ;;
+    *) echo "Usage: ./run [build|test|release|run|-h|--help]" >&2; exit 1 ;;
 esac
