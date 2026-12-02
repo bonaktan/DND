@@ -12,7 +12,7 @@ plugins {
     id("com.diffplug.spotless") version "8.12.0"
 }
 
-version = "0.1.2-alpha.2"
+version = "0.1.4-alpha.1"
 
 tasks.register("printVersion") {
     val applicationVersion = project.version.toString()
@@ -64,6 +64,8 @@ application {
     applicationDefaultJvmArgs = listOf(
         "--enable-native-access=ALL-UNNAMED",
         "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
+        // Keep Aseprite compositing from starting desktop AWT on GLFW's first thread.
+        "-Djava.awt.headless=true",
     )
 }
 
@@ -73,6 +75,7 @@ sourceSets {
     }
     test {
         java.setSrcDirs(listOf("test"))
+        resources.setSrcDirs(listOf("test/resources"))
     }
 }
 

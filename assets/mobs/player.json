@@ -1,0 +1,6 @@
+{
+  "texture": "textures/mobs/Raven1.png",
+  "speed": 6,
+  "acceleration": 25,
+  "deceleration": 75
+}

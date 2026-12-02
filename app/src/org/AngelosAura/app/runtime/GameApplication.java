@@ -5,20 +5,20 @@ import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import java.net.URISyntaxException;
-import java.nio.file.Path;
+import java.util.concurrent.ForkJoinPool;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.content.GameAssets;
 import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 
 public final class GameApplication extends ApplicationAdapter {
-    private static final float SIMULATION_STEP_SECONDS = 1f / 60f;
-    private static final float MAX_CATCH_UP_SECONDS = 0.25f;
-
     private final DesktopWindow desktopWindow;
-    private final GameTuning tuning = new GameTuning();
+    private final GameAssets assets;
+    private final GameTuning tuning;
     private final RenderTimeAverage renderTimeAverage = new RenderTimeAverage();
+    private final ForkJoinPool simulationWorkers = new ForkJoinPool(2);
     private WorldRenderer worldRenderer;
     private GameSession gameSession;
     private WorldCamera camera;
@@ -27,25 +27,32 @@ public final class GameApplication extends ApplicationAdapter {
     private boolean showEnvironment;
     private boolean showTuning;
     private int selectedTuningIndex;
-    private float simulationTime;
-    private int pendingMoveX;
-    private int pendingMoveY;
 
-    public GameApplication(DesktopWindow desktopWindow) {
+    public GameApplication(DesktopWindow desktopWindow, GameAssets assets, GameTuning tuning) {
         this.desktopWindow = desktopWindow;
+        this.assets = assets;
+        this.tuning = tuning;
     }
 
     @Override
     public void create() {
-        Path assets = resolveAssetsRoot();
         worldRenderer =
-                new WorldRenderer(
-                        assets.resolve("map/TheVillage.tmx"), assets.resolve("textures/cat.png"));
+                new WorldRenderer(assets.map(), assets.playerTexture(), assets.catTexture());
 
         int columns = worldRenderer.columns();
         int rows = worldRenderer.rows();
         gameSession = new GameSession(columns, rows, tuning);
         var player = gameSession.player();
+        if (assets.spawnCat()) {
+            gameSession.addIndependentMob(
+                    Cat.spawnNearPlayer(
+                            (int) player.x(),
+                            (int) player.y(),
+                            columns,
+                            rows,
+                            tuning,
+                            assets.catSpawnAreaSize()));
+        }
         camera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
         desktopWindow.installFullscreenShortcut();
         Gdx.graphics.requestRendering();
@@ -65,12 +72,16 @@ public final class GameApplication extends ApplicationAdapter {
 
         float dt = Gdx.graphics.getDeltaTime();
         long simulationStart = showPerformance ? System.nanoTime() : 0;
-        updateMovement(dt);
+        updateSimulation(dt);
         long renderStart = System.nanoTime();
 
         var player = gameSession.player();
-        camera.follow(player.x(), player.y(), dt);
-        worldRenderer.render(camera, player.x(), player.y());
+        float interpolationFraction = gameSession.interpolationFraction();
+        camera.follow(
+                player.interpolatedX(interpolationFraction),
+                player.interpolatedY(interpolationFraction),
+                dt);
+        worldRenderer.render(camera, gameSession.mobs(), interpolationFraction);
         long averageRenderNanos = renderTimeAverage.record(renderStart, System.nanoTime());
 
         if (showPerformance || showEnvironment || showTuning) {
@@ -80,8 +91,11 @@ public final class GameApplication extends ApplicationAdapter {
             if (showPerformance) {
                 debugPopups.renderPerformance(
                         Gdx.graphics.getFramesPerSecond(),
+                        Math.round(dt * 1_000_000_000d),
                         averageRenderNanos,
-                        renderStart - simulationStart);
+                        renderStart - simulationStart,
+                        worldRenderer.terrainDrawCalls(),
+                        worldRenderer.mobDrawCalls());
             }
             if (showEnvironment) {
                 debugPopups.renderEnvironment(
@@ -138,7 +152,7 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
-    private void updateMovement(float dt) {
+    private void updateSimulation(float dt) {
         int dx = 0;
         int dy = 0;
         if (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
@@ -153,50 +167,15 @@ public final class GameApplication extends ApplicationAdapter {
         if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
             dy--;
         }
-        // Keep a movement input that begins and ends between simulation updates.
-        if (dx != 0 || dy != 0) {
-            pendingMoveX = dx;
-            pendingMoveY = dy;
-        }
-
-        simulationTime = Math.min(simulationTime + dt, MAX_CATCH_UP_SECONDS);
-        int moveX = pendingMoveX;
-        int moveY = pendingMoveY;
-        while (simulationTime >= SIMULATION_STEP_SECONDS) {
-            gameSession.movePlayer(moveX, moveY, SIMULATION_STEP_SECONDS);
-            simulationTime -= SIMULATION_STEP_SECONDS;
-            pendingMoveX = 0;
-            pendingMoveY = 0;
-            moveX = dx;
-            moveY = dy;
-        }
+        gameSession.update(dx, dy, dt, simulationWorkers);
     }
 
     @Override
     public void dispose() {
+        simulationWorkers.shutdown();
         worldRenderer.dispose();
         if (debugPopups != null) {
             debugPopups.dispose();
-        }
-    }
-
-    private static Path resolveAssetsRoot() {
-        String configured = System.getProperty("dnd.assets");
-        if (configured != null) {
-            return Path.of(configured).toAbsolutePath().normalize();
-        }
-
-        try {
-            Path appJar =
-                    Path.of(
-                            GameApplication.class
-                                    .getProtectionDomain()
-                                    .getCodeSource()
-                                    .getLocation()
-                                    .toURI());
-            return appJar.getParent().getParent().resolve("assets");
-        } catch (URISyntaxException e) {
-            throw new IllegalStateException("Cannot resolve the installed assets folder", e);
         }
     }
 }

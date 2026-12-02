@@ -1,8 +1,10 @@
 package org.AngelosAura.app.presentation.world;
 
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_DEADZONE_PERCENT;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_EASING_POWER;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_FOLLOW_MILLIS;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_PADDING_PERCENT;
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_PIXEL_SNAP;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_COLUMNS;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_ROWS;
 
@@ -13,7 +15,7 @@ import com.badlogic.gdx.math.Vector2;
 import org.AngelosAura.app.GameTuning;
 
 public final class WorldCamera {
-    private static final float TILE_CENTER_OFFSET = 0.5f;
+    private static final float TILE_CENTER_OFFSET = 0f;
     private static final float MILLIS_PER_SECOND = 1000f;
     private static final float PERCENT_PER_WHOLE = 100f;
 
@@ -40,8 +42,9 @@ public final class WorldCamera {
         int padding = tuning.get(CAMERA_PADDING_PERCENT);
         followPosition =
                 new Vector2(
-                        boundedCenter(targetX, viewColumns(), mapColumns, padding),
-                        boundedCenter(targetY, viewRows(), mapRows, padding));
+                        boundedCenter(
+                                targetX + TILE_CENTER_OFFSET, viewColumns(), mapColumns, padding),
+                        boundedCenter(targetY + TILE_CENTER_OFFSET, viewRows(), mapRows, padding));
         followTarget = new Vector2(followPosition);
     }
 
@@ -60,6 +63,14 @@ public final class WorldCamera {
         return camera.position.y;
     }
 
+    float centerX() {
+        return followPosition.x;
+    }
+
+    float centerY() {
+        return followPosition.y;
+    }
+
     public float viewColumns() {
         return camera.viewportWidth;
     }
@@ -71,8 +82,19 @@ public final class WorldCamera {
     public void follow(float targetX, float targetY, float seconds) {
         updateViewSize();
         int padding = tuning.get(CAMERA_PADDING_PERCENT);
-        float centerX = boundedCenter(targetX, viewColumns(), mapColumns, padding);
-        float centerY = boundedCenter(targetY, viewRows(), mapRows, padding);
+        float halfDeadzone = tuning.get(CAMERA_DEADZONE_PERCENT) / (2f * PERCENT_PER_WHOLE);
+        float centerX =
+                boundedCenter(
+                        deadzoneCenter(centerX(), targetX, viewColumns() * halfDeadzone),
+                        viewColumns(),
+                        mapColumns,
+                        padding);
+        float centerY =
+                boundedCenter(
+                        deadzoneCenter(centerY(), targetY, viewRows() * halfDeadzone),
+                        viewRows(),
+                        mapRows,
+                        padding);
         if (centerX != followTarget.x || centerY != followTarget.y) {
             followTarget.set(centerX, centerY);
             followProgress = 0f;
@@ -91,10 +113,20 @@ public final class WorldCamera {
     }
 
     OrthographicCamera apply(int tileSize) {
-        camera.position.set(snap(followPosition.x, tileSize), snap(followPosition.y, tileSize), 0f);
+        positionForRender(tileSize);
         HdpiUtils.glViewport(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         camera.update();
         return camera;
+    }
+
+    void positionForRender(int tileSize) {
+        float x = centerX();
+        float y = centerY();
+        if (tuning.get(CAMERA_PIXEL_SNAP) != 0) {
+            x = snap(x, tileSize);
+            y = snap(y, tileSize);
+        }
+        camera.position.set(x, y, 0f);
     }
 
     private void updateViewSize() {
@@ -106,10 +138,15 @@ public final class WorldCamera {
         camera.viewportHeight = Math.max(minRows, (float) (minColumns / aspectRatio));
     }
 
-    static float boundedCenter(float target, float viewSize, int mapSize, int paddingPercent) {
+    private static float deadzoneCenter(float currentCenter, float target, float halfSize) {
+        float anchor = target + TILE_CENTER_OFFSET;
+        return Math.clamp(currentCenter, anchor - halfSize, anchor + halfSize);
+    }
+
+    static float boundedCenter(float center, float viewSize, int mapSize, int paddingPercent) {
         float inset =
                 Math.min(mapSize / 2f, viewSize * (0.5f - paddingPercent / PERCENT_PER_WHOLE));
-        return Math.clamp(target + TILE_CENTER_OFFSET, inset, mapSize - inset);
+        return Math.clamp(center, inset, mapSize - inset);
     }
 
     private static float snap(float coordinate, int tileSize) {

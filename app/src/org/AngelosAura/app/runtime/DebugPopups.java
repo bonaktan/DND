@@ -16,7 +16,7 @@ final class DebugPopups implements Disposable {
     private static final int PANEL_GAP = 8;
     private static final int PANEL_PADDING = 10;
     private static final int MIN_PANEL_WIDTH = 204;
-    private static final int PERFORMANCE_PANEL_HEIGHT = 66;
+    private static final int PERFORMANCE_PANEL_HEIGHT = 100;
     private static final int ENVIRONMENT_PANEL_HEIGHT = 82;
     private static final Color PANEL_COLOR = new Color(0.07f, 0.08f, 0.11f, 1f);
     private static final int HUNDREDTHS_PER_MILLISECOND = 100;
@@ -28,12 +28,27 @@ final class DebugPopups implements Disposable {
     private final StringBuilder text = new StringBuilder();
     private final GlyphLayout layout = new GlyphLayout();
 
-    void renderPerformance(int fps, long averageRenderNanos, long simulationNanos) {
+    void renderPerformance(
+            int fps,
+            long frameNanos,
+            long averageRenderNanos,
+            long simulationNanos,
+            int terrainDrawCalls,
+            int mobDrawCalls) {
         text.setLength(0);
-        text.append("FPS: ").append(fps).append("\nRender time (1s avg): ");
+        text.append("FPS: ").append(fps).append("\nFrame interval: ");
+        appendMilliseconds(frameNanos);
+        text.append("\nRender time (1s avg): ");
         appendMilliseconds(averageRenderNanos);
         text.append("\nSimulation time: ");
         appendMilliseconds(simulationNanos);
+        text.append("\nWorld draw calls: ")
+                .append(terrainDrawCalls + mobDrawCalls)
+                .append(" (terrain ")
+                .append(terrainDrawCalls)
+                .append(", mobs ")
+                .append(mobDrawCalls)
+                .append(')');
         renderPanel(0, PERFORMANCE_PANEL_HEIGHT);
     }
 

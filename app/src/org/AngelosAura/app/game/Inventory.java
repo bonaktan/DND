@@ -5,32 +5,30 @@ public class Inventory {
     Item selectedItem;
 
     public void addItem(Item item) {
-
         boolean found = false;
         int emptySlot = -1;
 
-        for(int i = 0; i < items.size(); i++){
-            Item storedItem = items.get(index);
-            if item == storedItem {
+        for (int i = 0; i < items.length; i++) {
+            Item storedItem = items[i];
+            if (item == storedItem) {
                 storedItem.qty += 1;
-                found = True
-                return
+                found = true;
+                return;
             }
-            if storedItem.id == 0 && emptySlot == -1{
-                emptySlot = index;
+            if (storedItem.id == 0 && emptySlot == -1) {
+                emptySlot = i;
             }
-            if !found && emptySlot != -1 {
+            if (!found && emptySlot != -1) {
                 items[emptySlot] = item;
             }
         }
     }
 
     public void selectItem(int requestedSlot) {
-    if (requestedSlot < 1 || requestedSlot > items.length) {
-        throw new IllegalArgumentException("Slot must be between 1 and 8");
+        if (requestedSlot < 1 || requestedSlot > items.length) {
+            throw new IllegalArgumentException("Slot must be between 1 and 8");
+        }
+
+        selectedItem = items[requestedSlot - 1];
     }
-
-    selectedItem = items[requestedSlot - 1];
-}
-
 }

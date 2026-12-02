@@ -1,7 +1,5 @@
 package org.AngelosAura.app.runtime;
 
-import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
-
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics.DisplayMode;
@@ -16,11 +14,11 @@ public final class DesktopWindow {
     private int windowedWidth;
     private int windowedHeight;
 
-    public void open(ApplicationListener listener) {
+    public void open(ApplicationListener listener, int renderFps) {
         var config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("DND - Alpha");
         config.setFullscreenMode(Lwjgl3ApplicationConfiguration.getDisplayMode());
-        config.setForegroundFPS(RENDER_FPS.defaultValue());
+        config.setForegroundFPS(renderFps);
         config.useVsync(true);
         new Lwjgl3Application(listener, config);
     }

@@ -1,0 +1,20 @@
+{
+  "startMap": "village",
+  "maps": {
+    "village": {
+      "tmx": "map/TheVillage.tmx"
+    },
+    "testing": {
+      "tmx": "map/TestingMap.tmx",
+      "spawnCat": false
+    }
+  },
+  "cameraFollowMillis": 750,
+  "cameraEasingPower": 6,
+  "cameraDeadzonePercent": 10,
+  "cameraPaddingPercent": 0,
+  "cameraPixelSnap": 0,
+  "cameraViewColumns": 20,
+  "cameraViewRows": 10,
+  "renderFps": 60
+}
