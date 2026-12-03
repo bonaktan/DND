@@ -5,9 +5,11 @@ import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -19,6 +21,46 @@ import org.AngelosAura.app.game.mob.Player;
 import org.junit.jupiter.api.Test;
 
 class GameSessionTest {
+    @Test
+    void dropsTheSelectedItemAtThePlayerAndClearsTheSlot() {
+        var session = new GameSession(31, 21);
+        var item = new Item("sample");
+        session.inventory().addItem(item);
+
+        session.dropSelectedItem();
+        session.dropSelectedItem();
+
+        assertNull(session.inventory().selectedItem());
+        assertEquals(
+                List.of(
+                        new GameSession.DroppedItem(
+                                item, session.player().x(), session.player().y())),
+                session.droppedItems());
+    }
+
+    @Test
+    void addsAnItemToTheFirstEmptySlot() {
+        var inventory = new GameSession(31, 21).inventory();
+        var item = new Item("sample");
+
+        assertTrue(inventory.addItem(item));
+        assertSame(item, inventory.itemAt(1));
+        assertNull(inventory.itemAt(2));
+    }
+
+    @Test
+    void eachSessionTracksItsOwnSelectedInventorySlot() {
+        var session = new GameSession(31, 21);
+        var otherSession = new GameSession(31, 21);
+
+        assertEquals(1, session.inventory().selectedSlot());
+        session.inventory().selectItem(2);
+
+        assertEquals(2, session.inventory().selectedSlot());
+        assertNull(session.inventory().selectedItem());
+        assertEquals(1, otherSession.inventory().selectedSlot());
+    }
+
     @Test
     void aRunningSessionUsesTheAdjustedPlayerSpeed() {
         var tuning = new GameTuning();

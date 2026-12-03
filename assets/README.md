@@ -30,3 +30,10 @@ and layer opacity.
 
 Use PNG exports for maps you edit in Tiled. The Village tileset already points
 to PNG exports alongside the original Aseprite files.
+
+## Items
+
+Each JSON file in `data/items/` defines one item. Its filename without `.json`
+is the stable item ID. Set `inventoryTexture` and `droppedTexture` to paths
+relative to the assets folder. See [necklace.json](data/items/necklace.json).
+The optional `startingItem` in `mobs/player.json` refers to an item ID.

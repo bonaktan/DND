@@ -24,6 +24,16 @@ final class GameAssetsTest {
     }
 
     @Test
+    void resolvesBothTexturesForTheConfiguredStartingItem() {
+        Path root = Path.of(System.getProperty("dnd.assets")).toAbsolutePath().normalize();
+        var assets = GameAssets.load(root);
+        assertEquals("necklace", assets.startingItem());
+        var artwork = assets.items().get(assets.startingItem());
+        assertEquals(root.resolve("textures/items/Necklace.ase"), artwork.inventory());
+        assertEquals(root.resolve("textures/items/Necklace-Dropped.ase"), artwork.dropped());
+    }
+
+    @Test
     void selectedMapAppliesItsOwnOverrides(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
         Path sourceMap = GameAssets.load(shippedRoot).map();

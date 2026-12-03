@@ -8,10 +8,11 @@ From the project root:
 | Build and prepare the app | `./run build` | `.\run.bat build` |
 | Release a version | `./run release` | — |
 | Run tests | `./run test` | `.\run.bat test` |
-| Run the built app | `./run` or `./run run` | `.\run.bat` or `.\run.bat run` |
+| Build and launch the app | `./run` | — |
+| Run the built app | `./run run` | `.\run.bat` or `.\run.bat run` |
 | Show help | `./run --help` | `.\run.bat --help` |
 
-Use JDK 25 to build and test. The repository launchers apply Spotless formatting before either command. To start an existing build, a Java 25 runtime is sufficient. Point `JAVA_HOME` at the runtime folder or make `java` available on `PATH`. Run the `build` command before launching from a fresh checkout and after changing the source. `-h` also shows help.
+Use JDK 25 to build and test. The repository launchers apply Spotless formatting before either command. To start an existing build, a Java 25 runtime is sufficient. Point `JAVA_HOME` at the runtime folder or make `java` available on `PATH`. Use `./run` to build and launch on Linux. On Windows, run `build` before launching from a fresh checkout or after changing the source. `-h` also shows help.
 
 On Linux, arguments after `./run run` are passed to the app. On Windows, pass application arguments directly to `app\build\install\app\bin\app.bat`.
 

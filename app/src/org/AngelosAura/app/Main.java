@@ -13,10 +13,12 @@ public final class Main {
         if (args.length != 0 && (args.length != 2 || !args[0].equals("--map"))) {
             throw new IllegalArgumentException("Usage: app [--map <id>]");
         }
-        var assets = GameAssets.load(resolveAssetsRoot(), args.length == 0 ? null : args[1]);
+        Path assetsRoot = resolveAssetsRoot().toAbsolutePath().normalize();
+        var assets = GameAssets.load(assetsRoot, args.length == 0 ? null : args[1]);
         var tuning = new GameTuning(assets.tuning());
         var window = new DesktopWindow();
-        window.open(new GameApplication(window, assets, tuning), tuning.get(RENDER_FPS));
+        window.open(
+                new GameApplication(window, assets, tuning, assetsRoot), tuning.get(RENDER_FPS));
     }
 
     private static Path resolveAssetsRoot() {
