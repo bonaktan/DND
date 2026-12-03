@@ -1,5 +1,7 @@
 # DND
 
+The [engine guide](docs/02-engine.md) explains the runtime, data structures, and algorithms. See the [asset guide](assets/README.md) for editable game content.
+
 ## Build
 From the project root:
 

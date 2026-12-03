@@ -50,22 +50,29 @@ public final class Cat extends Mob {
 
     @Override
     protected void onSimulationStep(float seconds) {
-        if (x() == waypointX && y() == waypointY) {
-            long currentTile = (long) y() * columns + (long) x();
-            long nextTile = randomOtherTile((long) columns * rows, currentTile);
-            waypointX = (int) (nextTile % columns);
-            waypointY = (int) (nextTile / columns);
+        long tileCount = (long) columns * rows;
+        if (tileCount == 1) {
+            return;
         }
+        float remainingDistance = tuning.get(CAT_SPEED) * seconds;
+        while (remainingDistance > 0f) {
+            if (x() == waypointX && y() == waypointY) {
+                long currentTile = (long) waypointY * columns + waypointX;
+                long nextTile = randomOtherTile(tileCount, currentTile);
+                waypointX = (int) (nextTile % columns);
+                waypointY = (int) (nextTile / columns);
+            }
 
-        float dx = waypointX - x();
-        float dy = waypointY - y();
-        float distance = (float) Math.hypot(dx, dy);
-        float step = tuning.get(CAT_SPEED) * seconds;
-        if (step >= distance) {
+            float dx = waypointX - x();
+            float dy = waypointY - y();
+            float distance = (float) Math.hypot(dx, dy);
+            if (remainingDistance < distance) {
+                float fraction = remainingDistance / distance;
+                moveTo(x() + dx * fraction, y() + dy * fraction);
+                return;
+            }
             moveTo(waypointX, waypointY);
-        } else {
-            float fraction = step / distance;
-            moveTo(x() + dx * fraction, y() + dy * fraction);
+            remainingDistance -= distance;
         }
     }
 

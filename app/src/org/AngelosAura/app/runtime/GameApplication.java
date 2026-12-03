@@ -97,13 +97,8 @@ public final class GameApplication extends ApplicationAdapter {
         long renderStart = System.nanoTime();
 
         var player = gameSession.player();
-        float interpolationFraction = gameSession.interpolationFraction();
-        camera.follow(
-                player.interpolatedX(interpolationFraction),
-                player.interpolatedY(interpolationFraction),
-                dt);
-        worldRenderer.render(
-                camera, gameSession.mobs(), gameSession.droppedItems(), interpolationFraction);
+        camera.follow(player.x(), player.y(), dt);
+        worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems());
         inventoryHud.render(gameSession.inventory());
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));

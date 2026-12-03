@@ -58,11 +58,7 @@ public final class WorldRenderer implements Disposable {
         return mapRenderer.rows();
     }
 
-    public void render(
-            WorldCamera camera,
-            List<Mob> mobs,
-            List<DroppedItem> droppedItems,
-            float interpolationFraction) {
+    public void render(WorldCamera camera, List<Mob> mobs, List<DroppedItem> droppedItems) {
         int tileSize = mapRenderer.tileSize();
         var view = camera.apply(tileSize);
         ScreenUtils.clear(Color.BLACK);
@@ -95,12 +91,7 @@ public final class WorldRenderer implements Disposable {
         for (Mob mob : mobs) {
             Texture texture = mobTextures.get(mob.getClass());
             float height = width * texture.getHeight() / texture.getWidth();
-            batch.draw(
-                    texture,
-                    mob.interpolatedX(interpolationFraction),
-                    mob.interpolatedY(interpolationFraction),
-                    width,
-                    height);
+            batch.draw(texture, mob.x(), mob.y(), width, height);
         }
         batch.end();
         mobDrawCalls = batch.renderCalls;
