@@ -8,6 +8,10 @@ public abstract class Mob {
         moveTo(x, y);
     }
 
+    public String textureId() {
+        return getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+    }
+
     public final float x() {
         return x;
     }

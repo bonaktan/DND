@@ -35,5 +35,6 @@ to PNG exports alongside the original Aseprite files.
 
 Each JSON file in `data/items/` defines one item. Its filename without `.json`
 is the stable item ID. Set `inventoryTexture` and `droppedTexture` to paths
-relative to the assets folder. See [necklace.json](data/items/necklace.json).
+relative to the assets folder. Set `droppable` to `true` to allow dropping; it defaults to `false`.
+See [necklace.json](data/items/necklace.json) for an example.
 The optional `startingItem` in `mobs/player.json` refers to an item ID.

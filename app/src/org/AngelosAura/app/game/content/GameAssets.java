@@ -1,4 +1,4 @@
-package org.AngelosAura.app.content;
+package org.AngelosAura.app.game.content;
 
 import static org.AngelosAura.app.GameTuning.Setting.*;
 
@@ -31,7 +31,11 @@ public record GameAssets(
         tuning = Map.copyOf(tuning);
     }
 
-    public record ItemArtwork(Path inventory, Path dropped) {}
+    public Map<String, Path> mobTextures() {
+        return Map.of("player", playerTexture, "cat", catTexture);
+    }
+
+    public record ItemArtwork(Path inventory, Path dropped, boolean droppable) {}
 
     public static GameAssets load(Path assetsRoot) {
         return load(assetsRoot, null);
@@ -118,14 +122,15 @@ public record GameAssets(
                 var item =
                         new Config(
                                 file,
-                                Set.of("inventoryTexture", "droppedTexture"),
+                                Set.of("inventoryTexture", "droppedTexture", "droppable"),
                                 Map.of(),
                                 Map.of());
                 items.put(
                         id,
                         new ItemArtwork(
                                 item.reference(root, "inventoryTexture", null),
-                                item.reference(root, "droppedTexture", null)));
+                                item.reference(root, "droppedTexture", null),
+                                item.flag("droppable", false)));
             }
         } catch (IOException exception) {
             throw new IllegalArgumentException(

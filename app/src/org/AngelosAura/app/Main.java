@@ -4,7 +4,7 @@ import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
 
 import java.net.URISyntaxException;
 import java.nio.file.Path;
-import org.AngelosAura.app.content.GameAssets;
+import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.runtime.DesktopWindow;
 import org.AngelosAura.app.runtime.GameApplication;
 

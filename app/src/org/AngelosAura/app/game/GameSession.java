@@ -7,6 +7,8 @@ import java.util.Objects;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 
 public final class GameSession {
@@ -29,6 +31,24 @@ public final class GameSession {
         addIndependentMob(player);
     }
 
+    public GameSession(int columns, int rows, GameTuning tuning, GameAssets assets) {
+        this(columns, rows, tuning);
+        String startingItem = assets.startingItem();
+        if (startingItem != null) {
+            inventory.addItem(new Item(startingItem, assets.items().get(startingItem).droppable()));
+        }
+        if (assets.spawnCat()) {
+            addIndependentMob(
+                    Cat.spawnNearPlayer(
+                            (int) player.x(),
+                            (int) player.y(),
+                            columns,
+                            rows,
+                            tuning,
+                            assets.catSpawnAreaSize()));
+        }
+    }
+
     public Mob player() {
         return player;
     }
@@ -44,8 +64,9 @@ public final class GameSession {
     }
 
     public void dropSelectedItem() {
-        Item item = inventory.removeSelectedItem();
-        if (item != null) {
+        Item item = inventory.selectedItem();
+        if (item != null && item.droppable()) {
+            inventory.removeSelectedItem();
             droppedItems.add(new DroppedItem(item, player.x(), player.y()));
         }
     }

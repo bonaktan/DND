@@ -8,23 +8,62 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 import org.junit.jupiter.api.Test;
 
 class GameSessionTest {
     @Test
+    void initializesConfiguredInventoryAndMobs() {
+        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")));
+        var session = new GameSession(31, 21, new GameTuning(), assets);
+
+        assertEquals(assets.startingItem(), session.inventory().selectedItem().id());
+        assertEquals(
+                assets.items().get(assets.startingItem()).droppable(),
+                session.inventory().selectedItem().droppable());
+        assertEquals(assets.spawnCat() ? 2 : 1, session.mobs().size());
+        if (assets.spawnCat()) {
+            assertInstanceOf(Cat.class, session.mobs().get(1));
+        }
+    }
+
+    @Test
+    void startingNecklaceUsesConfiguredDroppableFlag() {
+        var path = Path.of("unused");
+        var assets =
+                new GameAssets(
+                        path,
+                        path,
+                        path,
+                        false,
+                        1,
+                        Map.of("necklace", new GameAssets.ItemArtwork(path, path, true)),
+                        "necklace",
+                        Map.of());
+        var session = new GameSession(31, 21, new GameTuning(), assets);
+
+        session.dropSelectedItem();
+
+        assertNull(session.inventory().selectedItem());
+        assertEquals("necklace", session.droppedItems().getFirst().item().id());
+    }
+
+    @Test
     void dropsTheSelectedItemAtThePlayerAndClearsTheSlot() {
         var session = new GameSession(31, 21);
-        var item = new Item("sample");
+        var item = new Item("sample", true);
         session.inventory().addItem(item);
 
         session.dropSelectedItem();
@@ -39,9 +78,21 @@ class GameSessionTest {
     }
 
     @Test
+    void keepsAnUndroppableItemInInventory() {
+        var session = new GameSession(31, 21);
+        var item = new Item("sample", false);
+        session.inventory().addItem(item);
+
+        session.dropSelectedItem();
+
+        assertSame(item, session.inventory().selectedItem());
+        assertTrue(session.droppedItems().isEmpty());
+    }
+
+    @Test
     void addsAnItemToTheFirstEmptySlot() {
         var inventory = new GameSession(31, 21).inventory();
-        var item = new Item("sample");
+        var item = new Item("sample", true);
 
         assertTrue(inventory.addItem(item));
         assertSame(item, inventory.itemAt(1));
