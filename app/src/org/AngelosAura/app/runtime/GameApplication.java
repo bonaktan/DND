@@ -81,8 +81,8 @@ public final class GameApplication extends ApplicationAdapter {
 
         var player = gameSession.player();
         camera.follow(player.x(), player.y(), dt);
-        worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems());
-        inventoryHud.render(gameSession.inventory());
+        worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems(), player);
+        inventoryHud.render(gameSession.inventory(), player);
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
         simulationTimes.record(renderStart, renderStart - simulationStart);
