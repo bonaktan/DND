@@ -82,6 +82,11 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
                 textures[textureCount++] = texture;
             }
 
+            if (slot == 0) {
+                super.draw(texture, vertices, offset, count);
+                return;
+            }
+
             // Tile and image quads have U in [0, 1]. Leave a gap between encoded slots.
             System.arraycopy(vertices, offset, tileVertices, 0, count);
             for (int u = Batch.U1; u < count; u += Batch.U2 - Batch.U1) {

@@ -1,5 +1,8 @@
 package org.AngelosAura.app.runtime;
 
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
+
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics.DisplayMode;
@@ -8,18 +11,19 @@ import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
+import org.AngelosAura.app.GameTuning;
 import org.lwjgl.glfw.GLFW;
 
 public final class DesktopWindow {
     private int windowedWidth;
     private int windowedHeight;
 
-    public void open(ApplicationListener listener, int renderFps) {
+    public void open(ApplicationListener listener, GameTuning tuning) {
         var config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("DND - Alpha");
         config.setFullscreenMode(Lwjgl3ApplicationConfiguration.getDisplayMode());
-        config.setForegroundFPS(renderFps);
-        config.useVsync(true);
+        config.setForegroundFPS(tuning.get(RENDER_FPS));
+        config.useVsync(tuning.get(RENDER_VSYNC) != 0);
         new Lwjgl3Application(listener, config);
     }
 

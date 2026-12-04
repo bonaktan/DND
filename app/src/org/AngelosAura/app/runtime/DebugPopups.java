@@ -17,6 +17,7 @@ final class DebugPopups implements Disposable {
     private static final int PANEL_PADDING = 10;
     private static final int MIN_PANEL_WIDTH = 204;
     private static final int PERFORMANCE_PANEL_HEIGHT = 100;
+    private static final long PERFORMANCE_REFRESH_NANOS = 250_000_000L;
     private static final int ENVIRONMENT_PANEL_HEIGHT = 82;
     private static final Color PANEL_COLOR = new Color(0.07f, 0.08f, 0.11f, 1f);
     private static final int HUNDREDTHS_PER_MILLISECOND = 100;
@@ -27,30 +28,39 @@ final class DebugPopups implements Disposable {
     private final BitmapFont font = new BitmapFont();
     private final StringBuilder text = new StringBuilder();
     private final GlyphLayout layout = new GlyphLayout();
+    private final GlyphLayout performanceLayout = new GlyphLayout();
+    private long lastPerformanceRefresh;
 
     void renderPerformance(
-            int fps,
-            TimingWindow.Statistics frameIntervals,
-            TimingWindow.Statistics renderTimes,
-            TimingWindow.Statistics simulationTimes,
+            long now,
+            TimingWindow frameIntervals,
+            TimingWindow renderTimes,
+            TimingWindow simulationTimes,
             int terrainDrawCalls,
             int droppedItemDrawCalls,
             int mobDrawCalls) {
-        text.setLength(0);
-        text.append("FPS: ").append(fps).append(" | Timings over 1s");
-        appendTiming("Frame interval", frameIntervals);
-        appendTiming("Render time", renderTimes);
-        appendTiming("Simulation time", simulationTimes);
-        text.append("\nWorld draw calls: ")
-                .append(terrainDrawCalls + droppedItemDrawCalls + mobDrawCalls)
-                .append(" (terrain ")
-                .append(terrainDrawCalls)
-                .append(", items ")
-                .append(droppedItemDrawCalls)
-                .append(", mobs ")
-                .append(mobDrawCalls)
-                .append(')');
-        renderPanel(0, PERFORMANCE_PANEL_HEIGHT);
+        if (performanceLayout.runs.isEmpty()
+                || now - lastPerformanceRefresh >= PERFORMANCE_REFRESH_NANOS) {
+            text.setLength(0);
+            text.append("FPS: ")
+                    .append(Gdx.graphics.getFramesPerSecond())
+                    .append(" | Timings over 1s");
+            appendTiming("Frame interval", frameIntervals.statistics());
+            appendTiming("Render time", renderTimes.statistics());
+            appendTiming("Simulation time", simulationTimes.statistics());
+            text.append("\nWorld draw calls: ")
+                    .append(terrainDrawCalls + droppedItemDrawCalls + mobDrawCalls)
+                    .append(" (terrain ")
+                    .append(terrainDrawCalls)
+                    .append(", items ")
+                    .append(droppedItemDrawCalls)
+                    .append(", mobs ")
+                    .append(mobDrawCalls)
+                    .append(')');
+            performanceLayout.setText(font, text);
+            lastPerformanceRefresh = now;
+        }
+        renderPanel(performanceLayout, 0, PERFORMANCE_PANEL_HEIGHT);
     }
 
     void renderEnvironment(
@@ -115,12 +125,16 @@ final class DebugPopups implements Disposable {
     }
 
     private void renderPanel(int topOffset, int panelHeight) {
+        layout.setText(font, text);
+        renderPanel(layout, topOffset, panelHeight);
+    }
+
+    private void renderPanel(GlyphLayout panelLayout, int topOffset, int panelHeight) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         int panelTop = height - SCREEN_MARGIN - topOffset;
-        layout.setText(font, text);
         float panelWidth =
-                Math.max(MIN_PANEL_WIDTH, (float) Math.ceil(layout.width) + 2 * PANEL_PADDING);
+                Math.max(MIN_PANEL_WIDTH, (float) Math.ceil(panelLayout.width) + 2 * PANEL_PADDING);
         HdpiUtils.glViewport(0, 0, width, height);
         batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         background.setProjectionMatrix(batch.getProjectionMatrix());
@@ -131,7 +145,7 @@ final class DebugPopups implements Disposable {
         background.end();
 
         batch.begin();
-        font.draw(batch, layout, SCREEN_MARGIN + PANEL_PADDING, panelTop - PANEL_PADDING);
+        font.draw(batch, panelLayout, SCREEN_MARGIN + PANEL_PADDING, panelTop - PANEL_PADDING);
         batch.end();
     }
 

@@ -1,12 +1,14 @@
 package org.AngelosAura.app.runtime;
 
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import java.nio.file.Path;
 import java.util.concurrent.ForkJoinPool;
+import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.content.GameAssets;
@@ -16,6 +18,8 @@ import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 
 public final class GameApplication extends ApplicationAdapter {
+    private static final EventType FRAME_EVENT_TYPE = EventType.getEventType(FrameEvent.class);
+
     private final DesktopWindow desktopWindow;
     private final GameAssets assets;
     private final GameTuning tuning;
@@ -30,6 +34,7 @@ public final class GameApplication extends ApplicationAdapter {
     private GameSession gameSession;
     private WorldCamera camera;
     private DebugPopups debugPopups;
+    private FrameEvent frameEvent;
     private boolean showPerformance;
     private boolean showEnvironment;
     private boolean showTuning;
@@ -51,7 +56,7 @@ public final class GameApplication extends ApplicationAdapter {
 
         int columns = worldRenderer.columns();
         int rows = worldRenderer.rows();
-        gameSession = new GameSession(columns, rows, tuning, assets);
+        gameSession = new GameSession(columns, rows, tuning, assets, worldRenderer.collisions());
         var player = gameSession.player();
         camera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
         desktopWindow.installFullscreenShortcut();
@@ -65,10 +70,28 @@ public final class GameApplication extends ApplicationAdapter {
 
     @Override
     public void render() {
+        boolean recordFrame = FRAME_EVENT_TYPE.isEnabled();
+        if (recordFrame || frameEvent != null) {
+            long now = System.nanoTime();
+            if (frameEvent != null) {
+                frameEvent.finishInterval(now);
+                frameEvent = null;
+            }
+            if (recordFrame) {
+                frameEvent = new FrameEvent();
+                frameEvent.startFrame(now);
+            }
+        }
         updateDebugShortcuts();
         updateInventorySelection();
         if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
-            gameSession.dropSelectedItem();
+            var item = gameSession.inventory().selectedItem();
+            if (item != null && item.droppable()) {
+                var texture = itemTextures.dropped(item);
+                float tileSize = worldRenderer.tileSize();
+                gameSession.dropSelectedItem(
+                        texture.getWidth() / tileSize, texture.getHeight() / tileSize);
+            }
         }
         if (showTuning) {
             updateTuningControls();
@@ -94,10 +117,10 @@ public final class GameApplication extends ApplicationAdapter {
             }
             if (showPerformance) {
                 debugPopups.renderPerformance(
-                        Gdx.graphics.getFramesPerSecond(),
-                        frameIntervals.statistics(),
-                        renderTimes.statistics(),
-                        simulationTimes.statistics(),
+                        renderEnd,
+                        frameIntervals,
+                        renderTimes,
+                        simulationTimes,
                         worldRenderer.terrainDrawCalls(),
                         worldRenderer.droppedItemDrawCalls(),
                         worldRenderer.mobDrawCalls());
@@ -115,6 +138,14 @@ public final class GameApplication extends ApplicationAdapter {
                 debugPopups.renderTuning(
                         tuning, selectedTuningIndex, showPerformance, showEnvironment);
             }
+        }
+        if (frameEvent != null) {
+            frameEvent.finishCallback(
+                    simulationStart,
+                    renderStart,
+                    renderEnd,
+                    worldRenderer.terrainDrawCalls(),
+                    showPerformance);
         }
     }
 
@@ -149,7 +180,7 @@ public final class GameApplication extends ApplicationAdapter {
         selectedTuningIndex =
                 Math.floorMod(selectedTuningIndex + selectionDelta, GameTuning.SETTINGS.size());
         var setting = GameTuning.SETTINGS.get(selectedTuningIndex);
-        int previousFps = tuning.get(RENDER_FPS);
+        int previousValue = tuning.get(setting);
 
         int adjustment =
                 (Gdx.input.isKeyJustPressed(Input.Keys.EQUALS) ? 1 : 0)
@@ -160,9 +191,13 @@ public final class GameApplication extends ApplicationAdapter {
             tuning.adjust(setting, adjustment);
         }
 
-        int renderFps = tuning.get(RENDER_FPS);
-        if (renderFps != previousFps) {
-            Gdx.graphics.setForegroundFPS(renderFps);
+        int value = tuning.get(setting);
+        if (value != previousValue) {
+            if (setting == RENDER_FPS) {
+                Gdx.graphics.setForegroundFPS(value);
+            } else if (setting == RENDER_VSYNC) {
+                Gdx.graphics.setVSync(value != 0);
+            }
         }
     }
 

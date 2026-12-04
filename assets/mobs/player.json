@@ -1,5 +1,6 @@
 {
-  "texture": "textures/mobs/Raven1.png",
+  "tileset": "textures/mobs/Raven.tsx",
+  "tileId": 0,
   "startingItem": "necklace",
   "speed": 6,
   "acceleration": 25,

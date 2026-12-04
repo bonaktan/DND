@@ -3,6 +3,7 @@ package org.AngelosAura.app.content;
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -74,10 +75,33 @@ final class GameAssetsTest {
         assertEquals(texture, base.playerTexture());
         assertEquals(texture, base.catTexture());
         assertEquals(baseSpeed, base.tuning().get(CAT_SPEED));
-        assertEquals(RENDER_FPS.defaultValue(), new GameTuning(base.tuning()).get(RENDER_FPS));
+        var defaultTuning = new GameTuning(base.tuning());
+        assertEquals(RENDER_FPS.defaultValue(), defaultTuning.get(RENDER_FPS));
+        assertEquals(1, defaultTuning.get(RENDER_VSYNC));
         assertEquals(alternateMap, alternate.map());
         assertFalse(alternate.spawnCat());
         assertEquals(alternateSpeed, alternate.tuning().get(CAT_SPEED));
+    }
+
+    @Test
+    void loadsSoftwareCapAndVsyncIndependently(@TempDir Path root) throws IOException {
+        Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
+        Files.copy(GameAssets.load(shippedRoot).map(), root.resolve("level.tmx"));
+        Path cat = Path.of("textures/mobs/cat.png");
+        Files.createDirectories(root.resolve(cat).getParent());
+        Files.copy(shippedRoot.resolve(cat), root.resolve(cat));
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {"map":"level.tmx","renderFps":0,"renderVsync":0}
+                """);
+
+        var tuning = new GameTuning(GameAssets.load(root).tuning());
+        assertEquals(0, tuning.get(RENDER_FPS));
+        assertEquals(0, tuning.get(RENDER_VSYNC));
+        tuning.adjust(RENDER_VSYNC, 1);
+        assertEquals(1, tuning.get(RENDER_VSYNC));
+        assertEquals(0, tuning.get(RENDER_FPS));
     }
 
     @Test

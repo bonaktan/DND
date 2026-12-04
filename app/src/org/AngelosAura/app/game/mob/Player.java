@@ -68,8 +68,8 @@ public final class Player extends Mob {
         float clampedX = Math.clamp(x, 0f, columns - 1f);
         float clampedY = Math.clamp(y, 0f, rows - 1f);
         moveTo(clampedX, clampedY);
-        velocityX = stopAtEdge(nextVelocityX, clampedX, columns - 1f);
-        velocityY = stopAtEdge(nextVelocityY, clampedY, rows - 1f);
+        velocityX = x() == clampedX ? stopAtEdge(nextVelocityX, x(), columns - 1f) : 0f;
+        velocityY = y() == clampedY ? stopAtEdge(nextVelocityY, y(), rows - 1f) : 0f;
     }
 
     private static float stopAtEdge(float velocity, float position, float maxPosition) {

@@ -15,6 +15,7 @@ import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ObjectMap;
 import com.badlogic.gdx.utils.XmlReader.Element;
 import java.nio.file.Path;
+import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 
 public final class MapRenderer implements Disposable {
@@ -49,6 +50,10 @@ public final class MapRenderer implements Disposable {
         return tileSize;
     }
 
+    public TileCollisions collisions() {
+        return TileCollisions.from(map);
+    }
+
     public void render(OrthographicCamera camera) {
         renderer.setView(camera);
         renderer.render();
@@ -64,8 +69,8 @@ public final class MapRenderer implements Disposable {
         map.dispose();
     }
 
-    private static final class RelativeTilesetMapLoader extends TmxMapLoader {
-        private RelativeTilesetMapLoader() {
+    static class RelativeTilesetMapLoader extends TmxMapLoader {
+        RelativeTilesetMapLoader() {
             super(new AbsoluteFileHandleResolver());
         }
 

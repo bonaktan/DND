@@ -17,7 +17,8 @@ public final class GameTuning {
         CAMERA_PIXEL_SNAP("Camera pixel snapping (0=off)", 0, 0, 1, 1),
         CAMERA_VIEW_COLUMNS("Minimum camera view columns", 40, 1, 120, 1),
         CAMERA_VIEW_ROWS("Minimum camera view rows", 25, 1, 120, 1),
-        RENDER_FPS("Render FPS cap", 60, 15, 240, 1);
+        RENDER_FPS("Render FPS cap (0=off)", 60, 0, 240, 1),
+        RENDER_VSYNC("VSync (0=off)", 1, 0, 1, 1);
 
         private final String label;
         private final int defaultValue;

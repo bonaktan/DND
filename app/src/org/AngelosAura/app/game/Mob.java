@@ -1,6 +1,8 @@
 package org.AngelosAura.app.game;
 
 public abstract class Mob {
+    public static final float SPRITE_WIDTH_PIXELS = 32f;
+
     public record Stats(int health, int xp, int level) {
         public static final Stats DEFAULT = new Stats(100, 0, 1);
 
@@ -19,6 +21,7 @@ public abstract class Mob {
     }
 
     private final Stats stats;
+    private TileCollisions.MobCollisions collisions = TileCollisions.MobCollisions.EMPTY;
     private float x;
     private float y;
 
@@ -28,7 +31,8 @@ public abstract class Mob {
 
     protected Mob(float x, float y, Stats stats) {
         this.stats = java.util.Objects.requireNonNull(stats);
-        moveTo(x, y);
+        this.x = x;
+        this.y = y;
     }
 
     public final int health() {
@@ -61,8 +65,21 @@ public abstract class Mob {
 
     protected abstract void onSimulationStep(float seconds);
 
-    protected final void moveTo(float x, float y) {
+    final void place(TileCollisions.MobCollisions collisions, float x, float y) {
+        this.collisions = collisions;
         this.x = x;
         this.y = y;
+    }
+
+    protected final boolean moveTo(float x, float y) {
+        if (collisions == TileCollisions.MobCollisions.EMPTY) {
+            this.x = x;
+            this.y = y;
+            return true;
+        }
+        var position = collisions.move(this.x, this.y, x, y);
+        this.x = position.x();
+        this.y = position.y();
+        return this.x == x && this.y == y;
     }
 }
