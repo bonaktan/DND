@@ -8,10 +8,8 @@ import com.badlogic.gdx.Input;
 import java.nio.file.Path;
 import java.util.concurrent.ForkJoinPool;
 import org.AngelosAura.app.GameTuning;
-import org.AngelosAura.app.content.GameAssets;
 import org.AngelosAura.app.game.GameSession;
-import org.AngelosAura.app.game.Item;
-import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.ui.InventoryHud;
 import org.AngelosAura.app.presentation.world.WorldCamera;
@@ -48,28 +46,13 @@ public final class GameApplication extends ApplicationAdapter {
     @Override
     public void create() {
         itemTextures = new ItemTextures(assets.items());
-        worldRenderer =
-                new WorldRenderer(
-                        assets.map(), assets.playerTexture(), assets.catTexture(), itemTextures);
+        worldRenderer = new WorldRenderer(assets.map(), assets.mobTextures(), itemTextures);
         inventoryHud = new InventoryHud(assetsRoot.resolve("textures"), itemTextures);
 
         int columns = worldRenderer.columns();
         int rows = worldRenderer.rows();
-        gameSession = new GameSession(columns, rows, tuning);
-        if (assets.startingItem() != null) {
-            gameSession.inventory().addItem(new Item(assets.startingItem()));
-        }
+        gameSession = new GameSession(columns, rows, tuning, assets);
         var player = gameSession.player();
-        if (assets.spawnCat()) {
-            gameSession.addIndependentMob(
-                    Cat.spawnNearPlayer(
-                            (int) player.x(),
-                            (int) player.y(),
-                            columns,
-                            rows,
-                            tuning,
-                            assets.catSpawnAreaSize()));
-        }
         camera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
         desktopWindow.installFullscreenShortcut();
         Gdx.graphics.requestRendering();
@@ -97,14 +80,9 @@ public final class GameApplication extends ApplicationAdapter {
         long renderStart = System.nanoTime();
 
         var player = gameSession.player();
-        float interpolationFraction = gameSession.interpolationFraction();
-        camera.follow(
-                player.interpolatedX(interpolationFraction),
-                player.interpolatedY(interpolationFraction),
-                dt);
-        worldRenderer.render(
-                camera, gameSession.mobs(), gameSession.droppedItems(), interpolationFraction);
-        inventoryHud.render(gameSession.inventory());
+        camera.follow(player.x(), player.y(), dt);
+        worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems(), player);
+        inventoryHud.render(gameSession.inventory(), player);
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
         simulationTimes.record(renderStart, renderStart - simulationStart);

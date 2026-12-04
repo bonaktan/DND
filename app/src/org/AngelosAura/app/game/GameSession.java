@@ -7,11 +7,12 @@ import java.util.Objects;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 
 public final class GameSession {
-    private static final float SIMULATION_STEP_SECONDS = 1f / 60f;
-    private static final float MAX_CATCH_UP_SECONDS = 0.25f;
+    private static final float MAX_SIMULATION_SECONDS = 0.25f;
 
     private final Player player;
     private final Inventory inventory = new Inventory();
@@ -19,7 +20,6 @@ public final class GameSession {
     private final List<Mob> mobView = Collections.unmodifiableList(mobs);
     private final List<DroppedItem> droppedItems = new ArrayList<>();
     private final List<DroppedItem> droppedItemView = Collections.unmodifiableList(droppedItems);
-    private float simulationTime;
     private boolean independentMobsOnly = true;
 
     public GameSession(int columns, int rows) {
@@ -27,8 +27,31 @@ public final class GameSession {
     }
 
     public GameSession(int columns, int rows, GameTuning tuning) {
-        player = new Player(columns / 2, rows / 2, columns, rows, tuning);
+        this(columns, rows, tuning, Mob.Stats.DEFAULT);
+    }
+
+    private GameSession(int columns, int rows, GameTuning tuning, Mob.Stats playerStats) {
+        player = new Player(columns / 2, rows / 2, columns, rows, tuning, playerStats);
         addIndependentMob(player);
+    }
+
+    public GameSession(int columns, int rows, GameTuning tuning, GameAssets assets) {
+        this(columns, rows, tuning, assets.playerStats());
+        String startingItem = assets.startingItem();
+        if (startingItem != null) {
+            inventory.addItem(new Item(startingItem, assets.items().get(startingItem).droppable()));
+        }
+        if (assets.spawnCat()) {
+            addIndependentMob(
+                    Cat.spawnNearPlayer(
+                            (int) player.x(),
+                            (int) player.y(),
+                            columns,
+                            rows,
+                            tuning,
+                            assets.catSpawnAreaSize(),
+                            assets.catStats()));
+        }
     }
 
     public Mob player() {
@@ -46,8 +69,9 @@ public final class GameSession {
     }
 
     public void dropSelectedItem() {
-        Item item = inventory.removeSelectedItem();
-        if (item != null) {
+        Item item = inventory.selectedItem();
+        if (item != null && item.droppable()) {
+            inventory.removeSelectedItem();
             droppedItems.add(new DroppedItem(item, player.x(), player.y()));
         }
     }
@@ -68,49 +92,43 @@ public final class GameSession {
         mobs.add(mob);
     }
 
-    public float interpolationFraction() {
-        return simulationTime / SIMULATION_STEP_SECONDS;
-    }
-
     public void update(int dx, int dy, float seconds) {
         update(dx, dy, seconds, null);
     }
 
     public void update(int dx, int dy, float seconds, ForkJoinPool workers) {
         player.setMovementInput(dx, dy);
-        simulationTime = Math.min(simulationTime + seconds, MAX_CATCH_UP_SECONDS);
-        if (simulationTime < SIMULATION_STEP_SECONDS) {
+        if (seconds <= 0f || !Float.isFinite(seconds)) {
             return;
         }
+        float elapsed = Math.min(seconds, MAX_SIMULATION_SECONDS);
         if (workers == null) {
-            advanceSteps(false);
+            simulateFrame(elapsed, false);
         } else {
-            workers.submit(() -> advanceSteps(true)).join();
+            workers.submit(() -> simulateFrame(elapsed, true)).join();
         }
     }
 
-    private void advanceSteps(boolean useWorkers) {
-        while (simulationTime >= SIMULATION_STEP_SECONDS) {
-            int mobsAtStepStart = mobs.size();
-            if (useWorkers && independentMobsOnly && mobsAtStepStart > 1) {
-                int middle = mobsAtStepStart - mobsAtStepStart / 2;
-                var secondHalf = ForkJoinTask.adapt(() -> simulateMobs(middle, mobsAtStepStart));
-                secondHalf.fork();
-                try {
-                    simulateMobs(0, middle);
-                } finally {
-                    secondHalf.join();
-                }
-            } else {
-                simulateMobs(0, mobsAtStepStart);
+    private void simulateFrame(float seconds, boolean useWorkers) {
+        int mobsAtStepStart = mobs.size();
+        if (useWorkers && independentMobsOnly && mobsAtStepStart > 1) {
+            int middle = mobsAtStepStart - mobsAtStepStart / 2;
+            var secondHalf =
+                    ForkJoinTask.adapt(() -> simulateMobs(middle, mobsAtStepStart, seconds));
+            secondHalf.fork();
+            try {
+                simulateMobs(0, middle, seconds);
+            } finally {
+                secondHalf.join();
             }
-            simulationTime -= SIMULATION_STEP_SECONDS;
+        } else {
+            simulateMobs(0, mobsAtStepStart, seconds);
         }
     }
 
-    private void simulateMobs(int start, int end) {
+    private void simulateMobs(int start, int end, float seconds) {
         for (int index = start; index < end; index++) {
-            mobs.get(index).simulateStep(SIMULATION_STEP_SECONDS);
+            mobs.get(index).simulateStep(seconds);
         }
     }
 }

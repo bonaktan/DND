@@ -6,8 +6,8 @@ import com.badlogic.gdx.utils.Disposable;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import org.AngelosAura.app.content.GameAssets.ItemArtwork;
 import org.AngelosAura.app.game.Item;
+import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
 
 public final class ItemTextures implements Disposable {
     private final Map<String, ItemArtwork> artwork;

@@ -12,7 +12,10 @@ copy. Backspace in the Shift+F3 tuning panel restores the value loaded at startu
 | `mobs/cat.json` | `texture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
 
 Paths are relative to the assets root. Numeric values are integers. Omitted
-fields or files use the built-in defaults.
+fields or files use the built-in defaults. Both mob files accept optional
+`health` and `xp` fields for the mob's starting values. Each accepts a
+nonnegative 32-bit integer. Health defaults to 100 and XP defaults to 0.
+Both mob files also accept a positive integer `level`, which defaults to 1.
 
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `tmx` path. Set `startMap` to the default ID. To choose a map for one launch,
@@ -35,5 +38,6 @@ to PNG exports alongside the original Aseprite files.
 
 Each JSON file in `data/items/` defines one item. Its filename without `.json`
 is the stable item ID. Set `inventoryTexture` and `droppedTexture` to paths
-relative to the assets folder. See [necklace.json](data/items/necklace.json).
+relative to the assets folder. Set `droppable` to `true` to allow dropping; it defaults to `false`.
+See [necklace.json](data/items/necklace.json) for an example.
 The optional `startingItem` in `mobs/player.json` refers to an item ID.

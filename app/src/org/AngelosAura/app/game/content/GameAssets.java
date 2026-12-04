@@ -1,4 +1,4 @@
-package org.AngelosAura.app.content;
+package org.AngelosAura.app.game.content;
 
 import static org.AngelosAura.app.GameTuning.Setting.*;
 
@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.AngelosAura.app.GameTuning.Setting;
+import org.AngelosAura.app.game.Mob.Stats;
 import org.AngelosAura.app.game.mob.Cat;
 
 public record GameAssets(
@@ -25,13 +26,41 @@ public record GameAssets(
         int catSpawnAreaSize,
         Map<String, ItemArtwork> items,
         String startingItem,
-        Map<Setting, Integer> tuning) {
+        Map<Setting, Integer> tuning,
+        Stats playerStats,
+        Stats catStats) {
+    public GameAssets(
+            Path map,
+            Path playerTexture,
+            Path catTexture,
+            boolean spawnCat,
+            int catSpawnAreaSize,
+            Map<String, ItemArtwork> items,
+            String startingItem,
+            Map<Setting, Integer> tuning) {
+        this(
+                map,
+                playerTexture,
+                catTexture,
+                spawnCat,
+                catSpawnAreaSize,
+                items,
+                startingItem,
+                tuning,
+                Stats.DEFAULT,
+                Stats.DEFAULT);
+    }
+
     public GameAssets {
         items = Map.copyOf(items);
         tuning = Map.copyOf(tuning);
     }
 
-    public record ItemArtwork(Path inventory, Path dropped) {}
+    public Map<String, Path> mobTextures() {
+        return Map.of("player", playerTexture, "cat", catTexture);
+    }
+
+    public record ItemArtwork(Path inventory, Path dropped, boolean droppable) {}
 
     public static GameAssets load(Path assetsRoot) {
         return load(assetsRoot, null);
@@ -65,7 +94,7 @@ public record GameAssets(
         var player =
                 new Config(
                         root.resolve("mobs/player.json"),
-                        Set.of("texture", "startingItem"),
+                        Set.of("texture", "startingItem", "health", "xp", "level"),
                         Map.of(
                                 "speed",
                                 PLAYER_SPEED,
@@ -77,7 +106,7 @@ public record GameAssets(
         var cat =
                 new Config(
                         root.resolve("mobs/cat.json"),
-                        Set.of("texture", "spawnAreaSize"),
+                        Set.of("texture", "spawnAreaSize", "health", "xp", "level"),
                         Map.of("speed", CAT_SPEED),
                         tuning);
         int spawnAreaSize = cat.positiveInt("spawnAreaSize", Cat.DEFAULT_SPAWN_AREA_SIZE);
@@ -99,7 +128,9 @@ public record GameAssets(
                 map.spawnAreaSize(),
                 items,
                 startingItem,
-                tuning);
+                tuning,
+                player.mobStats(),
+                cat.mobStats());
     }
 
     private static Map<String, ItemArtwork> loadItems(Path root) {
@@ -118,14 +149,15 @@ public record GameAssets(
                 var item =
                         new Config(
                                 file,
-                                Set.of("inventoryTexture", "droppedTexture"),
+                                Set.of("inventoryTexture", "droppedTexture", "droppable"),
                                 Map.of(),
                                 Map.of());
                 items.put(
                         id,
                         new ItemArtwork(
                                 item.reference(root, "inventoryTexture", null),
-                                item.reference(root, "droppedTexture", null)));
+                                item.reference(root, "droppedTexture", null),
+                                item.flag("droppable", false)));
             }
         } catch (IOException exception) {
             throw new IllegalArgumentException(
@@ -283,14 +315,26 @@ public record GameAssets(
             return resolved;
         }
 
+        Stats mobStats() {
+            return new Stats(
+                    boundedInt("health", Stats.DEFAULT.health(), 0),
+                    boundedInt("xp", Stats.DEFAULT.xp(), 0),
+                    positiveInt("level", Stats.DEFAULT.level()));
+        }
+
         int positiveInt(String field, int fallback) {
+            return boundedInt(field, fallback, 1);
+        }
+
+        private int boundedInt(String field, int fallback, int minimum) {
             JsonValue value = fields.get(field);
             if (value == null) {
                 return fallback;
             }
             long number = integer(field, value);
-            if (number < 1 || number > Integer.MAX_VALUE) {
-                throw invalid(field, "expected a positive 32-bit integer");
+            if (number < minimum || number > Integer.MAX_VALUE) {
+                throw invalid(
+                        field, "expected an integer from " + minimum + " to " + Integer.MAX_VALUE);
             }
             return (int) number;
         }

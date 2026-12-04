@@ -1,7 +1,6 @@
 package org.AngelosAura.app.game;
 
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
-import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -9,22 +8,62 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 import org.junit.jupiter.api.Test;
 
 class GameSessionTest {
     @Test
+    void initializesConfiguredInventoryAndMobs() {
+        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")));
+        var session = new GameSession(31, 21, new GameTuning(), assets);
+
+        assertEquals(assets.startingItem(), session.inventory().selectedItem().id());
+        assertEquals(
+                assets.items().get(assets.startingItem()).droppable(),
+                session.inventory().selectedItem().droppable());
+        assertEquals(assets.spawnCat() ? 2 : 1, session.mobs().size());
+        if (assets.spawnCat()) {
+            assertInstanceOf(Cat.class, session.mobs().get(1));
+        }
+    }
+
+    @Test
+    void startingNecklaceUsesConfiguredDroppableFlag() {
+        var path = Path.of("unused");
+        var assets =
+                new GameAssets(
+                        path,
+                        path,
+                        path,
+                        false,
+                        1,
+                        Map.of("necklace", new GameAssets.ItemArtwork(path, path, true)),
+                        "necklace",
+                        Map.of());
+        var session = new GameSession(31, 21, new GameTuning(), assets);
+
+        session.dropSelectedItem();
+
+        assertNull(session.inventory().selectedItem());
+        assertEquals("necklace", session.droppedItems().getFirst().item().id());
+    }
+
+    @Test
     void dropsTheSelectedItemAtThePlayerAndClearsTheSlot() {
         var session = new GameSession(31, 21);
-        var item = new Item("sample");
+        var item = new Item("sample", true);
         session.inventory().addItem(item);
 
         session.dropSelectedItem();
@@ -39,9 +78,21 @@ class GameSessionTest {
     }
 
     @Test
+    void keepsAnUndroppableItemInInventory() {
+        var session = new GameSession(31, 21);
+        var item = new Item("sample", false);
+        session.inventory().addItem(item);
+
+        session.dropSelectedItem();
+
+        assertSame(item, session.inventory().selectedItem());
+        assertTrue(session.droppedItems().isEmpty());
+    }
+
+    @Test
     void addsAnItemToTheFirstEmptySlot() {
         var inventory = new GameSession(31, 21).inventory();
-        var item = new Item("sample");
+        var item = new Item("sample", true);
 
         assertTrue(inventory.addItem(item));
         assertSame(item, inventory.itemAt(1));
@@ -88,7 +139,7 @@ class GameSessionTest {
     }
 
     @Test
-    void catUsesLiveSpeedAndTurnsAfterReachingTheNextTile() {
+    void catUsesLiveSpeedAndSpendsRemainingFrameTimeAfterTurning() {
         var tuning = new GameTuning();
         var session = new GameSession(2, 1, tuning);
         var cat = Cat.spawnNearPlayer(1, 0, 2, 1, tuning);
@@ -106,13 +157,8 @@ class GameSessionTest {
         session.update(0, 0, step);
         assertEquals(Math.min(1f, before + fasterStep), cat.x(), 0.00001f);
 
-        int maxTicks = (int) Math.ceil(1f / fasterStep) + 1;
-        for (int tick = 0; tick < maxTicks && cat.x() < 1f; tick++) {
-            session.update(0, 0, step);
-        }
-        assertEquals(1f, cat.x());
-
-        session.update(0, 0, step);
+        float turnTime = (1f - cat.x()) / tuning.get(CAT_SPEED);
+        session.update(0, 0, turnTime + step);
         assertEquals(1f - fasterStep, cat.x(), 0.00001f);
         assertEquals(0f, cat.y());
     }
@@ -160,7 +206,6 @@ class GameSessionTest {
 
             session.update(0, 0, step, workers);
             assertEquals(3f, spawned.x());
-            assertEquals(2.5f, spawned.interpolatedX(0.5f));
         }
     }
 
@@ -201,15 +246,16 @@ class GameSessionTest {
     }
 
     @Test
-    void appliesBufferedMovementForOneUpdateAfterRelease() {
+    void keepsMovementInputUntilTimeCanAdvance() {
         var tapped = new GameSession(30, 20);
         var reference = new GameSession(30, 20);
         float step = 1f / 60f;
 
-        tapped.update(1, 0, step / 2f);
+        tapped.update(1, 0, 0f);
         assertEquals(reference.player().x(), tapped.player().x());
 
-        tapped.update(0, 0, step * 1.5f);
+        tapped.update(0, 0, step);
+        tapped.update(0, 0, step);
         reference.update(1, 0, step);
         reference.update(0, 0, step);
 
@@ -218,46 +264,40 @@ class GameSessionTest {
     }
 
     @Test
-    void interpolatesPlayerMotionAcrossFramesWithZeroAndMultipleSimulationSteps() {
+    void playerMovesTheSameDistanceAcrossDifferentFrameDurations() {
         var tuning = new GameTuning();
         var session = new GameSession(30, 20, tuning);
+        var reference = new GameSession(30, 20, tuning);
         var player = session.player();
-        float step = 1f / 60f;
-        float speed = tuning.get(PLAYER_SPEED);
-        float shortFrame = step * 0.9f;
-        float longFrame = step * 1.1f;
-        float startY = player.y();
-        assertEquals(player.x(), player.interpolatedX(session.interpolationFraction()));
-        assertEquals(startY, player.interpolatedY(session.interpolationFraction()));
+        float startX = player.x();
+        float shortFrame = 0.005f;
+        float longFrame = 0.2f;
 
-        int warmupSteps = (int) Math.ceil(speed / tuning.get(PLAYER_ACCELERATION) / step) + 2;
-        for (int tick = 0; tick < warmupSteps; tick++) {
-            session.update(1, 0, step);
-        }
-
-        float simulationX = player.x();
-        float renderedX = player.interpolatedX(session.interpolationFraction());
         session.update(1, 0, shortFrame);
-        assertEquals(simulationX, player.x());
-        float afterShortFrame = player.interpolatedX(session.interpolationFraction());
-        assertEquals(speed * shortFrame, afterShortFrame - renderedX, 0.00001f);
-
+        assertTrue(player.x() > startX);
         session.update(1, 0, longFrame);
-        assertEquals(2f * speed * step, player.x() - simulationX, 0.00001f);
-        assertEquals(
-                speed * longFrame,
-                player.interpolatedX(session.interpolationFraction()) - afterShortFrame,
-                0.00001f);
+        reference.update(1, 0, shortFrame + longFrame);
+
+        assertEquals(reference.player().x(), player.x(), 0.00001f);
+        assertEquals(reference.player().y(), player.y());
     }
 
     @Test
-    void capsSimulationCatchUpAfterAStall() {
-        var stalled = new GameSession(100, 100);
-        var reference = new GameSession(100, 100);
+    void advancesOncePerFrameAndDiscardsTimeBeyondTheStallCap() {
+        var session = new GameSession(100, 100);
+        var durations = new ArrayList<Float>();
+        session.addMob(
+                new Mob(0f, 0f) {
+                    @Override
+                    protected void onSimulationStep(float seconds) {
+                        durations.add(seconds);
+                    }
+                });
 
-        stalled.update(1, 0, 2f);
-        reference.update(1, 0, 0.25f);
-        assertTrue(stalled.player().x() > 50f);
-        assertEquals(reference.player().x(), stalled.player().x());
+        session.update(0, 0, 0.12f);
+        session.update(0, 0, 2f);
+        session.update(0, 0, 0.005f);
+
+        assertEquals(List.of(0.12f, 0.25f, 0.005f), durations);
     }
 }
