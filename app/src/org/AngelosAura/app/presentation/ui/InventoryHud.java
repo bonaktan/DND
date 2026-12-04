@@ -56,7 +56,7 @@ public final class InventoryHud implements Disposable {
         int rowWidth = count * size;
         int startX = (width - rowWidth) / 2;
         int barY = size + HEALTH_BAR_GAP;
-        xpLayout.setText(xpFont, "XP " + player.xp());
+        xpLayout.setText(xpFont, "Lv. " + player.level() + "   XP " + player.xp());
 
         batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         batch.begin();
