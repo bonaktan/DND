@@ -81,7 +81,7 @@ final class GameAssetsTest {
     }
 
     @Test
-    void spawnsMobsWithTheirConfiguredHealthAndXp(@TempDir Path root) throws IOException {
+    void spawnsMobsWithTheirConfiguredStats(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
         Path texture = Path.of("textures/mobs/cat.png");
         Files.createDirectories(root.resolve(texture).getParent());
@@ -90,19 +90,26 @@ final class GameAssetsTest {
         Files.writeString(root.resolve("game.json"), "{\"map\":\"level.tmx\"}");
         Path mobs = Files.createDirectory(root.resolve("mobs"));
         var playerConfig = mobs.resolve("player.json");
-        Files.writeString(playerConfig, "{\"health\":37,\"xp\":120}");
+        Files.writeString(playerConfig, "{\"health\":37,\"xp\":120,\"level\":3}");
         Files.writeString(mobs.resolve("cat.json"), "{\"health\":8,\"xp\":5}");
 
         var assets = GameAssets.load(root);
         var session = new GameSession(31, 21, new GameTuning(assets.tuning()), assets);
         assertEquals(37, session.player().health());
         assertEquals(120, session.player().xp());
+        assertEquals(3, session.player().level());
         assertEquals(8, session.mobs().getLast().health());
         assertEquals(5, session.mobs().getLast().xp());
+        assertEquals(1, session.mobs().getLast().level());
 
         Files.writeString(playerConfig, "{\"xp\":-1}");
         var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
         assertTrue(exception.getMessage().contains("player.json: xp:"));
+
+        Files.writeString(playerConfig, "{\"level\":0}");
+        var invalidLevel =
+                assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+        assertTrue(invalidLevel.getMessage().contains("player.json: level:"));
     }
 
     @Test

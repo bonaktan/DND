@@ -15,6 +15,7 @@ Paths are relative to the assets root. Numeric values are integers. Omitted
 fields or files use the built-in defaults. Both mob files accept optional
 `health` and `xp` fields for the mob's starting values. Each accepts a
 nonnegative 32-bit integer. Health defaults to 100 and XP defaults to 0.
+Both mob files also accept a positive integer `level`, which defaults to 1.
 
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `tmx` path. Set `startMap` to the default ID. To choose a map for one launch,

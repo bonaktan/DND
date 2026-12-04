@@ -94,7 +94,7 @@ public record GameAssets(
         var player =
                 new Config(
                         root.resolve("mobs/player.json"),
-                        Set.of("texture", "startingItem", "health", "xp"),
+                        Set.of("texture", "startingItem", "health", "xp", "level"),
                         Map.of(
                                 "speed",
                                 PLAYER_SPEED,
@@ -106,7 +106,7 @@ public record GameAssets(
         var cat =
                 new Config(
                         root.resolve("mobs/cat.json"),
-                        Set.of("texture", "spawnAreaSize", "health", "xp"),
+                        Set.of("texture", "spawnAreaSize", "health", "xp", "level"),
                         Map.of("speed", CAT_SPEED),
                         tuning);
         int spawnAreaSize = cat.positiveInt("spawnAreaSize", Cat.DEFAULT_SPAWN_AREA_SIZE);
@@ -318,7 +318,8 @@ public record GameAssets(
         Stats mobStats() {
             return new Stats(
                     boundedInt("health", Stats.DEFAULT.health(), 0),
-                    boundedInt("xp", Stats.DEFAULT.xp(), 0));
+                    boundedInt("xp", Stats.DEFAULT.xp(), 0),
+                    positiveInt("level", Stats.DEFAULT.level()));
         }
 
         int positiveInt(String field, int fallback) {
