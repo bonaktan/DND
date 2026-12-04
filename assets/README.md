@@ -7,7 +7,7 @@ copy. Backspace in the Shift+F3 tuning panel restores the value loaded at startu
 
 | File | Editable properties |
 | --- | --- |
-| `game.json` | `startMap` and `maps`, camera follow time (50–2000 ms), easing power (1–8), deadzone and edge padding (0–50 percent each), pixel snapping (0 or 1), minimum view columns and rows (1–120 each), and render FPS cap (15–240). |
+| `game.json` | `startMap` and `maps`, camera follow time (50–2000 ms), easing power (1–8), deadzone and edge padding (0–50 percent each), pixel snapping (0 or 1), minimum view columns and rows (1–120 each), `renderFps` (0–240, with 0 disabling the software cap), and `renderVsync` (0 or 1, defaults to 1). |
 | `mobs/player.json` | `texture`, `speed` (1–30 tiles/s), `acceleration` and `deceleration` (1–100 tiles/s² each). |
 | `mobs/cat.json` | `texture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
 

@@ -89,7 +89,9 @@ public record GameAssets(
                                 "cameraViewRows",
                                 CAMERA_VIEW_ROWS,
                                 "renderFps",
-                                RENDER_FPS),
+                                RENDER_FPS,
+                                "renderVsync",
+                                RENDER_VSYNC),
                         tuning);
         var player =
                 new Config(

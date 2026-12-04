@@ -210,6 +210,25 @@ class GameSessionTest {
     }
 
     @Test
+    void smallIndependentSessionUpdatesOnTheCallingThread() {
+        var session = new GameSession(30, 20);
+        Thread caller = Thread.currentThread();
+        session.addIndependentMob(
+                new Mob(0f, 0f) {
+                    @Override
+                    protected void onSimulationStep(float seconds) {
+                        assertSame(caller, Thread.currentThread());
+                        moveTo(1f, y());
+                    }
+                });
+
+        try (var workers = new ForkJoinPool(2)) {
+            session.update(0, 0, 1f / 60f, workers);
+            assertEquals(1f, session.mobs().getLast().x());
+        }
+    }
+
+    @Test
     void completesIndependentMobUpdatesOnBothWorkersBeforeReturning() {
         var session = new GameSession(30, 20);
         var entered = new CountDownLatch(2);

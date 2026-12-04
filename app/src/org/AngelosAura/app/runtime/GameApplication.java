@@ -1,6 +1,7 @@
 package org.AngelosAura.app.runtime;
 
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
@@ -110,10 +111,10 @@ public final class GameApplication extends ApplicationAdapter {
             }
             if (showPerformance) {
                 debugPopups.renderPerformance(
-                        Gdx.graphics.getFramesPerSecond(),
-                        frameIntervals.statistics(),
-                        renderTimes.statistics(),
-                        simulationTimes.statistics(),
+                        renderEnd,
+                        frameIntervals,
+                        renderTimes,
+                        simulationTimes,
                         worldRenderer.terrainDrawCalls(),
                         worldRenderer.droppedItemDrawCalls(),
                         worldRenderer.mobDrawCalls());
@@ -173,7 +174,7 @@ public final class GameApplication extends ApplicationAdapter {
         selectedTuningIndex =
                 Math.floorMod(selectedTuningIndex + selectionDelta, GameTuning.SETTINGS.size());
         var setting = GameTuning.SETTINGS.get(selectedTuningIndex);
-        int previousFps = tuning.get(RENDER_FPS);
+        int previousValue = tuning.get(setting);
 
         int adjustment =
                 (Gdx.input.isKeyJustPressed(Input.Keys.EQUALS) ? 1 : 0)
@@ -184,9 +185,13 @@ public final class GameApplication extends ApplicationAdapter {
             tuning.adjust(setting, adjustment);
         }
 
-        int renderFps = tuning.get(RENDER_FPS);
-        if (renderFps != previousFps) {
-            Gdx.graphics.setForegroundFPS(renderFps);
+        int value = tuning.get(setting);
+        if (value != previousValue) {
+            if (setting == RENDER_FPS) {
+                Gdx.graphics.setForegroundFPS(value);
+            } else if (setting == RENDER_VSYNC) {
+                Gdx.graphics.setVSync(value != 0);
+            }
         }
     }
 

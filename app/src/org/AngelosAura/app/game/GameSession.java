@@ -102,27 +102,22 @@ public final class GameSession {
             return;
         }
         float elapsed = Math.min(seconds, MAX_SIMULATION_SECONDS);
-        if (workers == null) {
-            simulateFrame(elapsed, false);
+        int mobsAtStepStart = mobs.size();
+        if (workers == null || mobsAtStepStart <= 2 || !independentMobsOnly) {
+            simulateMobs(0, mobsAtStepStart, elapsed);
         } else {
-            workers.submit(() -> simulateFrame(elapsed, true)).join();
+            workers.submit(() -> simulateParallel(elapsed, mobsAtStepStart)).join();
         }
     }
 
-    private void simulateFrame(float seconds, boolean useWorkers) {
-        int mobsAtStepStart = mobs.size();
-        if (useWorkers && independentMobsOnly && mobsAtStepStart > 1) {
-            int middle = mobsAtStepStart - mobsAtStepStart / 2;
-            var secondHalf =
-                    ForkJoinTask.adapt(() -> simulateMobs(middle, mobsAtStepStart, seconds));
-            secondHalf.fork();
-            try {
-                simulateMobs(0, middle, seconds);
-            } finally {
-                secondHalf.join();
-            }
-        } else {
-            simulateMobs(0, mobsAtStepStart, seconds);
+    private void simulateParallel(float seconds, int mobsAtStepStart) {
+        int middle = mobsAtStepStart - mobsAtStepStart / 2;
+        var secondHalf = ForkJoinTask.adapt(() -> simulateMobs(middle, mobsAtStepStart, seconds));
+        secondHalf.fork();
+        try {
+            simulateMobs(0, middle, seconds);
+        } finally {
+            secondHalf.join();
         }
     }
 

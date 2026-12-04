@@ -16,5 +16,6 @@
   "cameraPixelSnap": 0,
   "cameraViewColumns": 20,
   "cameraViewRows": 10,
-  "renderFps": 60
+  "renderFps": 60,
+  "renderVsync": 1
 }

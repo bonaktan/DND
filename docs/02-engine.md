@@ -55,7 +55,7 @@ The session receives map dimensions and tuning. Tile layers and textures live in
 ## Startup and frame order
 
 1. `Main` accepts an optional `--map <id>`. It resolves assets from the `dnd.assets` JVM property or the installed `assets/` directory alongside `lib/` and `bin/`, then loads `GameAssets` and creates `GameTuning`.
-2. `DesktopWindow` opens fullscreen with VSync and the configured foreground FPS cap. F11 posts a mode change to the application and remembers windowed dimensions. Wayland uses GLFW monitor calls for the switch.
+2. `DesktopWindow` opens fullscreen with separately configured VSync and foreground FPS cap. VSync defaults to on and the cap defaults to 60 FPS. F11 posts a mode change to the application and remembers windowed dimensions. Wayland uses GLFW monitor calls for the switch.
 3. `GameApplication.create` creates the world renderer and HUD, takes map dimensions from the loaded TMX, and creates the session. The player starts at `(columns / 2, rows / 2)` using integer division. It adds the configured starting item and spawns the cat if enabled, then creates the camera.
 4. Each frame processes debug and inventory input, including a drop, before advancing movement. The camera follows the updated player position. The frame draws terrain, dropped items and mobs, then the HUD. It records frame timings and draws any open debug panels last.
 5. The application shuts down its worker pool and disposes the world renderer, HUD, shared item textures and any allocated debug panels. [Main](../app/src/org/AngelosAura/app/Main.java) · [DesktopWindow](../app/src/org/AngelosAura/app/runtime/DesktopWindow.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
@@ -72,7 +72,7 @@ A 120 ms frame advances the simulation by 120 ms in one pass over the mob list. 
 
 The session stores mobs in an `ArrayList<Mob>` and exposes a live, unmodifiable view. Indexed traversal is constant time per element. Each step captures the list size before traversing it, so a mob appended during a serial update first runs on the following step.
 
-`addIndependentMob` promises that a mob updates only its own state and reads stable settings. The session checks for duplicate registration with a linear `contains` lookup while all registrations remain independent. A duplicate or a call to `addMob` disables the parallel branch for the session. When the desktop supplies its two-worker `ForkJoinPool`, an eligible step with multiple mobs splits the list into two contiguous ranges. It forks the second range, handles the first range in the submitted task, and joins the fork before advancing again. The application joins the submitted update before accessing state for rendering. Serial traversal also runs inside the submitted task when a pool is supplied and the step is ineligible for splitting.
+`addIndependentMob` promises that a mob updates only its own state and reads stable settings. The session checks for duplicate registration with a linear `contains` lookup while all registrations remain independent. A duplicate or a call to `addMob` disables the parallel branch for the session. One- and two-mob sessions and dependent updates run inline. When the desktop supplies its two-worker `ForkJoinPool`, an eligible step with three or more mobs splits the list into two contiguous ranges. It forks the second range, handles the first range in the submitted task, and joins the fork before advancing again. The application joins the submitted update before accessing state for rendering.
 
 For `m` mobs, traversal performs Θ(`m`) mob visits per simulation update. Splitting distributes those visits across two ranges and adds a fork and join per eligible update. Parallel updates rely on stable membership and tuning during the step, with the render thread applying tuning changes before it submits the simulation. [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
 
@@ -150,7 +150,7 @@ A changed target resets progress to zero. Each frame increases progress by `fram
 libGDX's orthogonal renderer traverses the map and supplies quads to `TerrainBatch`. The batch keeps a fixed eight-entry `Texture[]` for the current terrain textures and a reusable one-quad `float[]` for vertices.
 
 1. Find a texture slot by linear identity search. Reuse an existing slot, append a new texture if there is room, or flush queued draws and restart the texture table when all eight slots are occupied and a new texture arrives.
-2. Copy the quad's vertices and add `2 × slot` to each U coordinate. Each quad keeps ordinary U values in `[0, 1]` within its encoded slot range.
+2. Forward slot-zero vertices directly. For other slots, copy the quad's vertices and add `2 × slot` to each U coordinate. Each quad keeps ordinary U values in `[0, 1]` within its encoded slot range.
 3. Pass slot zero's texture to `SpriteBatch` for every terrain quad in the table. This allows texture changes within the table to share a batch while preserving the renderer's submission order.
 4. On flush, bind the extra textures to units 1–7 as needed and restore active unit zero before delegating to `SpriteBatch`. The vertex shader recovers the slot with `floor(encodedU / 2)` and subtracts its offset from U. The fragment shader samples the matching texture with constant sampler array indices for GL2 compatibility.
 
@@ -158,7 +158,7 @@ For `q` submitted quads and `k` slots, CPU slot lookup costs O(`q × k`) with `k
 
 ## Diagnostics and verification
 
-Shift+F1 opens performance diagnostics, Shift+F2 opens environment diagnostics, and Shift+F3 opens live tuning. In the tuning panel, Page Up and Page Down wrap through the setting list. The minus and equals keys adjust within bounds and Backspace restores the startup value. FPS changes update the foreground cap immediately.
+Shift+F1 opens performance diagnostics, Shift+F2 opens environment diagnostics, and Shift+F3 opens live tuning. In the tuning panel, Page Up and Page Down wrap through the setting list. The minus and equals keys adjust within bounds and Backspace restores the startup value. FPS cap and VSync changes take effect immediately. The performance panel refreshes its statistics and text layout at most four times per second while timing collection continues every frame.
 
 Render time measures CPU elapsed time around camera, world and HUD rendering. Simulation time includes any wait for the worker pool. The displayed world draw-call counters are batch submissions for terrain, dropped items and mobs. Timing collection and debug panels run after the measured render section. [TimingWindow](../app/src/org/AngelosAura/app/runtime/TimingWindow.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [DebugPopups](../app/src/org/AngelosAura/app/runtime/DebugPopups.java)
 

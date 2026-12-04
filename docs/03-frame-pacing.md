@@ -4,6 +4,8 @@ On a 60 Hz Wayland desktop, the busy Village view reproduced the reported mismat
 
 The same symptom appeared at the game's default fullscreen settings. At 1920 × 1080, 27 of 37 long busy frames with the panel closed spent over 17 ms inside buffer swap. Keeping the cap at 60 FPS and requesting VSync off reduced the busy-view callback p95 from **20.56 to 17.48 ms** on this machine. This makes presentation pacing the first change to evaluate.
 
+The measurements above are from the original investigation. The [follow-up measurements](#measurements-after-the-changes) compare the updated build with a fresh baseline.
+
 ## What the game measures
 
 LWJGL3 updates its delta clock immediately before invoking the game. The game polls input, advances the variable-timestep simulation, follows the player with the camera, clears the screen, submits visible tile layers, then draws drops, mobs, world health bars and the HUD. The displayed render timer covers camera follow through the end of the HUD. Timing collection, percentile calculation and drawing any open debug panels happen afterward. On callback return the backend swaps buffers, polls events, and applies its foreground limiter. The default configuration requests both VSync and 60 FPS. [Frame loop](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [Desktop configuration](../app/src/org/AngelosAura/app/runtime/DesktopWindow.java) · [World drawing](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java)
@@ -50,7 +52,7 @@ The orthogonal renderer walks visible cells in layer and row order every frame. 
 
 Replaying the Village CSV in draw order at the default 16:9 zoom gives a 20 × 11.25 tile view. At integer camera centers the traversal includes 21 × 13 cells per layer. Across 7,040 unclipped centers (x = 10…89, y = 6…93), 6,627 fit in one terrain submission. The range was **273–385 quads and 1–6 draws**. At (50, 50) there are 273 quads and one draw, at (12, 9) there are 375 and six. The live counters matched both predictions. All these samples fit well inside SpriteBatch's 1,000-quad capacity. Increasing that capacity would save zero draws at those views.
 
-## Changes in priority order
+## Proposed changes from the original investigation
 
 1. **Expose VSync separately from the FPS cap.** A 60 FPS cap with VSync off is the first candidate for this desktop. Verify it during a moving-camera route in fullscreen, checking for tearing and uneven presentation. Keep synchronized presentation selectable. Test VSync-only on displays where matching the refresh rate is preferable, including high-refresh and VRR configurations. Use the callback trace below and compositor presentation timestamps where available before choosing a cross-platform default.
 2. **Run small simulations inline.** Even the one-player map submits a job and immediately joins it. The Village can fork another job to update its second mob. A paired CPU experiment with the same player/cat update code used two independent sessions, 5,000 warmup calls per path, then 900 pairs paced at 60 Hz, alternating execution order. Across two JVM runs, worker p95 was 0.67–0.74 ms and p99 was 2.17–2.66 ms. The existing inline path measured 0.005–0.007 ms and 0.009–0.016 ms respectively. Use it for the current one- and two-mob cases. Benchmark the crossover before extending parallel execution to larger populations, and preserve ordered updates for dependent mobs. This recovers CPU headroom on the critical path. Frame-interval gains still depend on the pacer. [Simulation dispatch](../app/src/org/AngelosAura/app/game/GameSession.java)
@@ -69,3 +71,49 @@ jfr print --events dnd.Frame village.jfr
 ```
 
 Each `dnd.Frame` records the interval from one callback entry to the next, with input, simulation, world and HUD, panel/bookkeeping, and between-callback elapsed time assigned to that same interval. It also records terrain submissions and whether the performance panel was open. The final callback has no successor to close its interval. Outside a recording the game skips event allocation. For comparison, record the same route with the same zoom, resolution, refresh and panel state. Inspect individual intervals above 18 ms alongside GC pauses and execution samples. Compare p95, p99 and the fraction above 18 ms after warmup.
+
+## Measurements after the changes
+
+The desktop now runs one- and two-mob updates inline, forwards slot-zero terrain vertices directly, and refreshes the performance panel's statistics and glyph layout at most every 250 ms. VSync and the software cap can be set independently at startup and in Shift+F3. The shipped settings keep VSync on and the cap at 60 FPS.
+
+The follow-up used the same 60 Hz Wayland desktop, driver, map positions, temporary backend timers and 330 samples per segment. It compared a fresh baseline from revision `40fdce7` with the updated game. All rows below use the busy view at (12, 9) and VSync on. Times are milliseconds. The renderer submitted six terrain draws throughout.
+
+| Build and mode | FPS cap | Panel | Frame p95 | Frame p99 | Simulation p99 | World + HUD p95 | Frames >18 ms |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline, 1920 × 1080 fullscreen | 60 | Closed | 19.33 | 21.95 | 2.032 | 0.983 | 30/330 |
+| Updated, 1920 × 1080 fullscreen | 60 | Closed | 19.33 | 21.11 | 0.115 | 1.040 | 28/330 |
+| Updated fullscreen, repeat | 60 | Closed | 19.11 | 21.10 | 0.070 | 1.144 | 42/330 |
+| Baseline, 1920 × 1080 fullscreen | 60 | Open | 18.98 | 21.45 | 1.355 | 0.749 | 20/330 |
+| Updated, 1920 × 1080 fullscreen | 60 | Open | 20.58 | 22.09 | 0.044 | 0.840 | 43/330 |
+| Updated fullscreen, repeat | 60 | Open | 19.48 | 20.98 | 0.041 | 0.785 | 29/330 |
+| Updated, 1920 × 1080 fullscreen | 0 | Closed | 21.53 | 22.44 | 0.089 | 1.150 | 106/330 |
+| Updated, 1920 × 1080 fullscreen | 120 | Closed | 21.54 | 22.24 | 0.078 | 1.304 | 108/330 |
+| Updated, 960 × 540 windowed | 60 | Closed | 17.58 | 19.49 | 0.049 | 0.910 | 9/330 |
+| Updated, 960 × 540 windowed | 60 | Open | 18.00 | 20.78 | 0.035 | 0.822 | 16/330 |
+
+Simulation p99 fell by roughly 18× in the first fullscreen busy capture with panels closed. With the performance panel open, bookkeeping and panels fell from 0.103 to 0.074 ms at the median. Its p99 rose from 0.324 to 0.556 ms on that comparison, so the shorter median did not carry through to the tail. The slot-zero path removes one copy of 20 floats and four UV additions per matching quad. The whole world-and-HUD timer did not show a clear speedup. The low draw counts and the remaining swap stalls give little reason to add static geometry caching at the current zoom.
+
+### Keeping synchronized presentation
+
+- **Try windowed mode first.** The smaller window had the best measured frame tail while keeping VSync enabled. F11 switches modes and remembers the window size. The measurement changed both window mode and pixel count, so it cannot isolate the effect of either.
+- **Keep the 60 FPS cap on this 60 Hz setup.** The 120 FPS cap and the disabled cap both produced around 21.5 ms p95 fullscreen, with most long frames waiting inside swap. On a different display, use `renderFps` to compare refresh-matched pacing and VSync-only pacing. A value of `0` removes the software limiter and lets the swap interval govern pacing. [GLFW swap interval reference](https://www.glfw.org/docs/latest/group__context.html)
+- **Try variable refresh rate if the display and compositor support it.** Keep VSync enabled and use a cap inside the display's VRR range. VRR can align refresh to frame readiness within that range. A software cap sets submission cadence and cannot by itself synchronize scanout. Wayland's presentation feedback can report actual presentation times and whether the compositor used fixed or variable refresh. [Wayland presentation-time protocol](https://wayland.app/protocols/presentation-time)
+
+The desktop samples cover one machine and stationary camera positions. They establish where elapsed time went and how often callbacks exceeded the threshold. Physical presentation, tearing, and perceived camera motion require a display-side check on a moving route.
+
+## Moving through busy terrain
+
+The installed build ran with VSync enabled, a 60 FPS cap, and debug panels closed. A temporary LWJGL3 probe timed buffer swaps and fed the normal A/D input path. Each run began at Village world position (12, 9), held still, then walked back and forth along y = 9, reversing input at x = 12 and x = 33. The normal simulation and camera follow code ran throughout. Each run contributed 330 stationary intervals after startup and 900 walking intervals after the camera started following. The camera passed through views with one to six terrain submissions. The windowed and fullscreen modes ran twice each in alternating order on the same 60 Hz Wayland desktop. The temporary launcher disabled audio to match the earlier measurements.
+
+| Mode and run | Still frame p95 | Walking frame p95 | Walking frame p99 | Walking world + HUD p95 | Walking frames >18 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1920 × 1080 fullscreen, 1 | 21.80 ms | 20.87 ms | 23.44 ms | 1.30 ms | 112/900 |
+| 1920 × 1080 fullscreen, 2 | 22.22 ms | 19.73 ms | 22.01 ms | 1.06 ms | 91/900 |
+| 960 × 540 windowed, 1 | 20.72 ms | 18.24 ms | 20.85 ms | 0.99 ms | 47/900 |
+| 960 × 540 windowed, 2 | 21.23 ms | 20.08 ms | 22.62 ms | 0.97 ms | 106/900 |
+
+- Of the 356 walking intervals above 18 ms, 245 spent more than 17 ms inside swap. The longest walking interval was 28.48 ms, with 25.67 ms in swap and 2.66 ms in world and HUD drawing. Another fullscreen interval reached 25.59 ms with 22.88 ms in the software limiter and 0.95 ms in swap. Swap and limiter times are elapsed wall time and include possible thread descheduling.
+- There were 76 frames where the terrain draw count changed. Eight exceeded 18 ms, close to the overall rate. The stationary control at (12, 9) continuously submitted six terrain draws and had more long intervals per sample than the walking segments. The route includes sparser tiles, so it tests actual scrolling across changing terrain rather than holding tile density constant. No GC events were recorded.
+- During steady directional input, excluding the first 45 frames after each reversal, the median camera step following an interval above 18 ms was **16–22% larger** than the median step following shorter intervals. In fullscreen the typical step went from about 0.100 tiles to 0.118–0.122 tiles, or from 9.6 to 11.3–11.7 screen pixels at the tested zoom. The simulation and camera consume elapsed time once per update, so a delayed frame can become a visibly larger displacement while walking. [Frame update](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
+
+The smaller window helped strongly in one run and was comparable to fullscreen in the other. These captures measure software callbacks and submitted camera steps. Actual presentation intervals and tearing on the target display remain unmeasured.
