@@ -56,7 +56,7 @@ public final class GameApplication extends ApplicationAdapter {
 
         int columns = worldRenderer.columns();
         int rows = worldRenderer.rows();
-        gameSession = new GameSession(columns, rows, tuning, assets);
+        gameSession = new GameSession(columns, rows, tuning, assets, worldRenderer.collisions());
         var player = gameSession.player();
         camera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
         desktopWindow.installFullscreenShortcut();
@@ -85,7 +85,13 @@ public final class GameApplication extends ApplicationAdapter {
         updateDebugShortcuts();
         updateInventorySelection();
         if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
-            gameSession.dropSelectedItem();
+            var item = gameSession.inventory().selectedItem();
+            if (item != null && item.droppable()) {
+                var texture = itemTextures.dropped(item);
+                float tileSize = worldRenderer.tileSize();
+                gameSession.dropSelectedItem(
+                        texture.getWidth() / tileSize, texture.getHeight() / tileSize);
+            }
         }
         if (showTuning) {
             updateTuningControls();

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import org.AngelosAura.app.game.GameSession.DroppedItem;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
@@ -60,6 +61,14 @@ public final class WorldRenderer implements Disposable {
 
     public int rows() {
         return mapRenderer.rows();
+    }
+
+    public int tileSize() {
+        return mapRenderer.tileSize();
+    }
+
+    public TileCollisions collisions() {
+        return mapRenderer.collisions();
     }
 
     public void render(

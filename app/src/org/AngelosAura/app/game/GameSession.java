@@ -14,6 +14,9 @@ import org.AngelosAura.app.game.mob.Player;
 public final class GameSession {
     private static final float MAX_SIMULATION_SECONDS = 0.25f;
 
+    private final int columns;
+    private final int rows;
+    private final TileCollisions collisions;
     private final Player player;
     private final Inventory inventory = new Inventory();
     private final List<Mob> mobs = new ArrayList<>();
@@ -27,22 +30,39 @@ public final class GameSession {
     }
 
     public GameSession(int columns, int rows, GameTuning tuning) {
-        this(columns, rows, tuning, Mob.Stats.DEFAULT);
+        this(columns, rows, tuning, Mob.Stats.DEFAULT, TileCollisions.EMPTY);
     }
 
-    private GameSession(int columns, int rows, GameTuning tuning, Mob.Stats playerStats) {
+    private GameSession(
+            int columns,
+            int rows,
+            GameTuning tuning,
+            Mob.Stats playerStats,
+            TileCollisions collisions) {
+        this.columns = columns;
+        this.rows = rows;
+        this.collisions = collisions;
         player = new Player(columns / 2, rows / 2, columns, rows, tuning, playerStats);
         addIndependentMob(player);
     }
 
     public GameSession(int columns, int rows, GameTuning tuning, GameAssets assets) {
-        this(columns, rows, tuning, assets.playerStats());
+        this(columns, rows, tuning, assets, TileCollisions.EMPTY);
+    }
+
+    public GameSession(
+            int columns,
+            int rows,
+            GameTuning tuning,
+            GameAssets assets,
+            TileCollisions collisions) {
+        this(columns, rows, tuning, assets.playerStats(), collisions);
         String startingItem = assets.startingItem();
         if (startingItem != null) {
             inventory.addItem(new Item(startingItem, assets.items().get(startingItem).droppable()));
         }
         if (assets.spawnCat()) {
-            addIndependentMob(
+            var cat =
                     Cat.spawnNearPlayer(
                             (int) player.x(),
                             (int) player.y(),
@@ -50,7 +70,11 @@ public final class GameSession {
                             rows,
                             tuning,
                             assets.catSpawnAreaSize(),
-                            assets.catStats()));
+                            assets.catStats(),
+                            collisions);
+            if (cat != null) {
+                addIndependentMob(cat);
+            }
         }
     }
 
@@ -69,8 +93,17 @@ public final class GameSession {
     }
 
     public void dropSelectedItem() {
+        dropSelectedItem(1f, 1f);
+    }
+
+    public void dropSelectedItem(float width, float height) {
         Item item = inventory.selectedItem();
         if (item != null && item.droppable()) {
+            float x = player.x() + (1f - width) / 2f;
+            float y = player.y() + (1f - height) / 2f;
+            if (collisions.overlaps(x, y, width, height)) {
+                return;
+            }
             inventory.removeSelectedItem();
             droppedItems.add(new DroppedItem(item, player.x(), player.y()));
         }
@@ -81,15 +114,43 @@ public final class GameSession {
     }
 
     public void addMob(Mob mob) {
-        mobs.add(Objects.requireNonNull(mob));
+        placeMob(mob);
+        mobs.add(mob);
         independentMobsOnly = false;
     }
 
     /** Registers a mob whose update touches only its own state and reads stable settings. */
     public void addIndependentMob(Mob mob) {
-        Objects.requireNonNull(mob);
+        placeMob(mob);
         independentMobsOnly = independentMobsOnly && !mobs.contains(mob);
         mobs.add(mob);
+    }
+
+    private void placeMob(Mob mob) {
+        Objects.requireNonNull(mob);
+        if (!collisions.blocksMob(mob.x(), mob.y())) {
+            mob.place(collisions, mob.x(), mob.y());
+            return;
+        }
+        double nearest = Double.POSITIVE_INFINITY;
+        int spawnX = 0;
+        int spawnY = 0;
+        for (int y = 0; y < rows; y++) {
+            for (int x = 0; x < columns; x++) {
+                double dx = x - (double) mob.x();
+                double dy = y - (double) mob.y();
+                double distance = dx * dx + dy * dy;
+                if (distance < nearest && !collisions.blocksMob(x, y)) {
+                    nearest = distance;
+                    spawnX = x;
+                    spawnY = y;
+                }
+            }
+        }
+        if (nearest == Double.POSITIVE_INFINITY) {
+            throw new IllegalArgumentException("Map has no open tile for a mob");
+        }
+        mob.place(collisions, spawnX, spawnY);
     }
 
     public void update(int dx, int dy, float seconds) {

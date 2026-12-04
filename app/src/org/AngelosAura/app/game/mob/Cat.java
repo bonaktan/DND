@@ -5,6 +5,7 @@ import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.TileCollisions;
 
 public final class Cat extends Mob {
     public static final int DEFAULT_SPAWN_AREA_SIZE = 15;
@@ -14,6 +15,7 @@ public final class Cat extends Mob {
     private final GameTuning tuning;
     private int waypointX;
     private int waypointY;
+    private boolean needsWaypoint;
 
     private Cat(int x, int y, int columns, int rows, GameTuning tuning, Stats stats) {
         super(x, y, stats);
@@ -43,6 +45,26 @@ public final class Cat extends Mob {
             GameTuning tuning,
             int spawnAreaSize,
             Stats stats) {
+        return spawnNearPlayer(
+                playerX,
+                playerY,
+                columns,
+                rows,
+                tuning,
+                spawnAreaSize,
+                stats,
+                TileCollisions.EMPTY);
+    }
+
+    public static Cat spawnNearPlayer(
+            int playerX,
+            int playerY,
+            int columns,
+            int rows,
+            GameTuning tuning,
+            int spawnAreaSize,
+            Stats stats,
+            TileCollisions collisions) {
         if (spawnAreaSize < 1) {
             throw new IllegalArgumentException("Spawn area size must be positive");
         }
@@ -51,14 +73,17 @@ public final class Cat extends Mob {
         int left = Math.clamp(playerX - spawnColumns / 2, 0, columns - spawnColumns);
         int bottom = Math.clamp(playerY - spawnRows / 2, 0, rows - spawnRows);
         long playerTile = (long) (playerY - bottom) * spawnColumns + playerX - left;
-        long spawnTile = randomOtherTile((long) spawnColumns * spawnRows, playerTile);
-        return new Cat(
-                left + (int) (spawnTile % spawnColumns),
-                bottom + (int) (spawnTile / spawnColumns),
-                columns,
-                rows,
-                tuning,
-                stats);
+        long tileCount = (long) spawnColumns * spawnRows;
+        long spawnTile = randomOtherTile(tileCount, playerTile);
+        for (long checked = 0; checked < tileCount; checked++) {
+            int x = left + (int) (spawnTile % spawnColumns);
+            int y = bottom + (int) (spawnTile / spawnColumns);
+            if ((tileCount == 1 || spawnTile != playerTile) && !collisions.blocksMob(x, y)) {
+                return new Cat(x, y, columns, rows, tuning, stats);
+            }
+            spawnTile = (spawnTile + 1) % tileCount;
+        }
+        return null;
     }
 
     @Override
@@ -69,11 +94,12 @@ public final class Cat extends Mob {
         }
         float remainingDistance = tuning.get(CAT_SPEED) * seconds;
         while (remainingDistance > 0f) {
-            if (x() == waypointX && y() == waypointY) {
-                long currentTile = (long) waypointY * columns + waypointX;
+            if (needsWaypoint || (x() == waypointX && y() == waypointY)) {
+                long currentTile = (long) (int) y() * columns + (int) x();
                 long nextTile = randomOtherTile(tileCount, currentTile);
                 waypointX = (int) (nextTile % columns);
                 waypointY = (int) (nextTile / columns);
+                needsWaypoint = false;
             }
 
             float dx = waypointX - x();
@@ -81,10 +107,13 @@ public final class Cat extends Mob {
             float distance = (float) Math.hypot(dx, dy);
             if (remainingDistance < distance) {
                 float fraction = remainingDistance / distance;
-                moveTo(x() + dx * fraction, y() + dy * fraction);
+                needsWaypoint = !moveTo(x() + dx * fraction, y() + dy * fraction);
                 return;
             }
-            moveTo(waypointX, waypointY);
+            if (!moveTo(waypointX, waypointY)) {
+                needsWaypoint = true;
+                return;
+            }
             remainingDistance -= distance;
         }
     }
