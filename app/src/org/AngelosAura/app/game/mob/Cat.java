@@ -5,7 +5,7 @@ import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
-import org.AngelosAura.app.game.TileCollisions;
+import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 
 public final class Cat extends Mob {
     public static final int DEFAULT_SPAWN_AREA_SIZE = 15;
@@ -46,14 +46,7 @@ public final class Cat extends Mob {
             int spawnAreaSize,
             Stats stats) {
         return spawnNearPlayer(
-                playerX,
-                playerY,
-                columns,
-                rows,
-                tuning,
-                spawnAreaSize,
-                stats,
-                TileCollisions.EMPTY);
+                playerX, playerY, columns, rows, tuning, spawnAreaSize, stats, MobCollisions.EMPTY);
     }
 
     public static Cat spawnNearPlayer(
@@ -64,7 +57,7 @@ public final class Cat extends Mob {
             GameTuning tuning,
             int spawnAreaSize,
             Stats stats,
-            TileCollisions collisions) {
+            MobCollisions collisions) {
         if (spawnAreaSize < 1) {
             throw new IllegalArgumentException("Spawn area size must be positive");
         }
@@ -78,7 +71,7 @@ public final class Cat extends Mob {
         for (long checked = 0; checked < tileCount; checked++) {
             int x = left + (int) (spawnTile % spawnColumns);
             int y = bottom + (int) (spawnTile / spawnColumns);
-            if ((tileCount == 1 || spawnTile != playerTile) && !collisions.blocksMob(x, y)) {
+            if ((tileCount == 1 || spawnTile != playerTile) && !collisions.blocks(x, y)) {
                 return new Cat(x, y, columns, rows, tuning, stats);
             }
             spawnTile = (spawnTile + 1) % tileCount;

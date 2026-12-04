@@ -11,24 +11,30 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class TileCollisions {
-    public static final TileCollisions EMPTY = new TileCollisions(List.of());
-    private static final float MOB_SIZE = 1f;
+    public static final TileCollisions EMPTY =
+            new TileCollisions(List.of(), Mob.SPRITE_WIDTH_PIXELS);
+
+    public record Hitbox(float left, float bottom, float right, float top) {}
 
     record Position(float x, float y) {}
 
     private record Block(float left, float bottom, float right, float top) {}
 
     private final List<Block> blocks;
+    private final float mobScale;
+    private final MobCollisions defaultMob;
 
-    private TileCollisions(List<Block> blocks) {
+    private TileCollisions(List<Block> blocks, float tileSize) {
         this.blocks = List.copyOf(blocks);
+        mobScale = Mob.SPRITE_WIDTH_PIXELS / tileSize;
+        defaultMob = expandFor(List.of(new Hitbox(0f, 0f, 1f, 1f)), 1f);
     }
 
     public static TileCollisions from(TiledMap map) {
         float tileSize = map.getProperties().get("tilewidth", Integer.class);
         var blocks = new ArrayList<Block>();
         collectBlocks(map.getLayers(), tileSize, blocks);
-        return blocks.isEmpty() ? EMPTY : new TileCollisions(blocks);
+        return blocks.isEmpty() ? EMPTY : new TileCollisions(blocks, tileSize);
     }
 
     private static void collectBlocks(MapLayers layers, float tileSize, List<Block> blocks) {
@@ -108,8 +114,29 @@ public final class TileCollisions {
         }
     }
 
-    public boolean blocksMob(float x, float y) {
-        return overlaps(x, y, MOB_SIZE, MOB_SIZE);
+    MobCollisions forMob(List<Hitbox> hitboxes) {
+        return hitboxes.isEmpty() ? defaultMob : expandFor(hitboxes, mobScale);
+    }
+
+    private MobCollisions expandFor(List<Hitbox> hitboxes, float scale) {
+        if (blocks.isEmpty()) {
+            return MobCollisions.EMPTY;
+        }
+        // Sweep the sprite origin against terrain expanded by each part of its hitbox.
+        var expanded = new ArrayList<Block>();
+        for (var hitbox : hitboxes) {
+            float left = hitbox.left() * scale;
+            float bottom = hitbox.bottom() * scale;
+            float right = hitbox.right() * scale;
+            float top = hitbox.top() * scale;
+            for (var block : blocks) {
+                expanded.add(
+                        new Block(
+                                block.left - right, block.bottom - top,
+                                block.right - left, block.top - bottom));
+            }
+        }
+        return new MobCollisions(List.copyOf(expanded));
     }
 
     boolean overlaps(float x, float y, float width, float height) {
@@ -124,59 +151,76 @@ public final class TileCollisions {
         return false;
     }
 
-    Position move(float x, float y, float targetX, float targetY) {
-        // Sweep a one-tile footprint. After contact, continue along the free axis.
-        while (x != targetX || y != targetY) {
-            double dx = (double) targetX - x;
-            double dy = (double) targetY - y;
-            double firstContact = 1d;
-            float stopX = targetX;
-            float stopY = targetY;
-            boolean blockX = false;
-            boolean blockY = false;
-            for (var block : blocks) {
-                float left = block.left - MOB_SIZE;
-                float bottom = block.bottom - MOB_SIZE;
-                if ((dx == 0d && (x <= left || x >= block.right))
-                        || (dy == 0d && (y <= bottom || y >= block.top))) {
-                    continue;
-                }
-                float nearX = dx > 0d ? left : block.right;
-                float farX = dx > 0d ? block.right : left;
-                float nearY = dy > 0d ? bottom : block.top;
-                float farY = dy > 0d ? block.top : bottom;
-                double enterX = dx == 0d ? Double.NEGATIVE_INFINITY : (nearX - (double) x) / dx;
-                double enterY = dy == 0d ? Double.NEGATIVE_INFINITY : (nearY - (double) y) / dy;
-                double exitX = dx == 0d ? Double.POSITIVE_INFINITY : (farX - (double) x) / dx;
-                double exitY = dy == 0d ? Double.POSITIVE_INFINITY : (farY - (double) y) / dy;
-                double entry = Math.max(enterX, enterY);
-                if (entry < 0d || entry > firstContact || entry >= Math.min(exitX, exitY)) {
-                    continue;
-                }
-                if (entry < firstContact) {
-                    firstContact = entry;
-                    stopX = targetX;
-                    stopY = targetY;
-                    blockX = false;
-                    blockY = false;
-                }
-                if (enterX == entry) {
-                    blockX = true;
-                    stopX = nearX;
-                }
-                if (enterY == entry) {
-                    blockY = true;
-                    stopY = nearY;
-                }
-            }
-            if (!blockX && !blockY) {
-                return new Position(targetX, targetY);
-            }
-            x = blockX ? stopX : (float) (x + dx * firstContact);
-            y = blockY ? stopY : (float) (y + dy * firstContact);
-            targetX = stopX;
-            targetY = stopY;
+    public static final class MobCollisions {
+        public static final MobCollisions EMPTY = new MobCollisions(List.of());
+
+        private final List<Block> blocks;
+
+        private MobCollisions(List<Block> blocks) {
+            this.blocks = blocks;
         }
-        return new Position(x, y);
+
+        public boolean blocks(float x, float y) {
+            for (var block : blocks) {
+                if (x > block.left && x < block.right && y > block.bottom && y < block.top) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        Position move(float x, float y, float targetX, float targetY) {
+            // After contact, continue along the free axis.
+            while (x != targetX || y != targetY) {
+                double dx = (double) targetX - x;
+                double dy = (double) targetY - y;
+                double firstContact = 1d;
+                float stopX = targetX;
+                float stopY = targetY;
+                boolean blockX = false;
+                boolean blockY = false;
+                for (var block : blocks) {
+                    if ((dx == 0d && (x <= block.left || x >= block.right))
+                            || (dy == 0d && (y <= block.bottom || y >= block.top))) {
+                        continue;
+                    }
+                    float nearX = dx > 0d ? block.left : block.right;
+                    float farX = dx > 0d ? block.right : block.left;
+                    float nearY = dy > 0d ? block.bottom : block.top;
+                    float farY = dy > 0d ? block.top : block.bottom;
+                    double enterX = dx == 0d ? Double.NEGATIVE_INFINITY : (nearX - (double) x) / dx;
+                    double enterY = dy == 0d ? Double.NEGATIVE_INFINITY : (nearY - (double) y) / dy;
+                    double exitX = dx == 0d ? Double.POSITIVE_INFINITY : (farX - (double) x) / dx;
+                    double exitY = dy == 0d ? Double.POSITIVE_INFINITY : (farY - (double) y) / dy;
+                    double entry = Math.max(enterX, enterY);
+                    if (entry < 0d || entry > firstContact || entry >= Math.min(exitX, exitY)) {
+                        continue;
+                    }
+                    if (entry < firstContact) {
+                        firstContact = entry;
+                        stopX = targetX;
+                        stopY = targetY;
+                        blockX = false;
+                        blockY = false;
+                    }
+                    if (enterX == entry) {
+                        blockX = true;
+                        stopX = nearX;
+                    }
+                    if (enterY == entry) {
+                        blockY = true;
+                        stopY = nearY;
+                    }
+                }
+                if (!blockX && !blockY) {
+                    return new Position(targetX, targetY);
+                }
+                x = blockX ? stopX : (float) (x + dx * firstContact);
+                y = blockY ? stopY : (float) (y + dy * firstContact);
+                targetX = stopX;
+                targetY = stopY;
+            }
+            return new Position(x, y);
+        }
     }
 }

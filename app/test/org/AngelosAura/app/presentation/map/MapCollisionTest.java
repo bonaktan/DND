@@ -52,8 +52,13 @@ class MapCollisionTest {
             session.update(-1, 0, STEP);
         }
         assertTrue(session.player().x() < initialX);
-        // Tile (14, 0) is deep water and the player's footprint touches its right edge.
-        assertEquals(15f, session.player().x());
+        float left =
+                assets.playerHitboxes().stream()
+                        .filter(hitbox -> hitbox.bottom() < 1f && hitbox.top() > 0f)
+                        .map(TileCollisions.Hitbox::left)
+                        .min(Float::compare)
+                        .orElseThrow();
+        assertEquals(15f - left, session.player().x(), 0.00001f);
 
         var item = new Item(assets.startingItem(), true);
         assertTrue(session.inventory().addItem(item));
@@ -78,10 +83,37 @@ class MapCollisionTest {
     }
 
     @Test
+    void theUpperRavenRectangleCollidesAtTheRenderedScale() {
+        var assets = GameAssets.load(ASSETS, "village");
+        assertEquals(ASSETS.resolve("textures/mobs/Raven1.png"), assets.playerTexture());
+        assertEquals(2, assets.playerHitboxes().size());
+        int tileSize = 16;
+        float spriteWidth = Mob.SPRITE_WIDTH_PIXELS / tileSize;
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
+        var session =
+                new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 2, tileSize));
+        for (int i = 0; i < 4; i++) {
+            session.update(0, -1, STEP);
+        }
+        assertEquals(0f, session.player().y());
+        for (int i = 0; i < 4; i++) {
+            session.update(-1, 0, STEP);
+        }
+
+        var upper =
+                assets.playerHitboxes().stream()
+                        .filter(hitbox -> hitbox.top() * spriteWidth > 2f)
+                        .findFirst()
+                        .orElseThrow();
+        // The 32-pixel water tile spans two cells here. Only the upper rectangle reaches it.
+        assertEquals(5f - upper.left() * spriteWidth, session.player().x(), 0.00001f);
+    }
+
+    @Test
     void aCatCannotEnterTheAnimatedWaterEvenWhenItIsTheOnlyWaypoint() {
         var assets = GameAssets.load(ASSETS, "village");
         var tuning = new GameTuning();
-        var session = new GameSession(2, 1, tuning, assets, waterAt(assets, 2, 1, 1, 0));
+        var session = new GameSession(2, 1, tuning, assets, waterAt(assets, 2, 1, 1, 0, 32));
         var cat = Cat.spawnNearPlayer(0, 0, 2, 1, tuning, 1);
         session.addIndependentMob(cat);
 
@@ -96,7 +128,7 @@ class MapCollisionTest {
     void aFastDiagonalMoveSlidesAlongAnIsolatedWaterTile() {
         var assets = GameAssets.load(ASSETS, "village");
         var session =
-                new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2));
+                new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2, 32));
         var mob =
                 new Mob(0f, 2f) {
                     @Override
@@ -112,11 +144,11 @@ class MapCollisionTest {
         assertEquals(4f, mob.y());
     }
 
-    private static TileCollisions waterAt(GameAssets assets, int columns, int rows, int x, int y) {
+    private static TileCollisions waterAt(
+            GameAssets assets, int columns, int rows, int x, int y, int tileSize) {
         var village = new GeometryMapLoader().load(assets.map());
         var terrain = (TiledMapTileLayer) village.getLayers().get("Terrain Base");
         var water = assertInstanceOf(AnimatedTiledMapTile.class, terrain.getCell(14, 0).getTile());
-        int tileSize = village.getProperties().get("tilewidth", Integer.class);
         var layer = new TiledMapTileLayer(columns, rows, tileSize, tileSize);
         layer.setCell(x, y, new Cell().setTile(water));
         var map = new TiledMap();

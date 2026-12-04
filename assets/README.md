@@ -17,6 +17,12 @@ fields or files use the built-in defaults. Both mob files accept optional
 nonnegative 32-bit integer. Health defaults to 100 and XP defaults to 0.
 Both mob files also accept a positive integer `level`, which defaults to 1.
 
+Either mob can use `tileset` and a nonnegative `tileId` in place of `texture`.
+Choose a tile from a Tiled Collection of Images tileset. The game uses that
+tile's image and its unrotated rectangles from the Tile Collision Editor.
+A mob with no rectangles uses a one-tile collision box. See
+[player.json](mobs/player.json) for the Raven tileset example.
+
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `tmx` path. Set `startMap` to the default ID. To choose a map for one launch,
 run `./run run --map testing` or pass `--map testing` to the installed launcher.

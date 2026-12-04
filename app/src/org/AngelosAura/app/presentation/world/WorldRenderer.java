@@ -20,7 +20,6 @@ import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.ui.HealthBar;
 
 public final class WorldRenderer implements Disposable {
-    private static final float MOB_WIDTH_PIXELS = 32f;
     private static final float HEALTH_BAR_HEIGHT_PIXELS = 4f;
     private static final float HEALTH_BAR_GAP_PIXELS = 2f;
 
@@ -103,7 +102,7 @@ public final class WorldRenderer implements Disposable {
             }
             droppedItemDrawCalls = batch.renderCalls;
         }
-        float width = MOB_WIDTH_PIXELS / tileSize;
+        float width = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         batch.begin();
         for (Mob mob : mobs) {
             Texture texture = mobTextures.get(mob.textureId());
