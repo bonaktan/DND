@@ -8,7 +8,7 @@ From the project root:
 | Action | Linux | Windows PowerShell |
 | --- | --- | --- |
 | Build and prepare the app | `./run build` | `.\run.bat build` |
-| Release a version | `./run release` | — |
+| Release a version | Update the version and push to `main` | — |
 | Run tests | `./run test` | `.\run.bat test` |
 | Build and launch the app | `./run` | — |
 | Run the built app | `./run run` | `.\run.bat` or `.\run.bat run` |
@@ -28,8 +28,6 @@ The hook runs Spotless on staged Java sources and stages any formatting fixes. I
 
 GitHub Actions runs Java compiler linting, Spotless formatting checks, and JUnit tests on Ubuntu for pushes to `main`, pull requests, and release tags. After the Ubuntu job succeeds, the Windows and macOS jobs run the same checks and build the desktop distribution. Run the checks locally with `./gradlew :app:check` and apply Java formatting with `./gradlew :app:spotlessApply`. CI uses JDK 25.
 
-To release, update only the `version` assignment in `app/build.gradle.kts` to a newer SemVer 2.0.0 version, then run `./run release` on `main` (requires Python 3). The command checks local and remote tags, requires local `main` to match `origin/main` and no staged changes, commits the version with `Bump version number`, and pushes `main` before pushing an annotated matching tag. This ordering lets CI verify that the tagged commit is reachable from remote `main`. Other unstaged files are left out of the commit.
+To release, change the `version` assignment in `app/build.gradle.kts` to a newer SemVer 2.0.0 version and push the change to `main`. After all platform checks pass, CI compares the version against published GitHub releases, creates a matching tag on the verified commit, and publishes the distribution. Draft releases are excluded from the comparison. If a tag already exists, automatic publication stops rather than moving it.
 
-If a push fails after the commit or tag is created, inspect `git status` and `git log` and finish pushing `main` and then the tag manually. CI rejects tags that do not match the Gradle version.
-
-If CI already passed on `main` for the exact tagged commit, the release reuses that result. Otherwise, the tag runs verification on all three platforms. Actions packages and publishes the desktop distribution as `DND.zip` on the GitHub release. A tag such as `1.2.3-rc.1` publishes a prerelease.
+Manually pushed release tags still run the release workflow. If CI already passed on `main` for the exact tagged commit, the release reuses that result. Otherwise, the tag runs verification on all three platforms. Releases include `DND.zip`; a version such as `1.2.3-rc.1` publishes a prerelease. If publication fails after the tag is created, inspect the tag and workflow logs before completing the release manually.

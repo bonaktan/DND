@@ -48,7 +48,7 @@ case "${1-run}" in
         echo "Usage: ./run [build|test|release|run|-h|--help]"
         echo "  With no command, builds and starts the app."
         echo "  build: build and prepare the app; test: run tests; run: start the built app."
-        echo "  release: commit and publish the version bump on main (requires Python 3)."
+        echo "  release: publish the version on main (requires Python 3 and GitHub CLI)."
         exit 0
         ;;
     run)
