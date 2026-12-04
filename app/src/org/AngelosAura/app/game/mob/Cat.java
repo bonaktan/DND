@@ -15,8 +15,8 @@ public final class Cat extends Mob {
     private int waypointX;
     private int waypointY;
 
-    private Cat(int x, int y, int columns, int rows, GameTuning tuning) {
-        super(x, y);
+    private Cat(int x, int y, int columns, int rows, GameTuning tuning, Stats stats) {
+        super(x, y, stats);
         this.columns = columns;
         this.rows = rows;
         this.tuning = tuning;
@@ -31,6 +31,18 @@ public final class Cat extends Mob {
 
     public static Cat spawnNearPlayer(
             int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize) {
+        return spawnNearPlayer(
+                playerX, playerY, columns, rows, tuning, spawnAreaSize, Stats.DEFAULT);
+    }
+
+    public static Cat spawnNearPlayer(
+            int playerX,
+            int playerY,
+            int columns,
+            int rows,
+            GameTuning tuning,
+            int spawnAreaSize,
+            Stats stats) {
         if (spawnAreaSize < 1) {
             throw new IllegalArgumentException("Spawn area size must be positive");
         }
@@ -45,7 +57,8 @@ public final class Cat extends Mob {
                 bottom + (int) (spawnTile / spawnColumns),
                 columns,
                 rows,
-                tuning);
+                tuning,
+                stats);
     }
 
     @Override

@@ -12,7 +12,9 @@ copy. Backspace in the Shift+F3 tuning panel restores the value loaded at startu
 | `mobs/cat.json` | `texture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
 
 Paths are relative to the assets root. Numeric values are integers. Omitted
-fields or files use the built-in defaults.
+fields or files use the built-in defaults. Both mob files accept optional
+`health` and `xp` fields for the mob's starting values. Each accepts a
+nonnegative 32-bit integer. Health defaults to 100 and XP defaults to 0.
 
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `tmx` path. Set `startMap` to the default ID. To choose a map for one launch,

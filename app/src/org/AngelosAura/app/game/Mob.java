@@ -1,11 +1,35 @@
 package org.AngelosAura.app.game;
 
 public abstract class Mob {
+    public record Stats(int health, int xp) {
+        public static final Stats DEFAULT = new Stats(100, 0);
+
+        public Stats {
+            if (health < 0 || xp < 0) {
+                throw new IllegalArgumentException("Health and XP must be nonnegative");
+            }
+        }
+    }
+
+    private final Stats stats;
     private float x;
     private float y;
 
     protected Mob(float x, float y) {
+        this(x, y, Stats.DEFAULT);
+    }
+
+    protected Mob(float x, float y, Stats stats) {
+        this.stats = java.util.Objects.requireNonNull(stats);
         moveTo(x, y);
+    }
+
+    public final int health() {
+        return stats.health();
+    }
+
+    public final int xp() {
+        return stats.xp();
     }
 
     public String textureId() {

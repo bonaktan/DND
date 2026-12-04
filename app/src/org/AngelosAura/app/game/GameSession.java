@@ -27,12 +27,16 @@ public final class GameSession {
     }
 
     public GameSession(int columns, int rows, GameTuning tuning) {
-        player = new Player(columns / 2, rows / 2, columns, rows, tuning);
+        this(columns, rows, tuning, Mob.Stats.DEFAULT);
+    }
+
+    private GameSession(int columns, int rows, GameTuning tuning, Mob.Stats playerStats) {
+        player = new Player(columns / 2, rows / 2, columns, rows, tuning, playerStats);
         addIndependentMob(player);
     }
 
     public GameSession(int columns, int rows, GameTuning tuning, GameAssets assets) {
-        this(columns, rows, tuning);
+        this(columns, rows, tuning, assets.playerStats());
         String startingItem = assets.startingItem();
         if (startingItem != null) {
             inventory.addItem(new Item(startingItem, assets.items().get(startingItem).droppable()));
@@ -45,7 +49,8 @@ public final class GameSession {
                             columns,
                             rows,
                             tuning,
-                            assets.catSpawnAreaSize()));
+                            assets.catSpawnAreaSize(),
+                            assets.catStats()));
         }
     }
 

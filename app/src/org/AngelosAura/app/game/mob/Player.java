@@ -19,7 +19,11 @@ public final class Player extends Mob {
     private float velocityY;
 
     public Player(float x, float y, int columns, int rows, GameTuning tuning) {
-        super(x, y);
+        this(x, y, columns, rows, tuning, Stats.DEFAULT);
+    }
+
+    public Player(float x, float y, int columns, int rows, GameTuning tuning, Stats stats) {
+        super(x, y, stats);
         this.columns = columns;
         this.rows = rows;
         this.tuning = tuning;
