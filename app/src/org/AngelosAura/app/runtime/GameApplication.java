@@ -7,6 +7,7 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import java.nio.file.Path;
 import java.util.concurrent.ForkJoinPool;
+import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.content.GameAssets;
@@ -16,6 +17,8 @@ import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 
 public final class GameApplication extends ApplicationAdapter {
+    private static final EventType FRAME_EVENT_TYPE = EventType.getEventType(FrameEvent.class);
+
     private final DesktopWindow desktopWindow;
     private final GameAssets assets;
     private final GameTuning tuning;
@@ -30,6 +33,7 @@ public final class GameApplication extends ApplicationAdapter {
     private GameSession gameSession;
     private WorldCamera camera;
     private DebugPopups debugPopups;
+    private FrameEvent frameEvent;
     private boolean showPerformance;
     private boolean showEnvironment;
     private boolean showTuning;
@@ -65,6 +69,18 @@ public final class GameApplication extends ApplicationAdapter {
 
     @Override
     public void render() {
+        boolean recordFrame = FRAME_EVENT_TYPE.isEnabled();
+        if (recordFrame || frameEvent != null) {
+            long now = System.nanoTime();
+            if (frameEvent != null) {
+                frameEvent.finishInterval(now);
+                frameEvent = null;
+            }
+            if (recordFrame) {
+                frameEvent = new FrameEvent();
+                frameEvent.startFrame(now);
+            }
+        }
         updateDebugShortcuts();
         updateInventorySelection();
         if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
@@ -115,6 +131,14 @@ public final class GameApplication extends ApplicationAdapter {
                 debugPopups.renderTuning(
                         tuning, selectedTuningIndex, showPerformance, showEnvironment);
             }
+        }
+        if (frameEvent != null) {
+            frameEvent.finishCallback(
+                    simulationStart,
+                    renderStart,
+                    renderEnd,
+                    worldRenderer.terrainDrawCalls(),
+                    showPerformance);
         }
     }
 
