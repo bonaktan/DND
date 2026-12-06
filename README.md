@@ -2,6 +2,10 @@
 
 The [engine guide](docs/02-engine.md) explains the runtime, data structures, and algorithms. See the [asset guide](assets/README.md) for editable game content.
 
+## Combat
+
+In the Village, press **2** to select the Guard Sword and **Space** to swing in a full circle. The skeleton starts east of the starting point. Stay out of its reach between swings. If it defeats you, you return to where you entered the map with full health.
+
 ## Build
 From the project root:
 

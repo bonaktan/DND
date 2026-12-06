@@ -4,6 +4,7 @@ import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,22 +22,92 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
+import org.AngelosAura.app.game.mob.Skeleton;
 import org.junit.jupiter.api.Test;
 
 class GameSessionTest {
     @Test
     void initializesConfiguredInventoryAndMobs() {
         var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")));
-        var session = new GameSession(31, 21, new GameTuning(), assets);
+        var session = new GameSession(100, 100, new GameTuning(), assets);
 
         assertEquals(assets.startingItem(), session.inventory().selectedItem().id());
         assertEquals(
                 assets.items().get(assets.startingItem()).droppable(),
                 session.inventory().selectedItem().droppable());
-        assertEquals(assets.spawnCat() ? 2 : 1, session.mobs().size());
+        assertEquals(3, session.mobs().size());
+        assertEquals("guard-sword", session.inventory().itemAt(2).id());
+        assertInstanceOf(Skeleton.class, session.mobs().getLast());
         if (assets.spawnCat()) {
             assertInstanceOf(Cat.class, session.mobs().get(1));
         }
+    }
+
+    @Test
+    void swordHitsAllSkeletonsInReachRegardlessOfFacing() {
+        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
+        var session = new GameSession(100, 100, new GameTuning(), assets);
+        var skeleton = session.mobs().getLast();
+        var spawn = assets.skeletonSpawn().tile();
+        session.arriveAt(new MapTeleport.Tile(spawn.x() - 1, spawn.y()));
+        var oppositeSide = new Skeleton(spawn.x() - 2, spawn.y());
+        var outOfReach = new Skeleton(spawn.x() - 4, spawn.y());
+        session.addIndependentMob(oppositeSide);
+        session.addIndependentMob(outOfReach);
+
+        session.update(1, 0, true, 0.01f, null);
+        assertNull(session.swordSwing());
+        assertEquals(skeleton.maxHealth(), skeleton.health());
+        session.inventory().selectItem(2);
+        session.update(-1, 0, true, 0.01f, null);
+        assertNotNull(session.swordSwing());
+        assertTrue(skeleton.health() < skeleton.maxHealth());
+        assertTrue(oppositeSide.health() < oppositeSide.maxHealth());
+        assertEquals(outOfReach.maxHealth(), outOfReach.health());
+        int afterFirstHit = skeleton.health();
+        session.update(0, 0, true, 0.01f, null);
+        assertEquals(afterFirstHit, skeleton.health());
+        for (int i = 0; i < 4 && skeleton.health() > 0; i++) {
+            session.update(0, 0, 0.25f);
+            session.update(0, 0, true, 0.25f, null);
+        }
+
+        assertEquals(0, skeleton.health());
+        assertEquals(
+                List.of(outOfReach),
+                session.mobs().stream().filter(Skeleton.class::isInstance).toList());
+        assertTrue(session.player().health() > 0);
+    }
+
+    @Test
+    void skeletonDealsDamageAndDefeatRestoresThePlayerAtTheMapEntry() {
+        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
+        var session = new GameSession(100, 100, new GameTuning(), assets);
+        var player = session.player();
+        var skeleton = session.mobs().getLast();
+        var spawn = assets.skeletonSpawn().tile();
+        var entry = new MapTeleport.Tile(spawn.x() - 5, spawn.y());
+        session.arriveAt(entry);
+        for (int i = 0; i < 12 && player.x() < spawn.x() - 2; i++) {
+            session.update(1, 0, 0.1f);
+        }
+        for (int i = 0; i < 16 && player.health() == player.maxHealth(); i++) {
+            session.update(0, 0, 0.25f);
+        }
+        assertTrue(player.health() < player.maxHealth());
+
+        var otherMap = new GameSession(100, 100);
+        otherMap.carryPlayerHealthFrom(session);
+        assertEquals(player.health(), otherMap.player().health());
+
+        for (int i = 0; i < 40 && player.health() < player.maxHealth(); i++) {
+            session.update(0, 0, 0.25f);
+        }
+        assertEquals(player.maxHealth(), player.health());
+        assertEquals(entry.x(), player.x());
+        assertEquals(entry.y(), player.y());
+        assertEquals(spawn.x(), skeleton.x());
+        assertEquals(skeleton.maxHealth(), skeleton.health());
     }
 
     @Test

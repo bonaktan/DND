@@ -10,10 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.maps.objects.RectangleMapObject;
 import com.badlogic.gdx.maps.tiled.TiledMap;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer.Cell;
 import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
+import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -30,6 +32,32 @@ import org.junit.jupiter.api.Test;
 class MapCollisionTest {
     private static final Path ASSETS = Path.of(System.getProperty("dnd.assets"));
     private static final float STEP = 0.25f;
+
+    @Test
+    void terrainBlocksMeleeDamageInBothDirections() {
+        var assets = GameAssets.load(ASSETS, "village");
+        var map = new GeometryMapLoader().load(assets.map());
+        var layer = (TiledMapTileLayer) map.getLayers().get("Terrain Base");
+        var spawn = assets.skeletonSpawn().tile();
+        var entry = new MapTeleport.Tile(spawn.x() - 1, spawn.y());
+        var tile =
+                new StaticTiledMapTile(
+                        layer.getCell(entry.x(), entry.y()).getTile().getTextureRegion());
+        tile.getObjects().add(new RectangleMapObject(24f, 0f, 1f, 32f));
+        layer.setCell(entry.x(), entry.y(), new Cell().setTile(tile));
+        var session = new GameSession(100, 100, new GameTuning(), assets, TileCollisions.from(map));
+        var skeleton = session.mobs().getLast();
+        session.arriveAt(entry);
+        session.inventory().selectItem(2);
+
+        session.update(1, 0, true, 0.01f, null);
+        for (int i = 0; i < 8; i++) {
+            session.update(0, 0, STEP);
+        }
+
+        assertEquals(skeleton.maxHealth(), skeleton.health());
+        assertEquals(session.player().maxHealth(), session.player().health());
+    }
 
     @Test
     void villageShoreStopsThePlayerAndBlocksOverlappingItemDrops() {
@@ -63,7 +91,7 @@ class MapCollisionTest {
 
         var item = new Item(assets.startingItem(), true);
         assertTrue(session.inventory().addItem(item));
-        session.inventory().selectItem(2);
+        session.inventory().selectItem(3);
         session.dropSelectedItem(2f, 0.25f);
         assertSame(item, session.inventory().selectedItem());
         assertTrue(session.droppedItems().isEmpty());
@@ -119,7 +147,7 @@ class MapCollisionTest {
         assertNull(session.takeTeleport());
 
         var inventory = session.inventory();
-        inventory.selectItem(2);
+        inventory.selectItem(3);
         var loot = new Item(village.startingItem(), true);
         assertTrue(inventory.addItem(loot));
         session.arriveAt(new MapTeleport.Tile(door.tile().x(), door.tile().y() - 2));
@@ -144,7 +172,7 @@ class MapCollisionTest {
         assertEquals(teleport.arrival().y(), destination.player().y());
         assertSame(inventory, destination.inventory());
         assertSame(loot, destination.inventory().selectedItem());
-        assertNull(destination.inventory().itemAt(3));
+        assertNull(destination.inventory().itemAt(4));
     }
 
     @Test

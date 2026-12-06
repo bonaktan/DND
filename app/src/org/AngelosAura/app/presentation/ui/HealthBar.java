@@ -9,7 +9,7 @@ public final class HealthBar {
 
     public static void draw(
             ShapeRenderer shapes, Mob mob, float x, float y, float width, float height) {
-        float fill = Math.min(1f, (float) mob.health() / Mob.Stats.DEFAULT.health());
+        float fill = mob.maxHealth() == 0 ? 0f : (float) mob.health() / mob.maxHealth();
         shapes.setColor(Color.DARK_GRAY);
         shapes.rect(x, y, width, height);
         if (fill > 0f) {

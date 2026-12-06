@@ -3,6 +3,7 @@ package org.AngelosAura.app.presentation.world;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -12,8 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.AngelosAura.app.game.GameSession.DroppedItem;
+import org.AngelosAura.app.game.GameSession.SwordSwing;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.TileCollisions;
+import org.AngelosAura.app.game.mob.Skeleton;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
@@ -74,7 +77,8 @@ public final class WorldRenderer implements Disposable {
             WorldCamera camera,
             List<Mob> mobs,
             List<DroppedItem> droppedItems,
-            Mob controlledPlayer) {
+            Mob controlledPlayer,
+            SwordSwing swordSwing) {
         int tileSize = mapRenderer.tileSize();
         var view = camera.apply(tileSize);
         ScreenUtils.clear(Color.BLACK);
@@ -106,8 +110,29 @@ public final class WorldRenderer implements Disposable {
         batch.begin();
         for (Mob mob : mobs) {
             Texture texture = mobTextures.get(mob.textureId());
-            float height = width * texture.getHeight() / texture.getWidth();
-            batch.draw(texture, mob.x(), mob.y(), width, height);
+            if (mob instanceof Skeleton) {
+                // Use the first left-facing frame in the authored idle sheet.
+                float height = width * 1.4f;
+                float spriteWidth = height * 31f / 92f;
+                batch.draw(
+                        texture,
+                        mob.x() + (width - spriteWidth) / 2f,
+                        mob.y(),
+                        spriteWidth,
+                        height,
+                        46,
+                        276,
+                        31,
+                        92,
+                        controlledPlayer.x() > mob.x(),
+                        false);
+            } else {
+                float height = width * texture.getHeight() / texture.getWidth();
+                batch.draw(texture, mob.x(), mob.y(), width, height);
+            }
+        }
+        if (swordSwing != null) {
+            drawSwordSwing(batch, controlledPlayer, swordSwing, width);
         }
         batch.end();
         mobDrawCalls = batch.renderCalls;
@@ -117,11 +142,40 @@ public final class WorldRenderer implements Disposable {
         healthBars.setProjectionMatrix(view.combined);
         healthBars.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
-            if (mob != controlledPlayer && mob.health() < Mob.Stats.DEFAULT.health()) {
+            if (mob instanceof Skeleton
+                    || (mob != controlledPlayer && mob.health() < mob.maxHealth())) {
                 HealthBar.draw(healthBars, mob, mob.x(), mob.y() - barOffset, width, barHeight);
             }
         }
         healthBars.end();
+    }
+
+    private void drawSwordSwing(Batch batch, Mob player, SwordSwing swing, float playerWidth) {
+        Texture texture = itemTextures.inventory(swing.sword());
+        float size = playerWidth * 1.4f;
+        // The Guard Sword icon points down-left, with its grip near the upper-right corner.
+        float grip = size * 0.82f;
+        float angle = (float) Math.toDegrees(Math.atan2(swing.directionY(), swing.directionX()));
+        float rotation = angle + 135f + swing.progress() * 360f;
+        float handX = player.x() + playerWidth * 0.5f;
+        float handY = player.y() + playerWidth * 0.5f;
+        batch.draw(
+                texture,
+                handX - grip,
+                handY - grip,
+                grip,
+                grip,
+                size,
+                size,
+                1f,
+                1f,
+                rotation,
+                0,
+                0,
+                texture.getWidth(),
+                texture.getHeight(),
+                false,
+                false);
     }
 
     public int terrainDrawCalls() {

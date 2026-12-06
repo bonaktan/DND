@@ -23,9 +23,11 @@ public final class TileCollisions {
     private final List<Block> blocks;
     private final float mobScale;
     private final MobCollisions defaultMob;
+    private final MobCollisions pointCollisions;
 
     private TileCollisions(List<Block> blocks, float tileSize) {
         this.blocks = List.copyOf(blocks);
+        pointCollisions = new MobCollisions(this.blocks);
         mobScale = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         defaultMob = expandFor(List.of(new Hitbox(0f, 0f, 1f, 1f)), 1f);
     }
@@ -116,6 +118,11 @@ public final class TileCollisions {
 
     MobCollisions forMob(List<Hitbox> hitboxes) {
         return hitboxes.isEmpty() ? defaultMob : expandFor(hitboxes, mobScale);
+    }
+
+    boolean clearPath(float x, float y, float targetX, float targetY) {
+        var end = pointCollisions.move(x, y, targetX, targetY, null);
+        return end.x() == targetX && end.y() == targetY;
     }
 
     private MobCollisions expandFor(List<Hitbox> hitboxes, float scale) {

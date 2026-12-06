@@ -12,9 +12,17 @@ import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
+import org.AngelosAura.app.game.mob.Skeleton;
 
 public final class GameSession {
     private static final float MAX_SIMULATION_SECONDS = 0.25f;
+    private static final String GUARD_SWORD = "guard-sword";
+    private static final float SWING_SECONDS = 0.22f;
+    private static final float SWING_COOLDOWN = 0.4f;
+    private static final float SWING_RANGE = 1.65f;
+    private static final float SKELETON_NOTICE_RANGE = 4f;
+    private static final float SKELETON_REACH = 0.85f;
+    private static final float SKELETON_COOLDOWN = 0.9f;
 
     private final int columns;
     private final int rows;
@@ -27,6 +35,17 @@ public final class GameSession {
     private final List<DroppedItem> droppedItems = new ArrayList<>();
     private final List<DroppedItem> droppedItemView = Collections.unmodifiableList(droppedItems);
     private boolean independentMobsOnly = true;
+    private MapTeleport.Tile entryTile;
+    private Skeleton skeleton;
+    private MapTeleport.Tile skeletonStart;
+    private float skeletonCooldown;
+    private float swordCooldown;
+    private boolean attackPending;
+    private float facingX = 1f;
+    private float facingY;
+    private Item swingingSword;
+    private float swingX;
+    private float swingY;
 
     public GameSession(int columns, int rows) {
         this(columns, rows, new GameTuning());
@@ -59,6 +78,7 @@ public final class GameSession {
         this.rows = rows;
         this.collisions = collisions;
         this.inventory = inventory;
+        entryTile = arrival;
         playerCollisions = collisions.forMob(playerHitboxes);
         player =
                 new Player(arrival.x(), arrival.y(), columns, rows, tuning, playerStats, teleports);
@@ -107,6 +127,10 @@ public final class GameSession {
         if (carriedInventory == null && startingItem != null) {
             inventory.addItem(new Item(startingItem, assets.items().get(startingItem).droppable()));
         }
+        var sword = assets.items().get(GUARD_SWORD);
+        if (carriedInventory == null && sword != null && !GUARD_SWORD.equals(startingItem)) {
+            inventory.addItem(new Item(GUARD_SWORD, sword.droppable()));
+        }
         if (assets.spawnCat()) {
             var catCollisions = collisions.forMob(assets.catHitboxes());
             var cat =
@@ -123,6 +147,12 @@ public final class GameSession {
                 addIndependentMob(cat, catCollisions);
             }
         }
+        var spawn = assets.skeletonSpawn();
+        if (spawn != null) {
+            skeletonStart = spawn.tile();
+            skeleton = new Skeleton(skeletonStart.x(), skeletonStart.y());
+            addIndependentMob(skeleton);
+        }
     }
 
     public Mob player() {
@@ -134,8 +164,16 @@ public final class GameSession {
     }
 
     public void arriveAt(MapTeleport.Tile tile) {
+        entryTile = tile;
         placeMob(player, playerCollisions, tile.x(), tile.y());
         player.resetMovement();
+        attackPending = false;
+        swordCooldown = 0f;
+        swingingSword = null;
+    }
+
+    public void carryPlayerHealthFrom(GameSession previous) {
+        player.carryHealthFrom(previous.player);
     }
 
     public Inventory inventory() {
@@ -143,6 +181,15 @@ public final class GameSession {
     }
 
     public record DroppedItem(Item item, float x, float y) {}
+
+    public record SwordSwing(Item sword, float directionX, float directionY, float progress) {}
+
+    public SwordSwing swordSwing() {
+        float elapsed = SWING_COOLDOWN - swordCooldown;
+        return swingingSword != null && elapsed < SWING_SECONDS
+                ? new SwordSwing(swingingSword, swingX, swingY, elapsed / SWING_SECONDS)
+                : null;
+    }
 
     public List<DroppedItem> droppedItems() {
         return droppedItemView;
@@ -222,17 +269,89 @@ public final class GameSession {
     }
 
     public void update(int dx, int dy, float seconds, ForkJoinPool workers) {
+        update(dx, dy, false, seconds, workers);
+    }
+
+    public void update(int dx, int dy, boolean attack, float seconds, ForkJoinPool workers) {
         player.setMovementInput(dx, dy);
+        if (dx != 0 || dy != 0) {
+            float length = (float) Math.hypot(dx, dy);
+            facingX = dx / length;
+            facingY = dy / length;
+        }
+        attackPending |= attack;
         if (seconds <= 0f || !Float.isFinite(seconds)) {
             return;
         }
         float elapsed = Math.min(seconds, MAX_SIMULATION_SECONDS);
+        swordCooldown = Math.max(0f, swordCooldown - elapsed);
+        if (attackPending && swordCooldown == 0f && player.health() > 0) {
+            swingSword();
+        }
+        attackPending = false;
         int mobsAtStepStart = mobs.size();
         if (workers == null || mobsAtStepStart <= 2 || !independentMobsOnly) {
             simulateMobs(0, mobsAtStepStart, elapsed);
         } else {
             workers.submit(() -> simulateParallel(elapsed, mobsAtStepStart)).join();
         }
+        if (skeleton != null && skeleton.health() > 0 && player.health() > 0) {
+            updateSkeleton(elapsed);
+        }
+    }
+
+    private void swingSword() {
+        Item selected = inventory.selectedItem();
+        if (selected == null || !GUARD_SWORD.equals(selected.id())) {
+            return;
+        }
+        swordCooldown = SWING_COOLDOWN;
+        swingingSword = selected;
+        swingX = facingX;
+        swingY = facingY;
+        var targets = mobs.iterator();
+        while (targets.hasNext()) {
+            Mob target = targets.next();
+            if (target instanceof Skeleton
+                    && Math.hypot(target.x() - player.x(), target.y() - player.y()) <= SWING_RANGE
+                    && clearMeleePath(target)) {
+                target.takeDamage(20);
+                if (target.health() == 0) {
+                    targets.remove();
+                }
+            }
+        }
+    }
+
+    private void updateSkeleton(float elapsed) {
+        skeletonCooldown = Math.max(0f, skeletonCooldown - elapsed);
+        if (Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y())
+                > SKELETON_NOTICE_RANGE) {
+            return;
+        }
+        skeleton.chase(player, elapsed, SKELETON_REACH * 0.8f);
+        if (skeletonCooldown == 0f
+                && Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y())
+                        <= SKELETON_REACH
+                && clearMeleePath(skeleton)) {
+            skeletonCooldown = SKELETON_COOLDOWN;
+            player.takeDamage(15);
+            if (player.health() == 0) {
+                player.restoreHealth();
+                arriveAt(entryTile);
+                skeleton.restoreHealth();
+                placeMob(
+                        skeleton,
+                        collisions.forMob(List.of()),
+                        skeletonStart.x(),
+                        skeletonStart.y());
+            }
+        }
+    }
+
+    private boolean clearMeleePath(Mob target) {
+        return collisions.clearPath(
+                player.x() + 0.5f, player.y() + 0.5f, target.x() + 0.5f, target.y() + 0.5f);
     }
 
     private void simulateParallel(float seconds, int mobsAtStepStart) {

@@ -43,6 +43,9 @@ is obstructed, the game uses the nearest tile where the player fits.
 The door at `(35, 12)` in [the Village map](map/TheVillage.tmx) leads to
 Pacman. See [village.json](map/village.json) for its definition.
 
+The same map config can set a `skeleton` with `x` and `y` tile coordinates
+and a `texture` path for its idle sheet.
+
 Map image sources and mob texture paths can point directly to `.ase` or
 `.aseprite` files. The game loads the first frame of RGB or grayscale sprites
 with flat, normal image layers. It composites visible layers using their cel
@@ -58,3 +61,4 @@ is the stable item ID. Set `inventoryTexture` and `droppedTexture` to paths
 relative to the assets folder. Set `droppable` to `true` to allow dropping; it defaults to `false`.
 See [necklace.json](data/items/necklace.json) for an example.
 The optional `startingItem` in `mobs/player.json` refers to an item ID.
+The player also starts with the Guard Sword when `guard-sword.json` is present.

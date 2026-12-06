@@ -21,6 +21,7 @@ public abstract class Mob {
     }
 
     private final Stats stats;
+    private int health;
     private TileCollisions.MobCollisions collisions = TileCollisions.MobCollisions.EMPTY;
     private float x;
     private float y;
@@ -31,12 +32,29 @@ public abstract class Mob {
 
     protected Mob(float x, float y, Stats stats) {
         this.stats = java.util.Objects.requireNonNull(stats);
+        health = stats.health();
         this.x = x;
         this.y = y;
     }
 
     public final int health() {
+        return health;
+    }
+
+    public final int maxHealth() {
         return stats.health();
+    }
+
+    protected final void takeDamage(int damage) {
+        health = Math.max(0, health - damage);
+    }
+
+    protected final void restoreHealth() {
+        health = maxHealth();
+    }
+
+    protected final void carryHealthFrom(Mob previous) {
+        health = Math.min(previous.health(), maxHealth());
     }
 
     public final int xp() {

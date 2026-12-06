@@ -90,6 +90,9 @@ public final class GameApplication extends ApplicationAdapter {
                                 arrival);
             }
 
+            if (gameSession != null) {
+                session.carryPlayerHealthFrom(gameSession);
+            }
             tuning.setAuthoredValues(mapAssets.tuning());
             var player = session.player();
             var nextCamera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
@@ -143,7 +146,12 @@ public final class GameApplication extends ApplicationAdapter {
 
         var player = gameSession.player();
         camera.follow(player.x(), player.y(), dt);
-        worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems(), player);
+        worldRenderer.render(
+                camera,
+                gameSession.mobs(),
+                gameSession.droppedItems(),
+                player,
+                gameSession.swordSwing());
         inventoryHud.render(gameSession.inventory(), player);
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
@@ -285,7 +293,8 @@ public final class GameApplication extends ApplicationAdapter {
         if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
             dy--;
         }
-        gameSession.update(dx, dy, dt, simulationWorkers);
+        gameSession.update(
+                dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
         var teleport = gameSession.takeTeleport();
         if (teleport != null) {
             teleportFade.start(teleport, System.nanoTime());

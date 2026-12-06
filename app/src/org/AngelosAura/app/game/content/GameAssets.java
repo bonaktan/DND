@@ -49,7 +49,8 @@ public record GameAssets(
                 "village",
                 Map.of(
                         "village",
-                        new MapDefinition(map, spawnCat, catSpawnAreaSize, Map.of(), List.of())),
+                        new MapDefinition(
+                                map, spawnCat, catSpawnAreaSize, Map.of(), List.of(), null)),
                 playerTexture,
                 catTexture,
                 items,
@@ -112,8 +113,18 @@ public record GameAssets(
     }
 
     public Map<String, Path> mobTextures() {
-        return Map.of("player", playerTexture, "cat", catTexture);
+        var skeleton = skeletonSpawn();
+        return skeleton == null
+                ? Map.of("player", playerTexture, "cat", catTexture)
+                : Map.of(
+                        "player", playerTexture, "cat", catTexture, "skeleton", skeleton.texture());
     }
+
+    public SkeletonSpawn skeletonSpawn() {
+        return maps.get(mapId).skeleton();
+    }
+
+    public record SkeletonSpawn(MapTeleport.Tile tile, Path texture) {}
 
     public record ItemArtwork(Path inventory, Path dropped, boolean droppable) {}
 
@@ -339,7 +350,8 @@ public record GameAssets(
             boolean spawnCat,
             int spawnAreaSize,
             Map<Setting, Integer> tuning,
-            List<MapTeleport> teleports) {
+            List<MapTeleport> teleports,
+            SkeletonSpawn skeleton) {
         public MapDefinition {
             tuning = Map.copyOf(tuning);
             teleports = List.copyOf(teleports);
@@ -357,7 +369,8 @@ public record GameAssets(
                             true,
                             spawnAreaSize,
                             Map.of(),
-                            List.of()));
+                            List.of(),
+                            null));
         } else {
             if (!entries.isObject() || entries.size == 0 || game.fields.containsKey("map")) {
                 throw game.invalid(
@@ -381,16 +394,32 @@ public record GameAssets(
                                 Set.of("tmx", "spawnCat", "catSpawnAreaSize", "config"),
                                 Map.of("catSpeed", CAT_SPEED),
                                 tuning);
+                var config =
+                        map.fields.containsKey("config")
+                                ? map.reference(root, "config", null)
+                                : null;
+                var details =
+                        config == null
+                                ? null
+                                : new Config(
+                                        config,
+                                        Set.of("teleports", "skeleton"),
+                                        Map.of(),
+                                        Map.of());
+                var skeleton = details == null ? null : loadSkeleton(root, details);
+                var tmx = map.reference(root, "tmx", null);
+                if (skeleton != null) {
+                    validateTile(tmx, skeleton.tile());
+                }
                 maps.put(
                         id,
                         new MapDefinition(
-                                map.reference(root, "tmx", null),
+                                tmx,
                                 map.flag("spawnCat", true),
                                 map.positiveInt("catSpawnAreaSize", spawnAreaSize),
                                 tuning,
-                                map.fields.containsKey("config")
-                                        ? loadTeleports(map.reference(root, "config", null))
-                                        : List.of()));
+                                details == null ? List.of() : loadTeleports(details),
+                                skeleton));
             }
         }
         for (var entry : maps.entrySet()) {
@@ -413,8 +442,24 @@ public record GameAssets(
         return maps;
     }
 
-    private static List<MapTeleport> loadTeleports(Path path) {
-        var map = new Config(path, Set.of("teleports"), Map.of(), Map.of());
+    private static SkeletonSpawn loadSkeleton(Path root, Config map) {
+        var entry = map.fields.get("skeleton");
+        if (entry == null) {
+            return null;
+        }
+        var config =
+                new Config(
+                        map.location + ": skeleton",
+                        entry,
+                        Set.of("x", "y", "texture"),
+                        Map.of(),
+                        Map.of());
+        return new SkeletonSpawn(
+                new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y")),
+                config.reference(root, "texture", null));
+    }
+
+    private static List<MapTeleport> loadTeleports(Config map) {
         var entries = map.fields.get("teleports");
         if (entries == null) {
             return List.of();
@@ -426,7 +471,7 @@ public record GameAssets(
         for (var entry : entries) {
             var config =
                     new Config(
-                            path + ": teleports[" + teleports.size() + "]",
+                            map.location + ": teleports[" + teleports.size() + "]",
                             entry,
                             Set.of("x", "y", "targetMap", "targetX", "targetY"),
                             Map.of(),
@@ -448,8 +493,7 @@ public record GameAssets(
         var map = new XmlReader().parse(new FileHandle(path.toFile()));
         if (tile.x() >= map.getIntAttribute("width", 0)
                 || tile.y() >= map.getIntAttribute("height", 0)) {
-            throw new IllegalArgumentException(
-                    path + ": teleport tile " + tile + " is outside the map");
+            throw new IllegalArgumentException(path + ": tile " + tile + " is outside the map");
         }
     }
 
