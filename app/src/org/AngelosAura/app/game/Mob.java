@@ -1,14 +1,54 @@
 package org.AngelosAura.app.game;
 
 public abstract class Mob {
+    public static final float SPRITE_WIDTH_PIXELS = 32f;
+
+    public record Stats(int health, int xp, int level) {
+        public static final Stats DEFAULT = new Stats(100, 0, 1);
+
+        public Stats(int health, int xp) {
+            this(health, xp, DEFAULT.level());
+        }
+
+        public Stats {
+            if (health < 0 || xp < 0) {
+                throw new IllegalArgumentException("Health and XP must be nonnegative");
+            }
+            if (level < 1) {
+                throw new IllegalArgumentException("Level must be positive");
+            }
+        }
+    }
+
+    private final Stats stats;
+    private TileCollisions.MobCollisions collisions = TileCollisions.MobCollisions.EMPTY;
     private float x;
     private float y;
-    private float previousX;
-    private float previousY;
 
     protected Mob(float x, float y) {
-        moveTo(x, y);
-        beginStep();
+        this(x, y, Stats.DEFAULT);
+    }
+
+    protected Mob(float x, float y, Stats stats) {
+        this.stats = java.util.Objects.requireNonNull(stats);
+        this.x = x;
+        this.y = y;
+    }
+
+    public final int health() {
+        return stats.health();
+    }
+
+    public final int xp() {
+        return stats.xp();
+    }
+
+    public final int level() {
+        return stats.level();
+    }
+
+    public String textureId() {
+        return getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
     }
 
     public final float x() {
@@ -19,28 +59,27 @@ public abstract class Mob {
         return y;
     }
 
-    public final float interpolatedX(float fraction) {
-        return previousX + (x - previousX) * fraction;
-    }
-
-    public final float interpolatedY(float fraction) {
-        return previousY + (y - previousY) * fraction;
-    }
-
     public final void simulateStep(float seconds) {
-        beginStep();
         onSimulationStep(seconds);
     }
 
     protected abstract void onSimulationStep(float seconds);
 
-    private void beginStep() {
-        previousX = x;
-        previousY = y;
-    }
-
-    protected final void moveTo(float x, float y) {
+    final void place(TileCollisions.MobCollisions collisions, float x, float y) {
+        this.collisions = collisions;
         this.x = x;
         this.y = y;
+    }
+
+    protected final boolean moveTo(float x, float y) {
+        if (collisions == TileCollisions.MobCollisions.EMPTY) {
+            this.x = x;
+            this.y = y;
+            return true;
+        }
+        var position = collisions.move(this.x, this.y, x, y);
+        this.x = position.x();
+        this.y = position.y();
+        return this.x == x && this.y == y;
     }
 }

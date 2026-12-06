@@ -5,6 +5,7 @@ import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 
 public final class Cat extends Mob {
     public static final int DEFAULT_SPAWN_AREA_SIZE = 15;
@@ -14,9 +15,10 @@ public final class Cat extends Mob {
     private final GameTuning tuning;
     private int waypointX;
     private int waypointY;
+    private boolean needsWaypoint;
 
-    private Cat(int x, int y, int columns, int rows, GameTuning tuning) {
-        super(x, y);
+    private Cat(int x, int y, int columns, int rows, GameTuning tuning, Stats stats) {
+        super(x, y, stats);
         this.columns = columns;
         this.rows = rows;
         this.tuning = tuning;
@@ -31,6 +33,31 @@ public final class Cat extends Mob {
 
     public static Cat spawnNearPlayer(
             int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize) {
+        return spawnNearPlayer(
+                playerX, playerY, columns, rows, tuning, spawnAreaSize, Stats.DEFAULT);
+    }
+
+    public static Cat spawnNearPlayer(
+            int playerX,
+            int playerY,
+            int columns,
+            int rows,
+            GameTuning tuning,
+            int spawnAreaSize,
+            Stats stats) {
+        return spawnNearPlayer(
+                playerX, playerY, columns, rows, tuning, spawnAreaSize, stats, MobCollisions.EMPTY);
+    }
+
+    public static Cat spawnNearPlayer(
+            int playerX,
+            int playerY,
+            int columns,
+            int rows,
+            GameTuning tuning,
+            int spawnAreaSize,
+            Stats stats,
+            MobCollisions collisions) {
         if (spawnAreaSize < 1) {
             throw new IllegalArgumentException("Spawn area size must be positive");
         }
@@ -39,33 +66,48 @@ public final class Cat extends Mob {
         int left = Math.clamp(playerX - spawnColumns / 2, 0, columns - spawnColumns);
         int bottom = Math.clamp(playerY - spawnRows / 2, 0, rows - spawnRows);
         long playerTile = (long) (playerY - bottom) * spawnColumns + playerX - left;
-        long spawnTile = randomOtherTile((long) spawnColumns * spawnRows, playerTile);
-        return new Cat(
-                left + (int) (spawnTile % spawnColumns),
-                bottom + (int) (spawnTile / spawnColumns),
-                columns,
-                rows,
-                tuning);
+        long tileCount = (long) spawnColumns * spawnRows;
+        long spawnTile = randomOtherTile(tileCount, playerTile);
+        for (long checked = 0; checked < tileCount; checked++) {
+            int x = left + (int) (spawnTile % spawnColumns);
+            int y = bottom + (int) (spawnTile / spawnColumns);
+            if ((tileCount == 1 || spawnTile != playerTile) && !collisions.blocks(x, y)) {
+                return new Cat(x, y, columns, rows, tuning, stats);
+            }
+            spawnTile = (spawnTile + 1) % tileCount;
+        }
+        return null;
     }
 
     @Override
     protected void onSimulationStep(float seconds) {
-        if (x() == waypointX && y() == waypointY) {
-            long currentTile = (long) y() * columns + (long) x();
-            long nextTile = randomOtherTile((long) columns * rows, currentTile);
-            waypointX = (int) (nextTile % columns);
-            waypointY = (int) (nextTile / columns);
+        long tileCount = (long) columns * rows;
+        if (tileCount == 1) {
+            return;
         }
+        float remainingDistance = tuning.get(CAT_SPEED) * seconds;
+        while (remainingDistance > 0f) {
+            if (needsWaypoint || (x() == waypointX && y() == waypointY)) {
+                long currentTile = (long) (int) y() * columns + (int) x();
+                long nextTile = randomOtherTile(tileCount, currentTile);
+                waypointX = (int) (nextTile % columns);
+                waypointY = (int) (nextTile / columns);
+                needsWaypoint = false;
+            }
 
-        float dx = waypointX - x();
-        float dy = waypointY - y();
-        float distance = (float) Math.hypot(dx, dy);
-        float step = tuning.get(CAT_SPEED) * seconds;
-        if (step >= distance) {
-            moveTo(waypointX, waypointY);
-        } else {
-            float fraction = step / distance;
-            moveTo(x() + dx * fraction, y() + dy * fraction);
+            float dx = waypointX - x();
+            float dy = waypointY - y();
+            float distance = (float) Math.hypot(dx, dy);
+            if (remainingDistance < distance) {
+                float fraction = remainingDistance / distance;
+                needsWaypoint = !moveTo(x() + dx * fraction, y() + dy * fraction);
+                return;
+            }
+            if (!moveTo(waypointX, waypointY)) {
+                needsWaypoint = true;
+                return;
+            }
+            remainingDistance -= distance;
         }
     }
 

@@ -1,20 +1,26 @@
-package org.AngelosAura.app.content;
+package org.AngelosAura.app.game.content;
 
 import static org.AngelosAura.app.GameTuning.Setting.*;
 
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.utils.JsonReader;
 import com.badlogic.gdx.utils.JsonValue;
 import com.badlogic.gdx.utils.SerializationException;
+import com.badlogic.gdx.utils.XmlReader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.AngelosAura.app.GameTuning.Setting;
+import org.AngelosAura.app.game.Mob.Stats;
+import org.AngelosAura.app.game.TileCollisions.Hitbox;
 import org.AngelosAura.app.game.mob.Cat;
 
 public record GameAssets(
@@ -23,10 +29,51 @@ public record GameAssets(
         Path catTexture,
         boolean spawnCat,
         int catSpawnAreaSize,
-        Map<Setting, Integer> tuning) {
-    public GameAssets {
-        tuning = Map.copyOf(tuning);
+        Map<String, ItemArtwork> items,
+        String startingItem,
+        Map<Setting, Integer> tuning,
+        Stats playerStats,
+        Stats catStats,
+        List<Hitbox> playerHitboxes,
+        List<Hitbox> catHitboxes) {
+    public GameAssets(
+            Path map,
+            Path playerTexture,
+            Path catTexture,
+            boolean spawnCat,
+            int catSpawnAreaSize,
+            Map<String, ItemArtwork> items,
+            String startingItem,
+            Map<Setting, Integer> tuning) {
+        this(
+                map,
+                playerTexture,
+                catTexture,
+                spawnCat,
+                catSpawnAreaSize,
+                items,
+                startingItem,
+                tuning,
+                Stats.DEFAULT,
+                Stats.DEFAULT,
+                List.of(),
+                List.of());
     }
+
+    public GameAssets {
+        items = Map.copyOf(items);
+        tuning = Map.copyOf(tuning);
+        playerHitboxes = List.copyOf(playerHitboxes);
+        catHitboxes = List.copyOf(catHitboxes);
+    }
+
+    public Map<String, Path> mobTextures() {
+        return Map.of("player", playerTexture, "cat", catTexture);
+    }
+
+    public record ItemArtwork(Path inventory, Path dropped, boolean droppable) {}
+
+    private record MobArtwork(Path texture, List<Hitbox> hitboxes) {}
 
     public static GameAssets load(Path assetsRoot) {
         return load(assetsRoot, null);
@@ -55,12 +102,21 @@ public record GameAssets(
                                 "cameraViewRows",
                                 CAMERA_VIEW_ROWS,
                                 "renderFps",
-                                RENDER_FPS),
+                                RENDER_FPS,
+                                "renderVsync",
+                                RENDER_VSYNC),
                         tuning);
         var player =
                 new Config(
                         root.resolve("mobs/player.json"),
-                        Set.of("texture"),
+                        Set.of(
+                                "texture",
+                                "tileset",
+                                "tileId",
+                                "startingItem",
+                                "health",
+                                "xp",
+                                "level"),
                         Map.of(
                                 "speed",
                                 PLAYER_SPEED,
@@ -72,19 +128,158 @@ public record GameAssets(
         var cat =
                 new Config(
                         root.resolve("mobs/cat.json"),
-                        Set.of("texture", "spawnAreaSize"),
+                        Set.of(
+                                "texture",
+                                "tileset",
+                                "tileId",
+                                "spawnAreaSize",
+                                "health",
+                                "xp",
+                                "level"),
                         Map.of("speed", CAT_SPEED),
                         tuning);
         int spawnAreaSize = cat.positiveInt("spawnAreaSize", Cat.DEFAULT_SPAWN_AREA_SIZE);
         var map = selectMap(root, game, mapId, spawnAreaSize);
+        var items = loadItems(root);
+        String startingItem =
+                player.fields.containsKey("startingItem")
+                        ? player.string("startingItem", null)
+                        : null;
+        if (startingItem != null && !items.containsKey(startingItem)) {
+            throw player.invalid("startingItem", "unknown item '" + startingItem + "'");
+        }
         tuning.putAll(map.tuning());
+        var playerArtwork = loadMobArtwork(root, player);
+        var catArtwork = loadMobArtwork(root, cat);
         return new GameAssets(
                 map.path(),
-                player.reference(root, "texture", "textures/mobs/cat.png"),
-                cat.reference(root, "texture", "textures/mobs/cat.png"),
+                playerArtwork.texture(),
+                catArtwork.texture(),
                 map.spawnCat(),
                 map.spawnAreaSize(),
-                tuning);
+                items,
+                startingItem,
+                tuning,
+                player.mobStats(),
+                cat.mobStats(),
+                playerArtwork.hitboxes(),
+                catArtwork.hitboxes());
+    }
+
+    private static MobArtwork loadMobArtwork(Path root, Config mob) {
+        if (!mob.fields.containsKey("tileset")) {
+            if (mob.fields.containsKey("tileId")) {
+                throw mob.invalid("tileId", "requires a tileset");
+            }
+            return new MobArtwork(
+                    mob.reference(root, "texture", "textures/mobs/cat.png"), List.of());
+        }
+        if (mob.fields.containsKey("texture")) {
+            throw mob.invalid("tileset", "choose either a tileset tile or a texture");
+        }
+        Path tilesetPath = mob.reference(root, "tileset", null);
+        int tileId = mob.boundedInt("tileId", -1, 0);
+        if (tileId < 0) {
+            throw mob.invalid("tileId", "required with a tileset");
+        }
+        try {
+            var tileset = new XmlReader().parse(new FileHandle(tilesetPath.toFile()));
+            for (var tile : tileset.getChildrenByName("tile")) {
+                if (tile.getIntAttribute("id", -1) == tileId) {
+                    var image = tile.getChildByName("image");
+                    if (image == null) {
+                        throw mob.invalid("tileset", "expected a Collection of Images tile");
+                    }
+                    var texture =
+                            mob.assetPath(
+                                    root,
+                                    tilesetPath.getParent(),
+                                    "tileset",
+                                    image.getAttribute("source"));
+                    return new MobArtwork(texture, loadHitboxes(tile, image));
+                }
+            }
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException(
+                    mob.location + ": " + tilesetPath + ": " + exception.getMessage(), exception);
+        }
+        throw mob.invalid("tileId", "tile " + tileId + " is missing from " + tilesetPath);
+    }
+
+    private static List<Hitbox> loadHitboxes(XmlReader.Element tile, XmlReader.Element image) {
+        var group = tile.getChildByName("objectgroup");
+        if (group == null) {
+            return List.of();
+        }
+        float imageWidth = image.getIntAttribute("width", 0);
+        float imageHeight = image.getIntAttribute("height", 0);
+        var hitboxes = new ArrayList<Hitbox>();
+        for (var object : group.getChildrenByName("object")) {
+            float x = object.getFloatAttribute("x", 0f);
+            float y = object.getFloatAttribute("y", 0f);
+            float width = object.getFloatAttribute("width", 0f);
+            float height = object.getFloatAttribute("height", 0f);
+            if (object.getFloatAttribute("rotation", 0f) != 0f
+                    || object.hasAttribute("gid")
+                    || object.getChildByName("ellipse") != null
+                    || object.getChildByName("polygon") != null
+                    || object.getChildByName("polyline") != null
+                    || object.getChildByName("point") != null
+                    || object.getChildByName("text") != null
+                    || !(imageWidth > 0
+                            && imageHeight > 0
+                            && width > 0
+                            && height > 0
+                            && Float.isFinite(x)
+                            && Float.isFinite(y)
+                            && Float.isFinite(x + width)
+                            && Float.isFinite(y + height))) {
+                throw new IllegalArgumentException(
+                        "expected an unrotated rectangle with finite coordinates and positive dimensions"
+                                + " on a tile with image dimensions");
+            }
+            // Tiled measures from the top-left. Rendering uses the bottom-left and a fixed width.
+            hitboxes.add(
+                    new Hitbox(
+                            x / imageWidth,
+                            (imageHeight - y - height) / imageWidth,
+                            (x + width) / imageWidth,
+                            (imageHeight - y) / imageWidth));
+        }
+        return hitboxes;
+    }
+
+    private static Map<String, ItemArtwork> loadItems(Path root) {
+        Path directory = root.resolve("data/items");
+        var items = new HashMap<String, ItemArtwork>();
+        if (Files.notExists(directory)) {
+            return items;
+        }
+        try (var files = Files.newDirectoryStream(directory, "*.json")) {
+            for (Path file : files) {
+                String name = file.getFileName().toString();
+                String id = name.substring(0, name.length() - ".json".length());
+                if (!id.matches("[a-z0-9][a-z0-9-]*")) {
+                    throw new IllegalArgumentException(file + ": invalid item ID '" + id + "'");
+                }
+                var item =
+                        new Config(
+                                file,
+                                Set.of("inventoryTexture", "droppedTexture", "droppable"),
+                                Map.of(),
+                                Map.of());
+                items.put(
+                        id,
+                        new ItemArtwork(
+                                item.reference(root, "inventoryTexture", null),
+                                item.reference(root, "droppedTexture", null),
+                                item.flag("droppable", false)));
+            }
+        } catch (IOException exception) {
+            throw new IllegalArgumentException(
+                    "Cannot read item definitions in " + directory, exception);
+        }
+        return items;
     }
 
     private record MapDefinition(
@@ -219,14 +414,17 @@ public record GameAssets(
         }
 
         Path reference(Path root, String field, String fallback) {
-            String path = string(field, fallback);
+            return assetPath(root, root, field, string(field, fallback));
+        }
+
+        Path assetPath(Path root, Path base, String field, String path) {
             Path relative;
             try {
                 relative = Path.of(path);
             } catch (InvalidPathException exception) {
                 throw invalid(field, "invalid path");
             }
-            Path resolved = root.resolve(relative).normalize();
+            Path resolved = base.resolve(relative).normalize();
             if (relative.isAbsolute() || !resolved.startsWith(root)) {
                 throw invalid(field, "expected a relative path inside assets");
             }
@@ -236,14 +434,26 @@ public record GameAssets(
             return resolved;
         }
 
+        Stats mobStats() {
+            return new Stats(
+                    boundedInt("health", Stats.DEFAULT.health(), 0),
+                    boundedInt("xp", Stats.DEFAULT.xp(), 0),
+                    positiveInt("level", Stats.DEFAULT.level()));
+        }
+
         int positiveInt(String field, int fallback) {
+            return boundedInt(field, fallback, 1);
+        }
+
+        private int boundedInt(String field, int fallback, int minimum) {
             JsonValue value = fields.get(field);
             if (value == null) {
                 return fallback;
             }
             long number = integer(field, value);
-            if (number < 1 || number > Integer.MAX_VALUE) {
-                throw invalid(field, "expected a positive 32-bit integer");
+            if (number < minimum || number > Integer.MAX_VALUE) {
+                throw invalid(
+                        field, "expected an integer from " + minimum + " to " + Integer.MAX_VALUE);
             }
             return (int) number;
         }

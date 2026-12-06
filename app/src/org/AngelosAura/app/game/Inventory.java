@@ -1,25 +1,71 @@
 package org.AngelosAura.app.game;
 
-public class Inventory {
-    Item[] items = new Item[8]; // how do we define null
-    Item selectedItem;
+import java.util.Arrays;
 
-    public void addItem(Item item) {
-        // so bale we used 2 dsa here: array of Item and a searching algorithm (linear)
-        /* pseudocode: time: O(n) average/worst, O(1) best; space: O(1)
-        found = False
-        emptySlot = -1
-        for index, storedItem in enumerate(items):
-            if item == storedItem:
-                storedItem.qty += 1
-                found = True
-                return
-            if storedItem.id == 0 and emptySlot is null:
-                emptySlot = index
-        if not found and emptySlot != -1:
-            items[emptySlot] = item
-        */
+public class Inventory {
+    private static final Item EMPTY_SLOT = new Item();
+    private final Item[] items = new Item[8];
+    private int selectedItemIndex;
+
+    public Inventory() {
+        Arrays.fill(items, EMPTY_SLOT);
     }
 
-    public void equipItem(int index) {}
+    public int slotCount() {
+        return items.length;
+    }
+
+    public int selectedSlot() {
+        return selectedItemIndex + 1;
+    }
+
+    public Item selectedItem() {
+        return itemAt(selectedSlot());
+    }
+
+    public Item itemAt(int slot) {
+        Item item = items[slot - 1];
+        return item == EMPTY_SLOT ? null : item;
+    }
+
+    Item removeSelectedItem() {
+        Item item = selectedItem();
+        items[selectedItemIndex] = EMPTY_SLOT;
+        return item;
+    }
+
+    public boolean addItem(Item item) {
+        // IMPLEMENTS: Sorting ALgorithm (Linear Search)
+        // Time: O(n), Space: O(1), n = inv length
+        boolean found = false;
+        int emptySlot = -1;
+
+        for (int i = 0; i < items.length; i++) { // loop thru all inventory slots
+            Item storedItem = items[i];
+            if (item == storedItem) { // item exists in inventory
+                storedItem.qty += 1;
+                found = true;
+                return true;
+            }
+            if (storedItem == EMPTY_SLOT
+                    && emptySlot == -1) { // if an empty slot is found, note it. will be used later
+                emptySlot = i;
+            }
+        }
+
+        if (!found
+                && emptySlot != -1) { // if no same items are found, add it to the first empty slot
+            items[emptySlot] = item;
+            return true;
+        }
+        return false; // means your invslot is full and you can't collect it
+    }
+
+    public void selectItem(int requestedSlot) {
+        if (requestedSlot < 1 || requestedSlot > items.length) {
+            throw new IllegalArgumentException("Slot must be between 1 and 8");
+        }
+
+        selectedItemIndex = requestedSlot - 1;
+    }
 }

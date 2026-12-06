@@ -7,12 +7,21 @@ copy. Backspace in the Shift+F3 tuning panel restores the value loaded at startu
 
 | File | Editable properties |
 | --- | --- |
-| `game.json` | `startMap` and `maps`, camera follow time (50–2000 ms), easing power (1–8), deadzone and edge padding (0–50 percent each), pixel snapping (0 or 1), minimum view columns and rows (1–120 each), and render FPS cap (15–240). |
+| `game.json` | `startMap` and `maps`, camera follow time (50–2000 ms), easing power (1–8), deadzone and edge padding (0–50 percent each), pixel snapping (0 or 1), minimum view columns and rows (1–120 each), `renderFps` (0–240, with 0 disabling the software cap), and `renderVsync` (0 or 1, defaults to 1). |
 | `mobs/player.json` | `texture`, `speed` (1–30 tiles/s), `acceleration` and `deceleration` (1–100 tiles/s² each). |
 | `mobs/cat.json` | `texture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
 
 Paths are relative to the assets root. Numeric values are integers. Omitted
-fields or files use the built-in defaults.
+fields or files use the built-in defaults. Both mob files accept optional
+`health` and `xp` fields for the mob's starting values. Each accepts a
+nonnegative 32-bit integer. Health defaults to 100 and XP defaults to 0.
+Both mob files also accept a positive integer `level`, which defaults to 1.
+
+Either mob can use `tileset` and a nonnegative `tileId` in place of `texture`.
+Choose a tile from a Tiled Collection of Images tileset. The game uses that
+tile's image and its unrotated rectangles from the Tile Collision Editor.
+A mob with no rectangles uses a one-tile collision box. See
+[player.json](mobs/player.json) for the Raven tileset example.
 
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `tmx` path. Set `startMap` to the default ID. To choose a map for one launch,
@@ -30,3 +39,11 @@ and layer opacity.
 
 Use PNG exports for maps you edit in Tiled. The Village tileset already points
 to PNG exports alongside the original Aseprite files.
+
+## Items
+
+Each JSON file in `data/items/` defines one item. Its filename without `.json`
+is the stable item ID. Set `inventoryTexture` and `droppedTexture` to paths
+relative to the assets folder. Set `droppable` to `true` to allow dropping; it defaults to `false`.
+See [necklace.json](data/items/necklace.json) for an example.
+The optional `startingItem` in `mobs/player.json` refers to an item ID.

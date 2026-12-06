@@ -44,11 +44,11 @@ In the proposed design, the runtime loads the content and passes the definitions
 
 ## 4. Runtime Architecture
 
-Use a fixed timestep for gameplay simulation. Each update advances the game by the same amount of simulation time, and the interface can refresh independently. Queue input until the next update can consume it, and limit catch-up work after stalls. The update rate is still open.
+Advance gameplay once per rendered frame using the measured frame duration. Cap the simulation update at 250 ms and discard excess time after a stall. Queue movement input until a simulation update can consume it. Render the resulting world positions directly.
 
 ## 5. Threading and State Management
 
-Keep gameplay updates on one thread. If background workers are introduced later, pass their results back to the game session before applying any change to game state.
+When all registered mobs can update independently, the desktop runtime can split a simulation update across two workers. Each worker updates only its assigned mobs against stable settings, and the render thread waits for the update to finish before reading world state. If any mob may modify shared game state, the session updates mobs serially.
 
 ## 6. Rendering Architecture
 
@@ -137,12 +137,10 @@ Runtime diagnostics are proposed for frames and updates per second, frame and si
 | Box2D physics engine | Deferred |
 | Dependency injection framework | Not required |
 | Microservice architecture | Not required |
-| Multithreaded simulation | Deferred |
 | Multithreaded rendering | Not required |
 | Custom shader pipeline | Deferred |
 | Advanced asset streaming | Deferred |
 | Object pooling | Subject to profiling |
-| Render interpolation | Subject to visual requirements |
 
 Deferred technologies may be reconsidered if subsequent technical requirements justify their adoption.
 
@@ -163,10 +161,10 @@ Deferred technologies may be reconsidered if subsequent technical requirements j
 
 One Gradle subproject keeps the build and release process together. The package boundaries let gameplay rules run independently of the desktop backend. Editable content adds a file format and an ID convention that code and content authors share. Validation catches mistakes before they reach a playtest or release.
 
-Fixed-timestep simulation requires timing and input buffering. A dedicated world renderer will need an explicit draw order, and preloading shared assets will add startup work and increase memory use.
+Gameplay advances in frame-sized increments. The cap bounds the time advanced after a stall, and movement rules must handle any duration up to that cap. A dedicated world renderer will need an explicit draw order, and preloading shared assets will add startup work and increase memory use.
 
 ## 16. Decision Status
 
-Java is required. Fixed-timestep simulation and a desktop GUI using libGDX, LWJGL3, and OpenGL are accepted. The current baseline uses one Gradle app, a command-line entry point, and JUnit for tests. The package layout and editable content workflow are proposed. The simulation update rate remains open.
+Java is required. Variable-timestep simulation and a desktop GUI using libGDX, LWJGL3, and OpenGL are accepted. The current baseline uses one Gradle app, a command-line entry point, and JUnit for tests. The package layout and editable content workflow are proposed.
 
 The game virtual resolution, tile and sprite dimensions, and camera behavior remain undecided. Hardware compatibility and gameplay performance still need validation.

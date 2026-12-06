@@ -240,3 +240,56 @@ jobs:
 
           gh release create "$GITHUB_REF_NAME" DND.zip \
             --verify-tag --generate-notes --prerelease="$PRERELEASE"
+
+  auto-release:
+    name: Release changed version on main
+    needs: [verify, verify-desktop]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.verify.result == 'success' && needs.verify-desktop.result == 'success'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: automatic-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check for a new version
+        id: version
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/auto-release.py
+
+      - uses: actions/setup-java@v6
+        if: steps.version.outputs.version != ''
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Package desktop app
+        if: steps.version.outputs.version != ''
+        run: |
+          ./gradlew --no-daemon :app:distZip
+          mv app/build/distributions/app.zip DND.zip
+
+      - name: Create tag and release
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        shell: bash
+        run: |
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            echo "::error::Tag $VERSION already exists."
+            exit 1
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA"
+          gh release create "$VERSION" DND.zip --verify-tag \
+            --generate-notes --prerelease="$PRERELEASE"

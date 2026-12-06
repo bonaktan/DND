@@ -2,6 +2,11 @@
 app_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$app_dir" || exit 1
 
+if [ "$#" -eq 0 ]; then
+    sh "$app_dir/run.sh" build || exit $?
+    set -- run
+fi
+
 setup_pre_commit() {
     [ -e .git ] && [ -x .githooks/pre-commit ] && command -v git >/dev/null 2>&1 || return 0
     if git config --get core.hooksPath >/dev/null 2>&1; then
@@ -41,13 +46,13 @@ case "${1-run}" in
     release) shift; exec python3 scripts/release.py "$@" ;;
     -h|--help)
         echo "Usage: ./run [build|test|release|run|-h|--help]"
-        echo "  With no command, starts the built app."
+        echo "  With no command, builds and starts the app."
         echo "  build: build and prepare the app; test: run tests; run: start the built app."
-        echo "  release: commit and publish the version bump on main (requires Python 3)."
+        echo "  release: publish the version on main (requires Python 3 and GitHub CLI)."
         exit 0
         ;;
     run)
-        [ "$#" -eq 0 ] || shift
+        shift
         launcher="$app_dir/app/build/install/app/bin/app"
         if [ ! -f "$launcher" ]; then
             echo "Application not built yet. Run ./run build first." >&2

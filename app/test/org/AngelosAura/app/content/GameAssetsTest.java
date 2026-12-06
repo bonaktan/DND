@@ -3,6 +3,7 @@ package org.AngelosAura.app.content;
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -14,6 +15,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.content.GameAssets;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -21,6 +24,16 @@ final class GameAssetsTest {
     @Test
     void shippedAssetsPassStartupValidation() {
         assertDoesNotThrow(() -> GameAssets.load(Path.of(System.getProperty("dnd.assets"))));
+    }
+
+    @Test
+    void resolvesBothTexturesForTheConfiguredStartingItem() {
+        Path root = Path.of(System.getProperty("dnd.assets")).toAbsolutePath().normalize();
+        var assets = GameAssets.load(root);
+        assertEquals("necklace", assets.startingItem());
+        var artwork = assets.items().get(assets.startingItem());
+        assertEquals(root.resolve("textures/items/Necklace.ase"), artwork.inventory());
+        assertEquals(root.resolve("textures/items/Necklace-Dropped.ase"), artwork.dropped());
     }
 
     @Test
@@ -62,10 +75,65 @@ final class GameAssetsTest {
         assertEquals(texture, base.playerTexture());
         assertEquals(texture, base.catTexture());
         assertEquals(baseSpeed, base.tuning().get(CAT_SPEED));
-        assertEquals(RENDER_FPS.defaultValue(), new GameTuning(base.tuning()).get(RENDER_FPS));
+        var defaultTuning = new GameTuning(base.tuning());
+        assertEquals(RENDER_FPS.defaultValue(), defaultTuning.get(RENDER_FPS));
+        assertEquals(1, defaultTuning.get(RENDER_VSYNC));
         assertEquals(alternateMap, alternate.map());
         assertFalse(alternate.spawnCat());
         assertEquals(alternateSpeed, alternate.tuning().get(CAT_SPEED));
+    }
+
+    @Test
+    void loadsSoftwareCapAndVsyncIndependently(@TempDir Path root) throws IOException {
+        Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
+        Files.copy(GameAssets.load(shippedRoot).map(), root.resolve("level.tmx"));
+        Path cat = Path.of("textures/mobs/cat.png");
+        Files.createDirectories(root.resolve(cat).getParent());
+        Files.copy(shippedRoot.resolve(cat), root.resolve(cat));
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {"map":"level.tmx","renderFps":0,"renderVsync":0}
+                """);
+
+        var tuning = new GameTuning(GameAssets.load(root).tuning());
+        assertEquals(0, tuning.get(RENDER_FPS));
+        assertEquals(0, tuning.get(RENDER_VSYNC));
+        tuning.adjust(RENDER_VSYNC, 1);
+        assertEquals(1, tuning.get(RENDER_VSYNC));
+        assertEquals(0, tuning.get(RENDER_FPS));
+    }
+
+    @Test
+    void spawnsMobsWithTheirConfiguredStats(@TempDir Path root) throws IOException {
+        Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
+        Path texture = Path.of("textures/mobs/cat.png");
+        Files.createDirectories(root.resolve(texture).getParent());
+        Files.copy(shippedRoot.resolve(texture), root.resolve(texture));
+        Files.copy(GameAssets.load(shippedRoot).map(), root.resolve("level.tmx"));
+        Files.writeString(root.resolve("game.json"), "{\"map\":\"level.tmx\"}");
+        Path mobs = Files.createDirectory(root.resolve("mobs"));
+        var playerConfig = mobs.resolve("player.json");
+        Files.writeString(playerConfig, "{\"health\":37,\"xp\":120,\"level\":3}");
+        Files.writeString(mobs.resolve("cat.json"), "{\"health\":8,\"xp\":5}");
+
+        var assets = GameAssets.load(root);
+        var session = new GameSession(31, 21, new GameTuning(assets.tuning()), assets);
+        assertEquals(37, session.player().health());
+        assertEquals(120, session.player().xp());
+        assertEquals(3, session.player().level());
+        assertEquals(8, session.mobs().getLast().health());
+        assertEquals(5, session.mobs().getLast().xp());
+        assertEquals(1, session.mobs().getLast().level());
+
+        Files.writeString(playerConfig, "{\"xp\":-1}");
+        var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+        assertTrue(exception.getMessage().contains("player.json: xp:"));
+
+        Files.writeString(playerConfig, "{\"level\":0}");
+        var invalidLevel =
+                assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+        assertTrue(invalidLevel.getMessage().contains("player.json: level:"));
     }
 
     @Test

@@ -1,58 +1,63 @@
 package org.AngelosAura.app.runtime;
 
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
+import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import java.nio.file.Path;
 import java.util.concurrent.ForkJoinPool;
+import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
-import org.AngelosAura.app.content.GameAssets;
 import org.AngelosAura.app.game.GameSession;
-import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.presentation.assets.ItemTextures;
+import org.AngelosAura.app.presentation.ui.InventoryHud;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 
 public final class GameApplication extends ApplicationAdapter {
+    private static final EventType FRAME_EVENT_TYPE = EventType.getEventType(FrameEvent.class);
+
     private final DesktopWindow desktopWindow;
     private final GameAssets assets;
     private final GameTuning tuning;
-    private final RenderTimeAverage renderTimeAverage = new RenderTimeAverage();
+    private final Path assetsRoot;
+    private final TimingWindow frameIntervals = new TimingWindow();
+    private final TimingWindow renderTimes = new TimingWindow();
+    private final TimingWindow simulationTimes = new TimingWindow();
     private final ForkJoinPool simulationWorkers = new ForkJoinPool(2);
     private WorldRenderer worldRenderer;
+    private InventoryHud inventoryHud;
+    private ItemTextures itemTextures;
     private GameSession gameSession;
     private WorldCamera camera;
     private DebugPopups debugPopups;
+    private FrameEvent frameEvent;
     private boolean showPerformance;
     private boolean showEnvironment;
     private boolean showTuning;
     private int selectedTuningIndex;
 
-    public GameApplication(DesktopWindow desktopWindow, GameAssets assets, GameTuning tuning) {
+    public GameApplication(
+            DesktopWindow desktopWindow, GameAssets assets, GameTuning tuning, Path assetsRoot) {
         this.desktopWindow = desktopWindow;
         this.assets = assets;
         this.tuning = tuning;
+        this.assetsRoot = assetsRoot;
     }
 
     @Override
     public void create() {
-        worldRenderer =
-                new WorldRenderer(assets.map(), assets.playerTexture(), assets.catTexture());
+        itemTextures = new ItemTextures(assets.items());
+        worldRenderer = new WorldRenderer(assets.map(), assets.mobTextures(), itemTextures);
+        inventoryHud = new InventoryHud(assetsRoot.resolve("textures"), itemTextures);
 
         int columns = worldRenderer.columns();
         int rows = worldRenderer.rows();
-        gameSession = new GameSession(columns, rows, tuning);
+        gameSession = new GameSession(columns, rows, tuning, assets, worldRenderer.collisions());
         var player = gameSession.player();
-        if (assets.spawnCat()) {
-            gameSession.addIndependentMob(
-                    Cat.spawnNearPlayer(
-                            (int) player.x(),
-                            (int) player.y(),
-                            columns,
-                            rows,
-                            tuning,
-                            assets.catSpawnAreaSize()));
-        }
         camera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
         desktopWindow.installFullscreenShortcut();
         Gdx.graphics.requestRendering();
@@ -65,24 +70,46 @@ public final class GameApplication extends ApplicationAdapter {
 
     @Override
     public void render() {
+        boolean recordFrame = FRAME_EVENT_TYPE.isEnabled();
+        if (recordFrame || frameEvent != null) {
+            long now = System.nanoTime();
+            if (frameEvent != null) {
+                frameEvent.finishInterval(now);
+                frameEvent = null;
+            }
+            if (recordFrame) {
+                frameEvent = new FrameEvent();
+                frameEvent.startFrame(now);
+            }
+        }
         updateDebugShortcuts();
+        updateInventorySelection();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
+            var item = gameSession.inventory().selectedItem();
+            if (item != null && item.droppable()) {
+                var texture = itemTextures.dropped(item);
+                float tileSize = worldRenderer.tileSize();
+                gameSession.dropSelectedItem(
+                        texture.getWidth() / tileSize, texture.getHeight() / tileSize);
+            }
+        }
         if (showTuning) {
             updateTuningControls();
         }
 
         float dt = Gdx.graphics.getDeltaTime();
-        long simulationStart = showPerformance ? System.nanoTime() : 0;
+        long simulationStart = System.nanoTime();
         updateSimulation(dt);
         long renderStart = System.nanoTime();
 
         var player = gameSession.player();
-        float interpolationFraction = gameSession.interpolationFraction();
-        camera.follow(
-                player.interpolatedX(interpolationFraction),
-                player.interpolatedY(interpolationFraction),
-                dt);
-        worldRenderer.render(camera, gameSession.mobs(), interpolationFraction);
-        long averageRenderNanos = renderTimeAverage.record(renderStart, System.nanoTime());
+        camera.follow(player.x(), player.y(), dt);
+        worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems(), player);
+        inventoryHud.render(gameSession.inventory(), player);
+        long renderEnd = System.nanoTime();
+        frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
+        simulationTimes.record(renderStart, renderStart - simulationStart);
+        renderTimes.record(renderEnd, renderEnd - renderStart);
 
         if (showPerformance || showEnvironment || showTuning) {
             if (debugPopups == null) {
@@ -90,11 +117,12 @@ public final class GameApplication extends ApplicationAdapter {
             }
             if (showPerformance) {
                 debugPopups.renderPerformance(
-                        Gdx.graphics.getFramesPerSecond(),
-                        Math.round(dt * 1_000_000_000d),
-                        averageRenderNanos,
-                        renderStart - simulationStart,
+                        renderEnd,
+                        frameIntervals,
+                        renderTimes,
+                        simulationTimes,
                         worldRenderer.terrainDrawCalls(),
+                        worldRenderer.droppedItemDrawCalls(),
                         worldRenderer.mobDrawCalls());
             }
             if (showEnvironment) {
@@ -109,6 +137,23 @@ public final class GameApplication extends ApplicationAdapter {
             if (showTuning) {
                 debugPopups.renderTuning(
                         tuning, selectedTuningIndex, showPerformance, showEnvironment);
+            }
+        }
+        if (frameEvent != null) {
+            frameEvent.finishCallback(
+                    simulationStart,
+                    renderStart,
+                    renderEnd,
+                    worldRenderer.terrainDrawCalls(),
+                    showPerformance);
+        }
+    }
+
+    private void updateInventorySelection() {
+        var inventory = gameSession.inventory();
+        for (int slot = 1; slot <= inventory.slotCount(); slot++) {
+            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1 + slot - 1)) {
+                inventory.selectItem(slot);
             }
         }
     }
@@ -135,7 +180,7 @@ public final class GameApplication extends ApplicationAdapter {
         selectedTuningIndex =
                 Math.floorMod(selectedTuningIndex + selectionDelta, GameTuning.SETTINGS.size());
         var setting = GameTuning.SETTINGS.get(selectedTuningIndex);
-        int previousFps = tuning.get(RENDER_FPS);
+        int previousValue = tuning.get(setting);
 
         int adjustment =
                 (Gdx.input.isKeyJustPressed(Input.Keys.EQUALS) ? 1 : 0)
@@ -146,9 +191,13 @@ public final class GameApplication extends ApplicationAdapter {
             tuning.adjust(setting, adjustment);
         }
 
-        int renderFps = tuning.get(RENDER_FPS);
-        if (renderFps != previousFps) {
-            Gdx.graphics.setForegroundFPS(renderFps);
+        int value = tuning.get(setting);
+        if (value != previousValue) {
+            if (setting == RENDER_FPS) {
+                Gdx.graphics.setForegroundFPS(value);
+            } else if (setting == RENDER_VSYNC) {
+                Gdx.graphics.setVSync(value != 0);
+            }
         }
     }
 
@@ -174,6 +223,8 @@ public final class GameApplication extends ApplicationAdapter {
     public void dispose() {
         simulationWorkers.shutdown();
         worldRenderer.dispose();
+        inventoryHud.dispose();
+        itemTextures.dispose();
         if (debugPopups != null) {
             debugPopups.dispose();
         }
