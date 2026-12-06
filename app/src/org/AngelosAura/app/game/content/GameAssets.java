@@ -19,19 +19,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.AngelosAura.app.GameTuning.Setting;
+import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob.Stats;
 import org.AngelosAura.app.game.TileCollisions.Hitbox;
 import org.AngelosAura.app.game.mob.Cat;
 
 public record GameAssets(
-        Path map,
+        String mapId,
+        Map<String, MapDefinition> maps,
         Path playerTexture,
         Path catTexture,
-        boolean spawnCat,
-        int catSpawnAreaSize,
         Map<String, ItemArtwork> items,
         String startingItem,
-        Map<Setting, Integer> tuning,
+        Map<Setting, Integer> baseTuning,
         Stats playerStats,
         Stats catStats,
         List<Hitbox> playerHitboxes,
@@ -46,11 +46,12 @@ public record GameAssets(
             String startingItem,
             Map<Setting, Integer> tuning) {
         this(
-                map,
+                "village",
+                Map.of(
+                        "village",
+                        new MapDefinition(map, spawnCat, catSpawnAreaSize, Map.of(), List.of())),
                 playerTexture,
                 catTexture,
-                spawnCat,
-                catSpawnAreaSize,
                 items,
                 startingItem,
                 tuning,
@@ -61,10 +62,53 @@ public record GameAssets(
     }
 
     public GameAssets {
+        maps = Map.copyOf(maps);
         items = Map.copyOf(items);
-        tuning = Map.copyOf(tuning);
+        baseTuning = Map.copyOf(baseTuning);
         playerHitboxes = List.copyOf(playerHitboxes);
         catHitboxes = List.copyOf(catHitboxes);
+    }
+
+    public GameAssets forMap(String id) {
+        if (!maps.containsKey(id)) {
+            throw new IllegalArgumentException(
+                    "Unknown map '" + id + "'; available maps: " + maps.keySet());
+        }
+        return new GameAssets(
+                id,
+                maps,
+                playerTexture,
+                catTexture,
+                items,
+                startingItem,
+                baseTuning,
+                playerStats,
+                catStats,
+                playerHitboxes,
+                catHitboxes);
+    }
+
+    public Path map() {
+        return maps.get(mapId).path();
+    }
+
+    public boolean spawnCat() {
+        return maps.get(mapId).spawnCat();
+    }
+
+    public int catSpawnAreaSize() {
+        return maps.get(mapId).spawnAreaSize();
+    }
+
+    public List<MapTeleport> teleports() {
+        return maps.get(mapId).teleports();
+    }
+
+    public Map<Setting, Integer> tuning() {
+        var tuning = new EnumMap<Setting, Integer>(Setting.class);
+        tuning.putAll(baseTuning);
+        tuning.putAll(maps.get(mapId).tuning());
+        return Map.copyOf(tuning);
     }
 
     public Map<String, Path> mobTextures() {
@@ -139,7 +183,17 @@ public record GameAssets(
                         Map.of("speed", CAT_SPEED),
                         tuning);
         int spawnAreaSize = cat.positiveInt("spawnAreaSize", Cat.DEFAULT_SPAWN_AREA_SIZE);
-        var map = selectMap(root, game, mapId, spawnAreaSize);
+        var maps = loadMaps(root, game, spawnAreaSize);
+        String startMap = game.string("startMap", "village");
+        if (!maps.containsKey(startMap)) {
+            throw game.invalid(
+                    "startMap", "unknown map '" + startMap + "'; available maps: " + maps.keySet());
+        }
+        String selectedMap = mapId == null ? startMap : mapId;
+        if (!maps.containsKey(selectedMap)) {
+            throw new IllegalArgumentException(
+                    "Unknown map '" + selectedMap + "'; available maps: " + maps.keySet());
+        }
         var items = loadItems(root);
         String startingItem =
                 player.fields.containsKey("startingItem")
@@ -148,15 +202,13 @@ public record GameAssets(
         if (startingItem != null && !items.containsKey(startingItem)) {
             throw player.invalid("startingItem", "unknown item '" + startingItem + "'");
         }
-        tuning.putAll(map.tuning());
         var playerArtwork = loadMobArtwork(root, player);
         var catArtwork = loadMobArtwork(root, cat);
         return new GameAssets(
-                map.path(),
+                selectedMap,
+                maps,
                 playerArtwork.texture(),
                 catArtwork.texture(),
-                map.spawnCat(),
-                map.spawnAreaSize(),
                 items,
                 startingItem,
                 tuning,
@@ -282,13 +334,20 @@ public record GameAssets(
         return items;
     }
 
-    private record MapDefinition(
-            Path path, boolean spawnCat, int spawnAreaSize, Map<Setting, Integer> tuning) {}
+    public record MapDefinition(
+            Path path,
+            boolean spawnCat,
+            int spawnAreaSize,
+            Map<Setting, Integer> tuning,
+            List<MapTeleport> teleports) {
+        public MapDefinition {
+            tuning = Map.copyOf(tuning);
+            teleports = List.copyOf(teleports);
+        }
+    }
 
-    private static MapDefinition selectMap(
-            Path root, Config game, String mapId, int spawnAreaSize) {
+    private static Map<String, MapDefinition> loadMaps(Path root, Config game, int spawnAreaSize) {
         var entries = game.fields.get("maps");
-        String startMap = game.string("startMap", "village");
         var maps = new LinkedHashMap<String, MapDefinition>();
         if (entries == null) {
             maps.put(
@@ -297,7 +356,8 @@ public record GameAssets(
                             game.reference(root, "map", "map/TheVillage.tmx"),
                             true,
                             spawnAreaSize,
-                            Map.of()));
+                            Map.of(),
+                            List.of()));
         } else {
             if (!entries.isObject() || entries.size == 0 || game.fields.containsKey("map")) {
                 throw game.invalid(
@@ -318,7 +378,7 @@ public record GameAssets(
                         new Config(
                                 game.location + ": " + field,
                                 entry,
-                                Set.of("tmx", "spawnCat", "catSpawnAreaSize"),
+                                Set.of("tmx", "spawnCat", "catSpawnAreaSize", "config"),
                                 Map.of("catSpeed", CAT_SPEED),
                                 tuning);
                 maps.put(
@@ -327,19 +387,70 @@ public record GameAssets(
                                 map.reference(root, "tmx", null),
                                 map.flag("spawnCat", true),
                                 map.positiveInt("catSpawnAreaSize", spawnAreaSize),
-                                tuning));
+                                tuning,
+                                map.fields.containsKey("config")
+                                        ? loadTeleports(map.reference(root, "config", null))
+                                        : List.of()));
             }
         }
-        if (!maps.containsKey(startMap)) {
-            throw game.invalid(
-                    "startMap", "unknown map '" + startMap + "'; available maps: " + maps.keySet());
+        for (var entry : maps.entrySet()) {
+            var source = entry.getValue();
+            for (var teleport : source.teleports()) {
+                var target = maps.get(teleport.targetMap());
+                if (target == null) {
+                    throw game.invalid(
+                            "maps." + entry.getKey(),
+                            "teleport at "
+                                    + teleport.tile()
+                                    + " references unknown map '"
+                                    + teleport.targetMap()
+                                    + "'");
+                }
+                validateTile(source.path(), teleport.tile());
+                validateTile(target.path(), teleport.arrival());
+            }
         }
-        var selected = maps.get(mapId == null ? startMap : mapId);
-        if (selected == null) {
+        return maps;
+    }
+
+    private static List<MapTeleport> loadTeleports(Path path) {
+        var map = new Config(path, Set.of("teleports"), Map.of(), Map.of());
+        var entries = map.fields.get("teleports");
+        if (entries == null) {
+            return List.of();
+        }
+        if (!entries.isArray()) {
+            throw map.invalid("teleports", "expected an array");
+        }
+        var teleports = new LinkedHashMap<MapTeleport.Tile, MapTeleport>();
+        for (var entry : entries) {
+            var config =
+                    new Config(
+                            path + ": teleports[" + teleports.size() + "]",
+                            entry,
+                            Set.of("x", "y", "targetMap", "targetX", "targetY"),
+                            Map.of(),
+                            Map.of());
+            var tile = new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y"));
+            var arrival =
+                    new MapTeleport.Tile(
+                            config.coordinate("targetX"), config.coordinate("targetY"));
+            if (teleports.putIfAbsent(
+                            tile, new MapTeleport(tile, config.string("targetMap", null), arrival))
+                    != null) {
+                throw map.invalid("teleports", "duplicate source tile " + tile);
+            }
+        }
+        return List.copyOf(teleports.values());
+    }
+
+    private static void validateTile(Path path, MapTeleport.Tile tile) {
+        var map = new XmlReader().parse(new FileHandle(path.toFile()));
+        if (tile.x() >= map.getIntAttribute("width", 0)
+                || tile.y() >= map.getIntAttribute("height", 0)) {
             throw new IllegalArgumentException(
-                    "Unknown map '" + mapId + "'; available maps: " + maps.keySet());
+                    path + ": teleport tile " + tile + " is outside the map");
         }
-        return selected;
     }
 
     private static final class Config {
@@ -443,6 +554,13 @@ public record GameAssets(
 
         int positiveInt(String field, int fallback) {
             return boundedInt(field, fallback, 1);
+        }
+
+        int coordinate(String field) {
+            if (!fields.containsKey(field)) {
+                throw invalid(field, "required field");
+            }
+            return boundedInt(field, -1, 0);
         }
 
         private int boundedInt(String field, int fallback, int minimum) {

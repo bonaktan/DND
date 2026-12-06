@@ -32,6 +32,17 @@ Each map can set `spawnCat` to `false`, or override the cat's movement speed
 with `catSpeed` and spawn area side length with `catSpawnAreaSize`. Maps that
 omit these fields spawn a cat using the defaults from `mobs/cat.json`.
 
+To add teleports, set `config` on the source map's entry in `game.json` to a
+JSON file under `assets/`. Its `teleports` array lists a walkable source tile
+(`x`, `y`), a destination map ID (`targetMap`), and an arrival tile (`targetX`,
+`targetY`). Coordinates start at `(0, 0)` in the bottom-left corner of each map.
+The player must walk onto the source tile to activate it. A player who arrives
+on a teleport tile can walk off and back on to activate it. If an arrival tile
+is obstructed, the game uses the nearest tile where the player fits.
+
+The door at `(35, 12)` in [the Village map](map/TheVillage.tmx) leads to
+Pacman. See [village.json](map/village.json) for its definition.
+
 Map image sources and mob texture paths can point directly to `.ase` or
 `.aseprite` files. The game loads the first frame of RGB or grayscale sprites
 with flat, normal image layers. It composites visible layers using their cel

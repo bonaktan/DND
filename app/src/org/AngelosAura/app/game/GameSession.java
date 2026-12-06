@@ -20,7 +20,8 @@ public final class GameSession {
     private final int rows;
     private final TileCollisions collisions;
     private final Player player;
-    private final Inventory inventory = new Inventory();
+    private final Inventory inventory;
+    private final MobCollisions playerCollisions;
     private final List<Mob> mobs = new ArrayList<>();
     private final List<Mob> mobView = Collections.unmodifiableList(mobs);
     private final List<DroppedItem> droppedItems = new ArrayList<>();
@@ -32,7 +33,16 @@ public final class GameSession {
     }
 
     public GameSession(int columns, int rows, GameTuning tuning) {
-        this(columns, rows, tuning, Mob.Stats.DEFAULT, TileCollisions.EMPTY, List.of());
+        this(
+                columns,
+                rows,
+                tuning,
+                Mob.Stats.DEFAULT,
+                TileCollisions.EMPTY,
+                List.of(),
+                List.of(),
+                new Inventory(),
+                new MapTeleport.Tile(columns / 2, rows / 2));
     }
 
     private GameSession(
@@ -41,12 +51,18 @@ public final class GameSession {
             GameTuning tuning,
             Mob.Stats playerStats,
             TileCollisions collisions,
-            List<Hitbox> playerHitboxes) {
+            List<Hitbox> playerHitboxes,
+            List<MapTeleport> teleports,
+            Inventory inventory,
+            MapTeleport.Tile arrival) {
         this.columns = columns;
         this.rows = rows;
         this.collisions = collisions;
-        player = new Player(columns / 2, rows / 2, columns, rows, tuning, playerStats);
-        addIndependentMob(player, collisions.forMob(playerHitboxes));
+        this.inventory = inventory;
+        playerCollisions = collisions.forMob(playerHitboxes);
+        player =
+                new Player(arrival.x(), arrival.y(), columns, rows, tuning, playerStats, teleports);
+        addIndependentMob(player, playerCollisions);
     }
 
     public GameSession(int columns, int rows, GameTuning tuning, GameAssets assets) {
@@ -59,9 +75,36 @@ public final class GameSession {
             GameTuning tuning,
             GameAssets assets,
             TileCollisions collisions) {
-        this(columns, rows, tuning, assets.playerStats(), collisions, assets.playerHitboxes());
+        this(
+                columns,
+                rows,
+                tuning,
+                assets,
+                collisions,
+                null,
+                new MapTeleport.Tile(columns / 2, rows / 2));
+    }
+
+    public GameSession(
+            int columns,
+            int rows,
+            GameTuning tuning,
+            GameAssets assets,
+            TileCollisions collisions,
+            Inventory carriedInventory,
+            MapTeleport.Tile arrival) {
+        this(
+                columns,
+                rows,
+                tuning,
+                assets.playerStats(),
+                collisions,
+                assets.playerHitboxes(),
+                assets.teleports(),
+                carriedInventory == null ? new Inventory() : carriedInventory,
+                arrival);
         String startingItem = assets.startingItem();
-        if (startingItem != null) {
+        if (carriedInventory == null && startingItem != null) {
             inventory.addItem(new Item(startingItem, assets.items().get(startingItem).droppable()));
         }
         if (assets.spawnCat()) {
@@ -84,6 +127,15 @@ public final class GameSession {
 
     public Mob player() {
         return player;
+    }
+
+    public MapTeleport takeTeleport() {
+        return player.takeTeleport();
+    }
+
+    public void arriveAt(MapTeleport.Tile tile) {
+        placeMob(player, playerCollisions, tile.x(), tile.y());
+        player.resetMovement();
     }
 
     public Inventory inventory() {
@@ -136,22 +188,26 @@ public final class GameSession {
 
     private void placeMob(Mob mob, MobCollisions mobCollisions) {
         Objects.requireNonNull(mob);
-        if (!mobCollisions.blocks(mob.x(), mob.y())) {
-            mob.place(mobCollisions, mob.x(), mob.y());
+        placeMob(mob, mobCollisions, mob.x(), mob.y());
+    }
+
+    private void placeMob(Mob mob, MobCollisions mobCollisions, float x, float y) {
+        if (!mobCollisions.blocks(x, y)) {
+            mob.place(mobCollisions, x, y);
             return;
         }
         double nearest = Double.POSITIVE_INFINITY;
         int spawnX = 0;
         int spawnY = 0;
-        for (int y = 0; y < rows; y++) {
-            for (int x = 0; x < columns; x++) {
-                double dx = x - (double) mob.x();
-                double dy = y - (double) mob.y();
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                double dx = column - (double) x;
+                double dy = row - (double) y;
                 double distance = dx * dx + dy * dy;
-                if (distance < nearest && !mobCollisions.blocks(x, y)) {
+                if (distance < nearest && !mobCollisions.blocks(column, row)) {
                     nearest = distance;
-                    spawnX = x;
-                    spawnY = y;
+                    spawnX = column;
+                    spawnY = row;
                 }
             }
         }

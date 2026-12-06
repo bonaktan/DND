@@ -20,6 +20,7 @@ import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.Item;
+import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
@@ -104,6 +105,46 @@ class MapCollisionTest {
             session.update(0, -1, STEP);
         }
         assertTrue(session.player().y() < 12f);
+    }
+
+    @Test
+    void villageDoorTriggersOnEntryAndCarriesInventoryToPacman() {
+        var village = GameAssets.load(ASSETS, "village");
+        var villageMap = new GeometryMapLoader().load(village.map());
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
+        var session = new GameSession(100, 100, tuning, village, TileCollisions.from(villageMap));
+        var door = village.teleports().getFirst();
+        session.arriveAt(door.tile());
+        session.update(0, 0, STEP);
+        assertNull(session.takeTeleport());
+
+        var inventory = session.inventory();
+        inventory.selectItem(2);
+        var loot = new Item(village.startingItem(), true);
+        assertTrue(inventory.addItem(loot));
+        session.arriveAt(new MapTeleport.Tile(door.tile().x(), door.tile().y() - 2));
+        session.update(0, 1, STEP);
+        assertTrue(session.player().y() >= door.tile().y() + 1);
+        var teleport = session.takeTeleport();
+        assertEquals(door, teleport);
+        assertNull(session.takeTeleport());
+
+        var pacman = village.forMap(teleport.targetMap());
+        var pacmanMap = new GeometryMapLoader().load(pacman.map());
+        var destination =
+                new GameSession(
+                        pacmanMap.getProperties().get("width", Integer.class),
+                        pacmanMap.getProperties().get("height", Integer.class),
+                        tuning,
+                        pacman,
+                        TileCollisions.from(pacmanMap),
+                        inventory,
+                        teleport.arrival());
+        assertEquals(teleport.arrival().x(), destination.player().x());
+        assertEquals(teleport.arrival().y(), destination.player().y());
+        assertSame(inventory, destination.inventory());
+        assertSame(loot, destination.inventory().selectedItem());
+        assertNull(destination.inventory().itemAt(3));
     }
 
     @Test

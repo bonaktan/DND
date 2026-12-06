@@ -6,11 +6,17 @@ import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Matrix4;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ForkJoinPool;
 import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.ui.InventoryHud;
@@ -28,12 +34,15 @@ public final class GameApplication extends ApplicationAdapter {
     private final TimingWindow renderTimes = new TimingWindow();
     private final TimingWindow simulationTimes = new TimingWindow();
     private final ForkJoinPool simulationWorkers = new ForkJoinPool(2);
+    private final Map<String, GameSession> sessions = new HashMap<>();
+    private final TeleportFade teleportFade = new TeleportFade();
     private WorldRenderer worldRenderer;
     private InventoryHud inventoryHud;
     private ItemTextures itemTextures;
     private GameSession gameSession;
     private WorldCamera camera;
     private DebugPopups debugPopups;
+    private ShapeRenderer fadeOverlay;
     private FrameEvent frameEvent;
     private boolean showPerformance;
     private boolean showEnvironment;
@@ -51,16 +60,52 @@ public final class GameApplication extends ApplicationAdapter {
     @Override
     public void create() {
         itemTextures = new ItemTextures(assets.items());
-        worldRenderer = new WorldRenderer(assets.map(), assets.mobTextures(), itemTextures);
         inventoryHud = new InventoryHud(assetsRoot.resolve("textures"), itemTextures);
-
-        int columns = worldRenderer.columns();
-        int rows = worldRenderer.rows();
-        gameSession = new GameSession(columns, rows, tuning, assets, worldRenderer.collisions());
-        var player = gameSession.player();
-        camera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
+        openMap(assets, null);
+        fadeOverlay = new ShapeRenderer();
+        fadeOverlay.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, 1, 1));
         desktopWindow.installFullscreenShortcut();
         Gdx.graphics.requestRendering();
+    }
+
+    private void openMap(GameAssets mapAssets, MapTeleport.Tile arrival) {
+        var renderer = new WorldRenderer(mapAssets.map(), mapAssets.mobTextures(), itemTextures);
+        try {
+            int columns = renderer.columns();
+            int rows = renderer.rows();
+            var session = sessions.get(mapAssets.mapId());
+            if (session != null) {
+                session.arriveAt(arrival);
+            } else if (arrival == null) {
+                session = new GameSession(columns, rows, tuning, mapAssets, renderer.collisions());
+            } else {
+                session =
+                        new GameSession(
+                                columns,
+                                rows,
+                                tuning,
+                                mapAssets,
+                                renderer.collisions(),
+                                gameSession.inventory(),
+                                arrival);
+            }
+
+            tuning.setAuthoredValues(mapAssets.tuning());
+            var player = session.player();
+            var nextCamera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
+            nextCamera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            sessions.put(mapAssets.mapId(), session);
+            gameSession = session;
+            camera = nextCamera;
+        } catch (RuntimeException exception) {
+            renderer.dispose();
+            throw exception;
+        }
+        var previous = worldRenderer;
+        worldRenderer = renderer;
+        if (previous != null) {
+            previous.dispose();
+        }
     }
 
     @Override
@@ -82,24 +127,18 @@ public final class GameApplication extends ApplicationAdapter {
                 frameEvent.startFrame(now);
             }
         }
-        updateDebugShortcuts();
-        updateInventorySelection();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
-            var item = gameSession.inventory().selectedItem();
-            if (item != null && item.droppable()) {
-                var texture = itemTextures.dropped(item);
-                float tileSize = worldRenderer.tileSize();
-                gameSession.dropSelectedItem(
-                        texture.getWidth() / tileSize, texture.getHeight() / tileSize);
-            }
-        }
-        if (showTuning) {
-            updateTuningControls();
-        }
-
         float dt = Gdx.graphics.getDeltaTime();
         long simulationStart = System.nanoTime();
-        updateSimulation(dt);
+        if (teleportFade.isActive()) {
+            var destination = teleportFade.advance(simulationStart);
+            if (destination != null) {
+                openMap(assets.forMap(destination.targetMap()), destination.arrival());
+                teleportFade.arrived(System.nanoTime());
+            }
+        } else {
+            updateGameplayInput();
+            updateSimulation(dt);
+        }
         long renderStart = System.nanoTime();
 
         var player = gameSession.player();
@@ -139,6 +178,9 @@ public final class GameApplication extends ApplicationAdapter {
                         tuning, selectedTuningIndex, showPerformance, showEnvironment);
             }
         }
+        if (teleportFade.opacity() > 0f) {
+            renderTeleportFade();
+        }
         if (frameEvent != null) {
             frameEvent.finishCallback(
                     simulationStart,
@@ -146,6 +188,33 @@ public final class GameApplication extends ApplicationAdapter {
                     renderEnd,
                     worldRenderer.terrainDrawCalls(),
                     showPerformance);
+        }
+    }
+
+    private void renderTeleportFade() {
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        fadeOverlay.begin(ShapeRenderer.ShapeType.Filled);
+        fadeOverlay.setColor(0f, 0f, 0f, teleportFade.opacity());
+        fadeOverlay.rect(0, 0, 1, 1);
+        fadeOverlay.end();
+        Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    private void updateGameplayInput() {
+        updateDebugShortcuts();
+        updateInventorySelection();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
+            var item = gameSession.inventory().selectedItem();
+            if (item != null && item.droppable()) {
+                var texture = itemTextures.dropped(item);
+                float tileSize = worldRenderer.tileSize();
+                gameSession.dropSelectedItem(
+                        texture.getWidth() / tileSize, texture.getHeight() / tileSize);
+            }
+        }
+        if (showTuning) {
+            updateTuningControls();
         }
     }
 
@@ -217,12 +286,17 @@ public final class GameApplication extends ApplicationAdapter {
             dy--;
         }
         gameSession.update(dx, dy, dt, simulationWorkers);
+        var teleport = gameSession.takeTeleport();
+        if (teleport != null) {
+            teleportFade.start(teleport, System.nanoTime());
+        }
     }
 
     @Override
     public void dispose() {
         simulationWorkers.shutdown();
         worldRenderer.dispose();
+        fadeOverlay.dispose();
         inventoryHud.dispose();
         itemTextures.dispose();
         if (debugPopups != null) {

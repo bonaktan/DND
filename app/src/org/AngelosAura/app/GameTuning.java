@@ -53,7 +53,7 @@ public final class GameTuning {
 
     public static final List<Setting> SETTINGS = List.of(Setting.values());
 
-    private final Map<Setting, Integer> authoredValues;
+    private Map<Setting, Integer> authoredValues;
     private final EnumMap<Setting, Integer> overrides = new EnumMap<>(Setting.class);
 
     public GameTuning() {
@@ -61,8 +61,13 @@ public final class GameTuning {
     }
 
     public GameTuning(Map<Setting, Integer> authoredValues) {
-        this.authoredValues = Map.copyOf(authoredValues);
-        this.authoredValues.forEach(Setting::validate);
+        setAuthoredValues(authoredValues);
+    }
+
+    public void setAuthoredValues(Map<Setting, Integer> values) {
+        var authored = Map.copyOf(values);
+        authored.forEach(Setting::validate);
+        authoredValues = authored;
     }
 
     public int get(Setting setting) {

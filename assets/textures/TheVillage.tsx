@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<tileset version="1.10" tiledversion="1.12.2" name="TheVillage" tilewidth="32" tileheight="64" tilecount="54" columns="0">
+<tileset version="1.10" tiledversion="1.12.2" name="TheVillage" tilewidth="32" tileheight="64" tilecount="55" columns="0">
  <grid orientation="orthogonal" width="1" height="1"/>
  <tile id="28">
   <image source="terrain/Dry Path Block.ase" width="32" height="32"/>
@@ -314,5 +314,8 @@
  </tile>
  <tile id="84">
   <image source="terrain/Water Deep Lily Block.ase" width="32" height="32"/>
+ </tile>
+ <tile id="85">
+  <image source="terrain/Door.ase" width="32" height="64"/>
  </tile>
 </tileset>
