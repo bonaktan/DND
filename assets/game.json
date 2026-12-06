@@ -1,8 +1,9 @@
 {
-  "startMap": "pacman",
+  "startMap": "village",
   "maps": {
     "village": {
-      "tmx": "map/TheVillage.tmx"
+      "tmx": "map/TheVillage.tmx",
+      "config": "map/village.json"
     },
     "testing": {
       "tmx": "map/TestingMap.tmx",

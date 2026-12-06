@@ -169,7 +169,7 @@ public final class TileCollisions {
             return false;
         }
 
-        Position move(float x, float y, float targetX, float targetY) {
+        Position move(float x, float y, float targetX, float targetY, Mob.Movement movement) {
             // After contact, continue along the free axis.
             while (x != targetX || y != targetY) {
                 double dx = (double) targetX - x;
@@ -213,10 +213,18 @@ public final class TileCollisions {
                     }
                 }
                 if (!blockX && !blockY) {
+                    if (movement != null) {
+                        movement.segment(x, y, targetX, targetY);
+                    }
                     return new Position(targetX, targetY);
                 }
-                x = blockX ? stopX : (float) (x + dx * firstContact);
-                y = blockY ? stopY : (float) (y + dy * firstContact);
+                float contactX = blockX ? stopX : (float) (x + dx * firstContact);
+                float contactY = blockY ? stopY : (float) (y + dy * firstContact);
+                if (movement != null) {
+                    movement.segment(x, y, contactX, contactY);
+                }
+                x = contactX;
+                y = contactY;
                 targetX = stopX;
                 targetY = stopY;
             }

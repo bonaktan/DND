@@ -4,13 +4,17 @@ import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_DECELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 
+import java.util.List;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob;
 
 public final class Player extends Mob {
     private final int columns;
     private final int rows;
     private final GameTuning tuning;
+    private final Movement teleportCheck;
+    private MapTeleport enteredTeleport;
     private int inputX;
     private int inputY;
     private int pendingMoveX;
@@ -23,10 +27,53 @@ public final class Player extends Mob {
     }
 
     public Player(float x, float y, int columns, int rows, GameTuning tuning, Stats stats) {
+        this(x, y, columns, rows, tuning, stats, List.of());
+    }
+
+    public Player(
+            float x,
+            float y,
+            int columns,
+            int rows,
+            GameTuning tuning,
+            Stats stats,
+            List<MapTeleport> teleports) {
         super(x, y, stats);
         this.columns = columns;
         this.rows = rows;
         this.tuning = tuning;
+        teleportCheck =
+                teleports.isEmpty()
+                        ? null
+                        : (startX, startY, endX, endY) -> {
+                            if (enteredTeleport != null) {
+                                return;
+                            }
+                            double earliest = Double.POSITIVE_INFINITY;
+                            for (var teleport : teleports) {
+                                double entry = teleport.entryTime(startX, startY, endX, endY);
+                                if (entry < earliest) {
+                                    earliest = entry;
+                                    enteredTeleport = teleport;
+                                }
+                            }
+                        };
+    }
+
+    public MapTeleport takeTeleport() {
+        var teleport = enteredTeleport;
+        enteredTeleport = null;
+        return teleport;
+    }
+
+    public void resetMovement() {
+        inputX = 0;
+        inputY = 0;
+        pendingMoveX = 0;
+        pendingMoveY = 0;
+        velocityX = 0f;
+        velocityY = 0f;
+        enteredTeleport = null;
     }
 
     public void setMovementInput(int dx, int dy) {
@@ -67,7 +114,7 @@ public final class Player extends Mob {
         float y = y() + (velocityY + nextVelocityY) * 0.5f * rampTime + nextVelocityY * cruiseTime;
         float clampedX = Math.clamp(x, 0f, columns - 1f);
         float clampedY = Math.clamp(y, 0f, rows - 1f);
-        moveTo(clampedX, clampedY);
+        moveTo(clampedX, clampedY, teleportCheck);
         velocityX = x() == clampedX ? stopAtEdge(nextVelocityX, x(), columns - 1f) : 0f;
         velocityY = y() == clampedY ? stopAtEdge(nextVelocityY, y(), rows - 1f) : 0f;
     }

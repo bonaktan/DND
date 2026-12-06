@@ -65,6 +65,11 @@ public abstract class Mob {
 
     protected abstract void onSimulationStep(float seconds);
 
+    @FunctionalInterface
+    protected interface Movement {
+        void segment(float startX, float startY, float endX, float endY);
+    }
+
     final void place(TileCollisions.MobCollisions collisions, float x, float y) {
         this.collisions = collisions;
         this.x = x;
@@ -72,12 +77,19 @@ public abstract class Mob {
     }
 
     protected final boolean moveTo(float x, float y) {
+        return moveTo(x, y, null);
+    }
+
+    protected final boolean moveTo(float x, float y, Movement movement) {
         if (collisions == TileCollisions.MobCollisions.EMPTY) {
+            if (movement != null) {
+                movement.segment(this.x, this.y, x, y);
+            }
             this.x = x;
             this.y = y;
             return true;
         }
-        var position = collisions.move(this.x, this.y, x, y);
+        var position = collisions.move(this.x, this.y, x, y, movement);
         this.x = position.x();
         this.y = position.y();
         return this.x == x && this.y == y;

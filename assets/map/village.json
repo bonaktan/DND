@@ -1,0 +1,5 @@
+{
+  "teleports": [
+    { "x": 35, "y": 12, "targetMap": "pacman", "targetX": 25, "targetY": 13 }
+  ]
+}
