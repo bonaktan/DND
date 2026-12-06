@@ -31,7 +31,7 @@ class MapCollisionTest {
     private static final float STEP = 0.25f;
 
     @Test
-    void animatedVillageWaterStopsThePlayerAndBlocksOverlappingItemDrops() {
+    void villageShoreStopsThePlayerAndBlocksOverlappingItemDrops() {
         var assets = GameAssets.load(ASSETS, "village");
         var map = new GeometryMapLoader().load(assets.map());
         var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
@@ -58,7 +58,7 @@ class MapCollisionTest {
                         .map(TileCollisions.Hitbox::left)
                         .min(Float::compare)
                         .orElseThrow();
-        assertEquals(15f - left, session.player().x(), 0.00001f);
+        assertEquals(22f - left, session.player().x(), 0.00001f);
 
         var item = new Item(assets.startingItem(), true);
         assertTrue(session.inventory().addItem(item));
@@ -80,6 +80,30 @@ class MapCollisionTest {
         }
         assertEquals(drop.x(), session.player().x());
         assertEquals(drop.y(), session.player().y());
+    }
+
+    @Test
+    void pacmanWallsStopThePlayerButTheCenterRoomHasAnExit() {
+        var assets = GameAssets.load(ASSETS, "pacman");
+        var map = new GeometryMapLoader().load(assets.map());
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
+        var session =
+                new GameSession(
+                        map.getProperties().get("width", Integer.class),
+                        map.getProperties().get("height", Integer.class),
+                        tuning,
+                        assets,
+                        TileCollisions.from(map));
+
+        for (int i = 0; i < 4; i++) {
+            session.update(0, 1, STEP);
+        }
+        assertTrue(session.player().y() < 15f);
+
+        for (int i = 0; i < 4; i++) {
+            session.update(0, -1, STEP);
+        }
+        assertTrue(session.player().y() < 12f);
     }
 
     @Test
