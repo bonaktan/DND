@@ -1,5 +1,5 @@
 {
-  "startMap": "village",
+  "startMap": "pacman",
   "maps": {
     "village": {
       "tmx": "map/TheVillage.tmx"
@@ -7,6 +7,9 @@
     "testing": {
       "tmx": "map/TestingMap.tmx",
       "spawnCat": false
+    },
+    "pacman": {
+      "tmx" : "map/pacman.tmx"
     }
   },
   "cameraFollowMillis": 750,
