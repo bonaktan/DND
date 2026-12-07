@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test;
 class GameSessionTest {
     @Test
     void initializesConfiguredInventoryAndMobs() {
-        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")));
+        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
         var session = new GameSession(100, 100, new GameTuning(), assets);
 
         assertEquals(assets.startingItem(), session.inventory().selectedItem().id());

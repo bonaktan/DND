@@ -96,7 +96,7 @@ class MapCollisionTest {
         assertSame(item, session.inventory().selectedItem());
         assertTrue(session.droppedItems().isEmpty());
 
-        session.dropSelectedItem(0.25f, 0.25f);
+        session.dropSelectedItem(0.0625f, 0.25f);
         assertNull(session.inventory().selectedItem());
         var drop = session.droppedItems().getFirst();
         assertEquals(session.player().x(), drop.x());
@@ -176,15 +176,16 @@ class MapCollisionTest {
     }
 
     @Test
-    void theUpperRavenRectangleCollidesAtTheRenderedScale() {
+    void ravenIdleHitboxCollidesAtTheRenderedScale() {
         var assets = GameAssets.load(ASSETS, "village");
-        assertEquals(ASSETS.resolve("textures/mobs/Raven1.png"), assets.playerTexture());
-        assertEquals(2, assets.playerHitboxes().size());
+        assertEquals(ASSETS.resolve("mobs/Raven Idle.ase"), assets.playerTexture());
+        assertEquals(1, assets.playerHitboxes().size());
+        var hitbox = assets.playerHitboxes().getFirst();
         int tileSize = 16;
         float spriteWidth = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
         var session =
-                new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 2, tileSize));
+                new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 0, tileSize));
         for (int i = 0; i < 4; i++) {
             session.update(0, -1, STEP);
         }
@@ -193,13 +194,8 @@ class MapCollisionTest {
             session.update(-1, 0, STEP);
         }
 
-        var upper =
-                assets.playerHitboxes().stream()
-                        .filter(hitbox -> hitbox.top() * spriteWidth > 2f)
-                        .findFirst()
-                        .orElseThrow();
-        // The 32-pixel water tile spans two cells here. Only the upper rectangle reaches it.
-        assertEquals(5f - upper.left() * spriteWidth, session.player().x(), 0.00001f);
+        // The 32-pixel water tile spans two cells here.
+        assertEquals(5f - hitbox.left() * spriteWidth, session.player().x(), 0.00001f);
     }
 
     @Test

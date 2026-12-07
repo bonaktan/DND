@@ -1,5 +1,5 @@
 {
-  "startMap": "village",
+  "startMap": "village2",
   "maps": {
     "village": {
       "tmx": "map/TheVillage.tmx",
@@ -11,15 +11,18 @@
     },
     "pacman": {
       "tmx" : "map/pacman.tmx"
+    },
+    "village2": {
+      "tmx": "map/TheVillage2.tmx"
     }
   },
   "cameraFollowMillis": 750,
-  "cameraEasingPower": 6,
+  "cameraEasingPower": 4,
   "cameraDeadzonePercent": 10,
   "cameraPaddingPercent": 0,
   "cameraPixelSnap": 0,
-  "cameraViewColumns": 20,
-  "cameraViewRows": 10,
+  "cameraViewColumns": 15,
+  "cameraViewRows": 5,
   "renderFps": 60,
   "renderVsync": 1
 }
