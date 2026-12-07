@@ -34,6 +34,32 @@ class MapCollisionTest {
     private static final float STEP = 0.25f;
 
     @Test
+    void villageTreesShareOneDepthPerTrunkAndSortFromBackToFront() {
+        var assets = GameAssets.load(ASSETS, "village2");
+        var map = new GeometryMapLoader().load(assets.map());
+        var depths = MapRenderer.findDepthLayers(map);
+        assertEquals(3, depths.size());
+        float previousDepth = Float.POSITIVE_INFINITY;
+        for (var depth : depths) {
+            assertTrue(depth.y() < previousDepth);
+            previousDepth = depth.y();
+            var layer =
+                    assertInstanceOf(TiledMapTileLayer.class, map.getLayers().get(depth.index()));
+            int bottom = (int) Math.floor(depth.y());
+            int cells = 0;
+            for (int row = 0; row < layer.getHeight(); row++) {
+                for (int column = 0; column < layer.getWidth(); column++) {
+                    if (layer.getCell(column, row) != null) {
+                        assertTrue(row >= bottom && row <= bottom + 3);
+                        cells++;
+                    }
+                }
+            }
+            assertEquals(16, cells);
+        }
+    }
+
+    @Test
     void terrainBlocksMeleeDamageInBothDirections() {
         var assets = GameAssets.load(ASSETS, "village");
         var map = new GeometryMapLoader().load(assets.map());

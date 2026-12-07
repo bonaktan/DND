@@ -46,6 +46,12 @@ Pacman. See [village.json](map/village.json) for its definition.
 The same map config can set a `skeleton` with `x` and `y` tile coordinates
 and a `texture` path for its idle sheet.
 
+To make a tree occlude mobs, place all of its tiles on a single top-level
+Tiled layer and give that layer an integer `depthY` property. Set it to the
+trunk's ground contact in pixels measured down from the top of the map,
+before any layer offset. The game draws the tree and mobs from back to front
+using that point for the tree and the bottom of each mob sprite for the mob.
+
 Map image sources and mob texture paths can point directly to `.ase` or
 `.aseprite` files. The game loads the first frame of RGB or grayscale sprites
 with flat, normal image layers. It composites visible layers using their cel

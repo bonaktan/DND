@@ -8,6 +8,8 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -107,8 +109,23 @@ public final class WorldRenderer implements Disposable {
             droppedItemDrawCalls = batch.renderCalls;
         }
         float width = Mob.SPRITE_WIDTH_PIXELS / tileSize;
+        var orderedMobs = new ArrayList<>(mobs);
+        orderedMobs.sort(Comparator.comparingDouble(Mob::y).reversed());
+        var depthLayers = mapRenderer.depthLayers();
+        int nextLayer = 0;
+        mobDrawCalls = 0;
         batch.begin();
-        for (Mob mob : mobs) {
+        for (Mob mob : orderedMobs) {
+            if (nextLayer < depthLayers.size() && depthLayers.get(nextLayer).y() >= mob.y()) {
+                batch.end();
+                mobDrawCalls += batch.renderCalls;
+                do {
+                    mapRenderer.render(depthLayers.get(nextLayer++));
+                    terrainDrawCalls += batch.renderCalls;
+                } while (nextLayer < depthLayers.size()
+                        && depthLayers.get(nextLayer).y() >= mob.y());
+                batch.begin();
+            }
             Texture texture = mobTextures.get(mob.textureId());
             if (mob instanceof Skeleton) {
                 // Use the first left-facing frame in the authored idle sheet.
@@ -130,12 +147,16 @@ public final class WorldRenderer implements Disposable {
                 float height = width * texture.getHeight() / texture.getWidth();
                 batch.draw(texture, mob.x(), mob.y(), width, height);
             }
-        }
-        if (swordSwing != null) {
-            drawSwordSwing(batch, controlledPlayer, swordSwing, width);
+            if (mob == controlledPlayer && swordSwing != null) {
+                drawSwordSwing(batch, controlledPlayer, swordSwing, width);
+            }
         }
         batch.end();
-        mobDrawCalls = batch.renderCalls;
+        mobDrawCalls += batch.renderCalls;
+        while (nextLayer < depthLayers.size()) {
+            mapRenderer.render(depthLayers.get(nextLayer++));
+            terrainDrawCalls += batch.renderCalls;
+        }
 
         float barHeight = HEALTH_BAR_HEIGHT_PIXELS / tileSize;
         float barOffset = (HEALTH_BAR_HEIGHT_PIXELS + HEALTH_BAR_GAP_PIXELS) / tileSize;
