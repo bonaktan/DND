@@ -13,9 +13,17 @@ import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+/**
+ * Verifies collision contact, sliding, overlap, and spatial-grid fallbacks using small in-memory
+ * maps.
+ */
 final class TileCollisionsTest {
     private static final int TILE_SIZE = 24;
 
+    /**
+     * Checks that the first obstacle wins in either travel direction and that a diagonal movement
+     * preserves its free axis.
+     */
     @Test
     void findsTheFirstContactInEitherDirectionAndStillSlides() {
         var layer = new TiledMapTileLayer(12, 12, TILE_SIZE, TILE_SIZE);
@@ -37,6 +45,10 @@ final class TileCollisionsTest {
         assertTrue(collisions.forMob(List.of()).blocks(-0.25f, 0.25f));
     }
 
+    /**
+     * Verifies collision queries that fall back to the full rectangle list because the shape or
+     * query spans too many buckets.
+     */
     @Test
     void stillChecksAnOversizedRectangleAndAQuerySpanningManyBuckets() {
         var layer = new TiledMapTileLayer(12, 12, TILE_SIZE, TILE_SIZE);
@@ -51,6 +63,7 @@ final class TileCollisionsTest {
         assertFalse(withWideWall.clearPath(900.5f, -1f, 900.5f, 2f));
     }
 
+    /** Creates collision geometry for a single tile layer with the test tile size. */
     private static TileCollisions collisionsFor(TiledMapTileLayer layer) {
         var map = new TiledMap();
         map.getProperties().put("tilewidth", TILE_SIZE);
@@ -58,15 +71,20 @@ final class TileCollisionsTest {
         return TileCollisions.from(map);
     }
 
+    /**
+     * Creates a tile with an authored rectangle and fixed image dimensions for geometry-only tests.
+     */
     private static StaticTiledMapTile solidTile(int width) {
         var tile =
                 new StaticTiledMapTile(
                         new TextureRegion() {
+                            /** Supplies the tile image width to the collision extractor. */
                             @Override
                             public int getRegionWidth() {
                                 return TILE_SIZE;
                             }
 
+                            /** Supplies the tile image height to the collision extractor. */
                             @Override
                             public int getRegionHeight() {
                                 return TILE_SIZE;

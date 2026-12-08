@@ -14,6 +14,17 @@ import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 
+/**
+ * Owns the simulation state for one map.
+ *
+ * <p>Growable arrays store mobs in registration order and drops in insertion order. Unmodifiable
+ * views expose live state, and indexed access lets the simulation divide the mob array into
+ * contiguous ranges.
+ *
+ * <p>Time: O(1) average and worst-case indexed reads. Appends take amortized O(1) or worst-case
+ * O(n) when n entries are copied.<br>
+ * Space: O(n) for n mobs and drops combined.
+ */
 public final class GameSession {
     private static final float MAX_SIMULATION_SECONDS = 0.25f;
     private static final String GUARD_SWORD = "guard-sword";
@@ -47,10 +58,12 @@ public final class GameSession {
     private float swingX;
     private float swingY;
 
+    /** Creates a centered player on an empty map with default tuning. */
     public GameSession(int columns, int rows) {
         this(columns, rows, new GameTuning());
     }
 
+    /** Creates a centered player on an empty map with the supplied tuning. */
     public GameSession(int columns, int rows, GameTuning tuning) {
         this(
                 columns,
@@ -64,6 +77,10 @@ public final class GameSession {
                 new MapTeleport.Tile(columns / 2, rows / 2));
     }
 
+    /**
+     * Builds the core session and places the player at the arrival tile or the nearest available
+     * origin.
+     */
     private GameSession(
             int columns,
             int rows,
@@ -85,10 +102,15 @@ public final class GameSession {
         addIndependentMob(player, playerCollisions);
     }
 
+    /** Creates a session with authored assets and no terrain collision geometry. */
     public GameSession(int columns, int rows, GameTuning tuning, GameAssets assets) {
         this(columns, rows, tuning, assets, TileCollisions.EMPTY);
     }
 
+    /**
+     * Starts a new inventory and spawns the player at the map center, subject to collision
+     * placement.
+     */
     public GameSession(
             int columns,
             int rows,
@@ -105,6 +127,17 @@ public final class GameSession {
                 new MapTeleport.Tile(columns / 2, rows / 2));
     }
 
+    /**
+     * Starts the selected map with a fresh or carried inventory.
+     *
+     * <p>Places the player, grants starting items when the inventory is fresh, and registers the
+     * map's configured mobs. Placement searches for an open origin if the requested spawn is
+     * blocked.
+     *
+     * <p>Time: Typically O(1) placement queries on open spawns. Worst case O(n) collision queries
+     * for n map tiles plus placement index construction.<br>
+     * Space: O(1) spawn search state, plus the session collections and collision indexes.
+     */
     public GameSession(
             int columns,
             int rows,
@@ -155,14 +188,26 @@ public final class GameSession {
         }
     }
 
+    /** Returns the controlled mob for rendering and status display. */
     public Mob player() {
         return player;
     }
 
+    /** Consumes a teleport detected along the player's resolved movement path. */
     public MapTeleport takeTeleport() {
         return player.takeTeleport();
     }
 
+    /**
+     * Places the player at a map arrival and records the respawn tile.
+     *
+     * <p>Uses collision-aware placement and clears carried movement and attack state. A blocked
+     * arrival searches the grid for the nearest open tile.
+     *
+     * <p>Time: Typically O(1) collision queries at an open arrival and O(n) worst case for n map
+     * tiles.<br>
+     * Space: O(1) for placement state, plus collision scratch.
+     */
     public void arriveAt(MapTeleport.Tile tile) {
         entryTile = tile;
         placeMob(player, playerCollisions, tile.x(), tile.y());
@@ -172,18 +217,30 @@ public final class GameSession {
         swingingSword = null;
     }
 
+    /**
+     * Preserves the player's remaining health across a map transition, capped to the new maximum.
+     */
     public void carryPlayerHealthFrom(GameSession previous) {
         player.carryHealthFrom(previous.player);
     }
 
+    /** Returns the inventory carried by the player. */
     public Inventory inventory() {
         return inventory;
     }
 
+    /**
+     * Stores the dropped stack and the world position from which the renderer centers its artwork.
+     */
     public record DroppedItem(Item item, float x, float y) {}
 
+    /** Captures the sword, initial direction, and normalized progress of a visible swing. */
     public record SwordSwing(Item sword, float directionX, float directionY, float progress) {}
 
+    /**
+     * Returns the active visual swing while its animation is in progress, or {@code null}
+     * otherwise.
+     */
     public SwordSwing swordSwing() {
         float elapsed = SWING_COOLDOWN - swordCooldown;
         return swingingSword != null && elapsed < SWING_SECONDS
@@ -191,14 +248,29 @@ public final class GameSession {
                 : null;
     }
 
+    /**
+     * Returns the live, unmodifiable view of drops in insertion order in O(1) average and
+     * worst-case time.
+     */
     public List<DroppedItem> droppedItems() {
         return droppedItemView;
     }
 
+    /** Tries to drop the selected stack using a one-tile footprint. */
     public void dropSelectedItem() {
         dropSelectedItem(1f, 1f);
     }
 
+    /**
+     * Drops the selected stack if its artwork fits at the player's position.
+     *
+     * <p>Checks the centered footprint against terrain before removing the stack and appending its
+     * position to the growable drop array.
+     *
+     * <p>Time: Amortized O(1) append and O(n) worst case for n drops when the array grows, plus the
+     * overlap query.<br>
+     * Space: O(1) per drop and O(n) temporary capacity when the array grows.
+     */
     public void dropSelectedItem(float width, float height) {
         Item item = inventory.selectedItem();
         if (item != null && item.droppable()) {
@@ -212,10 +284,24 @@ public final class GameSession {
         }
     }
 
+    /**
+     * Returns the live, unmodifiable view of mobs in registration order in O(1) average and
+     * worst-case time.
+     */
     public List<Mob> mobs() {
         return mobView;
     }
 
+    /**
+     * Registers a mob whose update may depend on other mobs.
+     *
+     * <p>Appends to the mob array and marks the session for serial simulation to preserve update
+     * order.
+     *
+     * <p>Time: Amortized O(1) append and O(n) worst case if n mobs must be copied, plus placement.
+     * <br>
+     * Space: O(1) per mob and O(n) temporary capacity when the array grows.
+     */
     public void addMob(Mob mob) {
         placeMob(mob, collisions.forMob(List.of()));
         mobs.add(mob);
@@ -227,17 +313,38 @@ public final class GameSession {
         addIndependentMob(mob, collisions.forMob(List.of()));
     }
 
+    /**
+     * Adds an independently updatable mob with its collision shape.
+     *
+     * <p>A linear search of the mob array detects duplicate registrations, which would make
+     * simultaneous updates unsafe. The search runs while parallel updates are still eligible.
+     *
+     * <p>Time: O(n) average and worst-case array work for n mobs, plus placement. Appending alone
+     * is amortized O(1).<br>
+     * Space: O(1) per mob and O(n) temporary capacity when the array grows.
+     */
     private void addIndependentMob(Mob mob, MobCollisions mobCollisions) {
         placeMob(mob, mobCollisions);
         independentMobsOnly = independentMobsOnly && !mobs.contains(mob);
         mobs.add(mob);
     }
 
+    /** Checks the mob reference and tries to place it at its current origin. */
     private void placeMob(Mob mob, MobCollisions mobCollisions) {
         Objects.requireNonNull(mob);
         placeMob(mob, mobCollisions, mob.x(), mob.y());
     }
 
+    /**
+     * Places a mob at the nearest open origin if its requested origin is blocked.
+     *
+     * <p>Tries the requested origin first, then scans the map grid in row order and keeps the
+     * nearest open tile by squared distance.
+     *
+     * <p>Time: Typically O(1) collision queries when arrivals are open. Worst case O(n) queries for
+     * n map tiles.<br>
+     * Space: O(1) for the closest candidate, plus collision-query scratch space.
+     */
     private void placeMob(Mob mob, MobCollisions mobCollisions, float x, float y) {
         if (!mobCollisions.blocks(x, y)) {
             mob.place(mobCollisions, x, y);
@@ -264,14 +371,26 @@ public final class GameSession {
         mob.place(mobCollisions, spawnX, spawnY);
     }
 
+    /** Runs one serial movement step without requesting an attack. */
     public void update(int dx, int dy, float seconds) {
         update(dx, dy, seconds, null);
     }
 
+    /** Runs one movement step and allows independent mobs to use the supplied workers. */
     public void update(int dx, int dy, float seconds, ForkJoinPool workers) {
         update(dx, dy, false, seconds, workers);
     }
 
+    /**
+     * Advances the map simulation for one frame.
+     *
+     * <p>Latches input, caps elapsed time, and resolves the player's attack before traversing the
+     * mob array. Eligible independent mobs run in two ranges, then the skeleton chases or attacks
+     * after both finish.
+     *
+     * <p>Time: O(n) average and worst-case visits for n mobs, plus movement and combat work.<br>
+     * Space: O(1) orchestration space for the fixed number of tasks.
+     */
     public void update(int dx, int dy, boolean attack, float seconds, ForkJoinPool workers) {
         player.setMovementInput(dx, dy);
         if (dx != 0 || dy != 0) {
@@ -300,6 +419,16 @@ public final class GameSession {
         }
     }
 
+    /**
+     * Applies a sword swing to skeletons within unobstructed circular reach.
+     *
+     * <p>Scans the growable mob array, tests distance and terrain line of sight, and removes
+     * defeated targets with the iterator.
+     *
+     * <p>Time: O(n) when few targets die and O(n^2) worst case for n mobs because each removal can
+     * shift the array. Path queries cost extra.<br>
+     * Space: O(1) iterator and swing state, plus collision scratch space.
+     */
     private void swingSword() {
         Item selected = inventory.selectedItem();
         if (selected == null || !GUARD_SWORD.equals(selected.id())) {
@@ -323,6 +452,17 @@ public final class GameSession {
         }
     }
 
+    /**
+     * Advances the skeleton's chase, attack cooldown, and defeat handling.
+     *
+     * <p>Checks notice distance, moves the skeleton, then requires melee reach and an unobstructed
+     * path before applying damage. On defeat, restores health and collision-safely resets the
+     * player and skeleton.
+     *
+     * <p>Time: O(1) average and worst-case combat arithmetic, plus movement and path queries. A
+     * defeat can trigger O(n) placement queries for n map tiles.<br>
+     * Space: O(1) encounter state, plus collision scratch.
+     */
     private void updateSkeleton(float elapsed) {
         skeletonCooldown = Math.max(0f, skeletonCooldown - elapsed);
         if (Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y())
@@ -349,11 +489,24 @@ public final class GameSession {
         }
     }
 
+    /**
+     * Tests melee reachability between the centers of the player and target anchor tiles using the
+     * terrain point sweep.
+     */
     private boolean clearMeleePath(Mob target) {
         return collisions.clearPath(
                 player.x() + 0.5f, player.y() + 0.5f, target.x() + 0.5f, target.y() + 0.5f);
     }
 
+    /**
+     * Simulates independent mob updates concurrently.
+     *
+     * <p>Splits the array into two contiguous ranges, forks one, and joins it in a finally block so
+     * both finish even when the inline range fails.
+     *
+     * <p>Time: O(n) average and worst-case visits for n mobs across both ranges.<br>
+     * Space: O(1) extra tasks for the fixed split.
+     */
     private void simulateParallel(float seconds, int mobsAtStepStart) {
         int middle = mobsAtStepStart - mobsAtStepStart / 2;
         var secondHalf = ForkJoinTask.adapt(() -> simulateMobs(middle, mobsAtStepStart, seconds));
@@ -365,6 +518,15 @@ public final class GameSession {
         }
     }
 
+    /**
+     * Simulates a captured range of mobs.
+     *
+     * <p>Traverses the growable array by index so mobs appended during an update first run on the
+     * following step.
+     *
+     * <p>Time: O(n) average and worst-case visits for n entries, plus the mob updates.<br>
+     * Space: O(1) traversal state.
+     */
     private void simulateMobs(int start, int end, float seconds) {
         for (int index = start; index < end; index++) {
             mobs.get(index).simulateStep(seconds);

@@ -22,12 +22,15 @@ import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/** Verifies startup validation, map selection, asset references, and authored tuning. */
 final class GameAssetsTest {
+    /** Verifies that the shipped asset definitions can be loaded through the startup path. */
     @Test
     void shippedAssetsPassStartupValidation() {
         assertDoesNotThrow(() -> GameAssets.load(Path.of(System.getProperty("dnd.assets"))));
     }
 
+    /** Checks that the configured starter item resolves both inventory and dropped artwork. */
     @Test
     void resolvesBothTexturesForTheConfiguredStartingItem() {
         Path root = Path.of(System.getProperty("dnd.assets")).toAbsolutePath().normalize();
@@ -38,6 +41,7 @@ final class GameAssetsTest {
         assertEquals(root.resolve("textures/items/Necklace-Dropped.ase"), artwork.dropped());
     }
 
+    /** Verifies that TSX animation references preserve frame order and timing. */
     @Test
     void resolvesMobAnimationFramesInTsxOrder(@TempDir Path root) throws IOException {
         var shippedRoot = Path.of(System.getProperty("dnd.assets"));
@@ -75,6 +79,7 @@ final class GameAssetsTest {
                 assets.mobAnimations().get("player"));
     }
 
+    /** Checks that selecting a map applies its own cat and tuning settings. */
     @Test
     void selectedMapAppliesItsOwnOverrides(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
@@ -122,6 +127,7 @@ final class GameAssetsTest {
         assertEquals(alternateSpeed, alternate.tuning().get(CAT_SPEED));
     }
 
+    /** Verifies that the authored software frame cap and vertical sync can be set independently. */
     @Test
     void loadsSoftwareCapAndVsyncIndependently(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
@@ -143,6 +149,7 @@ final class GameAssetsTest {
         assertEquals(0, tuning.get(RENDER_FPS));
     }
 
+    /** Checks that the session uses the configured stats when spawning its player and cat. */
     @Test
     void spawnsMobsWithTheirConfiguredStats(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
@@ -175,6 +182,7 @@ final class GameAssetsTest {
         assertTrue(invalidLevel.getMessage().contains("player.json: level:"));
     }
 
+    /** Verifies that an invalid selection reports the available map IDs. */
     @Test
     void unknownMapReportsAvailableIds() {
         Path root = Path.of(System.getProperty("dnd.assets"));
@@ -191,6 +199,7 @@ final class GameAssetsTest {
         assertTrue(runtimeException.getMessage().contains(orderedMaps));
     }
 
+    /** Checks that an invalid map-specific setting reports the map and field. */
     @Test
     void invalidMapOverrideIdentifiesMapAndField(@TempDir Path root) throws IOException {
         Files.writeString(
@@ -202,6 +211,7 @@ final class GameAssetsTest {
         assertTrue(exception.getMessage().contains("game.json: maps.village: catSpeed:"));
     }
 
+    /** Verifies that resetting a live override reveals the authored value. */
     @Test
     void tuningResetsToAuthoredValue() {
         int authoredSpeed = PLAYER_SPEED.defaultValue() + 1;
@@ -214,6 +224,7 @@ final class GameAssetsTest {
         assertEquals(authoredSpeed, tuning.get(PLAYER_SPEED));
     }
 
+    /** Checks that an invalid mob value identifies its source file and field. */
     @Test
     void invalidMobSettingIdentifiesItsFileAndField(@TempDir Path root) throws IOException {
         Path file = Files.createDirectory(root.resolve("mobs")).resolve("cat.json");

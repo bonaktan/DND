@@ -2,65 +2,97 @@ package org.AngelosAura.app.game;
 
 import java.util.Arrays;
 
+/**
+ * Stores item stacks in eight selectable inventory slots.
+ *
+ * <p>A fixed array converts a one-based slot number into an index. A shared marker represents empty
+ * slots.
+ *
+ * <p>Time: O(1) average and worst-case indexed access and selection.<br>
+ * Space: O(n) for n slots, fixed at eight.
+ */
 public class Inventory {
     private static final Item EMPTY_SLOT = new Item();
     private final Item[] items = new Item[8];
     private int selectedItemIndex;
 
+    /**
+     * Initializes the empty inventory.
+     *
+     * <p>Each array position receives the shared empty-slot marker.
+     *
+     * <p>Time: O(n) average and worst case for n slots, fixed at eight.<br>
+     * Space: O(n) for the slot array and O(1) extra fill state.
+     */
     public Inventory() {
         Arrays.fill(items, EMPTY_SLOT);
     }
 
+    /** Returns the number of selectable slots. */
     public int slotCount() {
         return items.length;
     }
 
+    /** Returns the selected slot as a one-based number. */
     public int selectedSlot() {
         return selectedItemIndex + 1;
     }
 
+    /** Returns the selected stack, or {@code null} when the slot is empty. */
     public Item selectedItem() {
         return itemAt(selectedSlot());
     }
 
+    /**
+     * Reads a stack by its one-based array slot, translating the internal empty marker to {@code
+     * null}.
+     */
     public Item itemAt(int slot) {
         Item item = items[slot - 1];
         return item == EMPTY_SLOT ? null : item;
     }
 
+    /** Clears the selected slot and returns its former stack, preserving the selection. */
     Item removeSelectedItem() {
         Item item = selectedItem();
         items[selectedItemIndex] = EMPTY_SLOT;
         return item;
     }
 
+    /**
+     * Adds an item to the inventory or reports that it is full.
+     *
+     * <p>Linear search checks for the same item instance and remembers the first empty slot. It
+     * increments a matching stack or fills the remembered slot.
+     *
+     * <p>Time: O(n) average and worst case for n slots, fixed at eight.<br>
+     * Space: O(1) extra space for the first empty index.
+     */
     public boolean addItem(Item item) {
-        // IMPLEMENTS: Sorting ALgorithm (Linear Search)
-        // Time: O(n), Space: O(1), n = inv length
         boolean found = false;
         int emptySlot = -1;
 
-        for (int i = 0; i < items.length; i++) { // loop thru all inventory slots
+        for (int i = 0; i < items.length; i++) {
             Item storedItem = items[i];
-            if (item == storedItem) { // item exists in inventory
+            if (item == storedItem) {
                 storedItem.qty += 1;
                 found = true;
                 return true;
             }
-            if (storedItem == EMPTY_SLOT
-                    && emptySlot == -1) { // if an empty slot is found, note it. will be used later
+            if (storedItem == EMPTY_SLOT && emptySlot == -1) {
+                // Keep searching in case a later slot already holds this stack.
                 emptySlot = i;
             }
         }
 
-        if (!found
-                && emptySlot != -1) { // if no same items are found, add it to the first empty slot
+        if (!found && emptySlot != -1) {
             items[emptySlot] = item;
             return true;
         }
-        return false; // means your invslot is full and you can't collect it
+        return false;
     }
 
+    /** Sets the selected index after validating a one-based slot number. */
     public void selectItem(int requestedSlot) {
         if (requestedSlot < 1 || requestedSlot > items.length) {
             throw new IllegalArgumentException("Slot must be between 1 and 8");

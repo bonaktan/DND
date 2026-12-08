@@ -25,6 +25,10 @@ import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.ui.HealthBar;
 
+/**
+ * Renders the map, drops, depth-ordered scenery and mobs, and world health indicators using the
+ * simulation's current snapshot.
+ */
 public final class WorldRenderer implements Disposable {
     private static final float HEALTH_BAR_HEIGHT_PIXELS = 4f;
     private static final float HEALTH_BAR_GAP_PIXELS = 2f;
@@ -40,6 +44,16 @@ public final class WorldRenderer implements Disposable {
     private int droppedItemDrawCalls;
     private int mobDrawCalls;
 
+    /**
+     * Loads map rendering resources and mob artwork.
+     *
+     * <p>Two hash maps deduplicate still textures by path and index the final assets by mob ID.
+     * Authored animations use their explicit frame lists.
+     *
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus map and
+     * texture loading.<br>
+     * Space: O(n) for the lookup maps, plus loaded resources.
+     */
     public WorldRenderer(
             Path mapPath,
             Map<String, Path> texturePaths,
@@ -71,22 +85,38 @@ public final class WorldRenderer implements Disposable {
         }
     }
 
+    /** Returns the map width in tiles for simulation and camera setup. */
     public int columns() {
         return mapRenderer.columns();
     }
 
+    /** Returns the map height in tiles for simulation and camera setup. */
     public int rows() {
         return mapRenderer.rows();
     }
 
+    /** Returns the pixel-to-world scale denominator of the map. */
     public int tileSize() {
         return mapRenderer.tileSize();
     }
 
+    /** Builds the collision geometry for this renderer's map. */
     public TileCollisions collisions() {
         return mapRenderer.collisions();
     }
 
+    /**
+     * Renders the current world state in visual depth order.
+     *
+     * <p>Draws the background and drops, stable-sorts a reusable mob array by descending Y, then
+     * merges it with the preordered visible scenery list. This allows scenery and actors to occlude
+     * each other.
+     *
+     * <p>Time: O(n) average and worst-case merge and traversal for n mobs, drops, and scenery
+     * layers. The mob sort is typically linearithmic on unordered input, with O(n^2) a bound for
+     * average and worst-case sorting. Drawing and texture selection cost extra.<br>
+     * Space: O(n) for the reused lists and sorting scratch.
+     */
     public void render(
             WorldCamera camera,
             List<Mob> mobs,
@@ -131,6 +161,7 @@ public final class WorldRenderer implements Disposable {
         mobDrawCalls = 0;
         batch.begin();
         for (Mob mob : orderedMobs) {
+            // Draw scenery first at equal depths so the mob appears in front.
             if (nextLayer < depthLayers.size() && depthLayers.get(nextLayer).y() >= mob.y()) {
                 batch.end();
                 mobDrawCalls += batch.renderCalls;
@@ -186,6 +217,16 @@ public final class WorldRenderer implements Disposable {
         healthBars.end();
     }
 
+    /**
+     * Draws the sword rotating around its grip during a swing.
+     *
+     * <p>Combines the initial facing angle with normalized swing progress and uses the item's grip
+     * as the sprite pivot.
+     *
+     * <p>Time: O(1) average and worst-case position and angle calculations, plus texture selection.
+     * <br>
+     * Space: O(1) local draw state.
+     */
     private void drawSwordSwing(Batch batch, Mob player, SwordSwing swing, float playerWidth) {
         Texture texture = itemTextures.inventory(swing.sword());
         float size = playerWidth * 1.4f;
@@ -214,18 +255,31 @@ public final class WorldRenderer implements Disposable {
                 false);
     }
 
+    /** Returns the most recent terrain batch submission count. */
     public int terrainDrawCalls() {
         return terrainDrawCalls;
     }
 
+    /** Returns the most recent drop batch submission count. */
     public int droppedItemDrawCalls() {
         return droppedItemDrawCalls;
     }
 
+    /** Returns the most recent mob batch submission count. */
     public int mobDrawCalls() {
         return mobDrawCalls;
     }
 
+    /**
+     * Disposes the world's owned rendering resources.
+     *
+     * <p>Deduplicates mob texture assets with a set before disposal so definitions sharing a path
+     * release the texture once.
+     *
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus resource
+     * disposal.<br>
+     * Space: O(n) for the deduplicated set.
+     */
     @Override
     public void dispose() {
         healthBars.dispose();

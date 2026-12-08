@@ -23,6 +23,16 @@ import org.AngelosAura.app.presentation.ui.InventoryHud;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 
+/**
+ * Coordinates the game's desktop lifecycle.
+ *
+ * <p>Connects input, simulation workers, rendering, and diagnostics. A session hash map retains
+ * state by map ID so revisits restore map-local state.
+ *
+ * <p>Time: O(1) average and O(n) worst-case lookup for n visited maps. Frame work depends on the
+ * active session and the rendered scene.<br>
+ * Space: O(n) for cached session entries, plus their state and active graphics resources.
+ */
 public final class GameApplication extends ApplicationAdapter {
     private static final EventType FRAME_EVENT_TYPE = EventType.getEventType(FrameEvent.class);
 
@@ -49,6 +59,7 @@ public final class GameApplication extends ApplicationAdapter {
     private boolean showTuning;
     private int selectedTuningIndex;
 
+    /** Captures the desktop window, initial asset selection, live settings, and root asset path. */
     public GameApplication(
             DesktopWindow desktopWindow, GameAssets assets, GameTuning tuning, Path assetsRoot) {
         this.desktopWindow = desktopWindow;
@@ -57,6 +68,7 @@ public final class GameApplication extends ApplicationAdapter {
         this.assetsRoot = assetsRoot;
     }
 
+    /** Initializes shared textures, the HUD, the first map, and the transition overlay. */
     @Override
     public void create() {
         itemTextures = new ItemTextures(assets.items());
@@ -68,6 +80,17 @@ public final class GameApplication extends ApplicationAdapter {
         Gdx.graphics.requestRendering();
     }
 
+    /**
+     * Opens the requested map and restores or creates its simulation session.
+     *
+     * <p>Uses a hash map to preserve visited sessions by map ID. Updates arrival, inventory or
+     * health carryover, tuning, and camera before swapping the renderer and releasing the previous
+     * one.
+     *
+     * <p>Time: O(1) average and O(n) worst-case session lookup or resize for n visited maps, plus
+     * map loading and placement.<br>
+     * Space: O(n) retained session entries, plus the session state and renderer resources.
+     */
     private void openMap(GameAssets mapAssets, MapTeleport.Tile arrival) {
         var renderer =
                 new WorldRenderer(
@@ -116,11 +139,23 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
+    /** Updates camera dimensions when the window is resized. */
     @Override
     public void resize(int width, int height) {
         camera.resize(width, height);
     }
 
+    /**
+     * Advances and draws one desktop frame.
+     *
+     * <p>Advances the transition or polls input and runs simulation, then follows the player and
+     * renders the world, HUD, diagnostics, and fade. Records phase durations in rolling timing
+     * windows and emits JFR events when enabled.
+     *
+     * <p>Time: Frame cost follows simulation and rendering. Each timing append is amortized O(1)
+     * and O(n) worst case for n buffered samples.<br>
+     * Space: O(n) for timing window capacity, plus the simulation and render resources.
+     */
     @Override
     public void render() {
         boolean recordFrame = FRAME_EVENT_TYPE.isEnabled();
@@ -204,6 +239,7 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
+    /** Draws a black screen-sized rectangle at the transition's current opacity. */
     private void renderTeleportFade() {
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -214,6 +250,16 @@ public final class GameApplication extends ApplicationAdapter {
         Gdx.gl.glDisable(GL20.GL_BLEND);
     }
 
+    /**
+     * Handles gameplay and live tuning input before simulation.
+     *
+     * <p>Scans inventory keys, uses the selected drop artwork's world footprint for terrain checks,
+     * and applies tuning controls when their panel is open.
+     *
+     * <p>Time: O(n) average and worst-case number-key checks for n slots, fixed at eight. Texture
+     * lookup and drop checks cost extra when requested.<br>
+     * Space: O(1) input state, plus any drop-query scratch.
+     */
     private void updateGameplayInput() {
         updateDebugShortcuts();
         updateInventorySelection();
@@ -231,6 +277,14 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
+    /**
+     * Selects an inventory slot from number-key input.
+     *
+     * <p>Linearly scans the key range corresponding to the inventory's indexed slots.
+     *
+     * <p>Time: O(n) average and worst case for n slots, fixed at eight.<br>
+     * Space: O(1) for the slot index.
+     */
     private void updateInventorySelection() {
         var inventory = gameSession.inventory();
         for (int slot = 1; slot <= inventory.slotCount(); slot++) {
@@ -240,6 +294,7 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
+    /** Toggles the performance, environment, and tuning panels on Shift-modified function keys. */
     private void updateDebugShortcuts() {
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
                 || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) {
@@ -255,6 +310,10 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
+    /**
+     * Wraps the selection through the settings list with modular arithmetic, applies an adjustment
+     * or reset, and immediately updates display settings when they change.
+     */
     private void updateTuningControls() {
         int selectionDelta =
                 (Gdx.input.isKeyJustPressed(Input.Keys.PAGE_DOWN) ? 1 : 0)
@@ -283,6 +342,10 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
+    /**
+     * Converts keyboard state to movement and attack input, advances the session with the worker
+     * pool, and starts a fade if movement entered a teleport tile.
+     */
     private void updateSimulation(float dt) {
         int dx = 0;
         int dy = 0;
@@ -306,6 +369,7 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
+    /** Shuts down the simulation pool and releases the application-owned drawing resources. */
     @Override
     public void dispose() {
         simulationWorkers.shutdown();

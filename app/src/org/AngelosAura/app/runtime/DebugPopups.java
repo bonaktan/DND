@@ -11,6 +11,7 @@ import com.badlogic.gdx.utils.Disposable;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 
+/** Draws runtime diagnostics and the live-tuning controls using reusable text and glyph layouts. */
 final class DebugPopups implements Disposable {
     private static final int SCREEN_MARGIN = 12;
     private static final int PANEL_GAP = 8;
@@ -31,6 +32,16 @@ final class DebugPopups implements Disposable {
     private final GlyphLayout performanceLayout = new GlyphLayout();
     private long lastPerformanceRefresh;
 
+    /**
+     * Displays frame, simulation, and rendering diagnostics.
+     *
+     * <p>Refreshes three timing snapshots and the performance glyph layout at most four times per
+     * second after first drawing. Other frames reuse the existing layout.
+     *
+     * <p>Time: O(n^2) average and worst-case bound on refresh for n timing samples, dominated by
+     * percentile sorting. Between refreshes, drawing visits only the existing glyphs.<br>
+     * Space: O(n) for timing snapshot scratch and O(1) for the bounded display text.
+     */
     void renderPerformance(
             long now,
             TimingWindow frameIntervals,
@@ -63,6 +74,10 @@ final class DebugPopups implements Disposable {
         renderPanel(performanceLayout, 0, PERFORMANCE_PANEL_HEIGHT);
     }
 
+    /**
+     * Displays player and camera coordinates, map dimensions, and viewport dimensions below any
+     * performance panel.
+     */
     void renderEnvironment(
             float playerX,
             float playerY,
@@ -88,6 +103,16 @@ final class DebugPopups implements Disposable {
                 ENVIRONMENT_PANEL_HEIGHT);
     }
 
+    /**
+     * Displays the visible live settings and their current values.
+     *
+     * <p>Computes a range of array-backed list indices around the selected setting and appends the
+     * rows to a reusable text buffer.
+     *
+     * <p>Time: O(n) average and worst-case row visits for n visible settings, plus lookups and
+     * layout.<br>
+     * Space: O(n) for panel text and glyphs of bounded-length rows.
+     */
     void renderTuning(
             GameTuning tuning,
             int selectedIndex,
@@ -124,11 +149,27 @@ final class DebugPopups implements Disposable {
         renderPanel(topOffset, panelHeight);
     }
 
+    /**
+     * Converts the panel text into a drawable glyph layout.
+     *
+     * <p>Reuses the layout and text builder for the current panel before drawing it.
+     *
+     * <p>Time: O(n) average and worst-case layout work for n characters in this panel's text.<br>
+     * Space: O(n) for the glyph layout.
+     */
     private void renderPanel(int topOffset, int panelHeight) {
         layout.setText(font, text);
         renderPanel(layout, topOffset, panelHeight);
     }
 
+    /**
+     * Draws the supplied glyph layout over a screen-space panel.
+     *
+     * <p>Computes panel dimensions from the layout and submits its background and glyphs.
+     *
+     * <p>Time: O(n) average and worst-case glyph visits for n visible glyphs.<br>
+     * Space: O(1) geometry state beyond the layout and rendering buffers.
+     */
     private void renderPanel(GlyphLayout panelLayout, int topOffset, int panelHeight) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
@@ -149,6 +190,7 @@ final class DebugPopups implements Disposable {
         batch.end();
     }
 
+    /** Appends the average and tail percentiles for one timing category. */
     private void appendTiming(String label, TimingWindow.Statistics timing) {
         text.append('\n').append(label).append(": avg ");
         appendMilliseconds(timing.averageNanos());
@@ -158,6 +200,7 @@ final class DebugPopups implements Disposable {
         appendMilliseconds(timing.p99Nanos());
     }
 
+    /** Formats nonnegative nanoseconds as milliseconds truncated to two decimal places. */
     private void appendMilliseconds(long nanos) {
         long hundredths = nanos / NANOS_PER_HUNDREDTH_OF_MILLISECOND;
         long fraction = hundredths % HUNDREDTHS_PER_MILLISECOND;
@@ -168,6 +211,7 @@ final class DebugPopups implements Disposable {
         text.append(fraction).append(" ms");
     }
 
+    /** Releases the debug font, sprite batch, and shape renderer. */
     @Override
     public void dispose() {
         font.dispose();

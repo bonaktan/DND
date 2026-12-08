@@ -25,11 +25,15 @@ final class FrameEvent extends Event {
     private transient long start;
     private transient long callbackEnd;
 
+    /** Starts a JFR event at the beginning of the render callback. */
     void startFrame(long now) {
         start = now;
         begin();
     }
 
+    /**
+     * Captures callback phase durations and the render counters available when drawing finishes.
+     */
     void finishCallback(
             long simulationStart, long renderStart, long renderEnd, int calls, boolean panel) {
         terrainDrawCalls = calls;
@@ -41,6 +45,9 @@ final class FrameEvent extends Event {
         bookkeepingAndPanels = callbackEnd - renderEnd;
     }
 
+    /**
+     * Records the gap following the callback and commits the completed JFR event on the next frame.
+     */
     void finishInterval(long nextStart) {
         betweenCallbacks = nextStart - callbackEnd;
         interval = nextStart - start;

@@ -16,7 +16,19 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+/**
+ * Verifies still images, animation timing, playback order, and malformed input using existing image
+ * fixtures.
+ */
 final class AsepriteDecoderTest {
+    /**
+     * Checks the decoder's output against a known PNG export.
+     *
+     * <p>Scans both rasters by row to compare alpha and fully opaque colors at each coordinate.
+     *
+     * <p>Time: O(n) average and worst case for n pixels, excluding decoding.<br>
+     * Space: O(1) extra comparison state beyond the images.
+     */
     @ParameterizedTest
     @ValueSource(
             strings = {
@@ -49,6 +61,7 @@ final class AsepriteDecoderTest {
         }
     }
 
+    /** Verifies that the inventory artwork and its item icon use matching dimensions. */
     @Test
     void decodesInventorySpritesAtTheSameSize() throws IOException {
         var textures = Path.of(System.getProperty("dnd.assets"), "textures");
@@ -66,6 +79,7 @@ final class AsepriteDecoderTest {
         assertEquals(normal.getHeight(), necklace.getHeight());
     }
 
+    /** Checks that the shipped dropped necklace artwork decodes successfully. */
     @Test
     void decodesTheDroppedNecklaceSprite() throws IOException {
         var sprite =
@@ -77,6 +91,10 @@ final class AsepriteDecoderTest {
         AsepriteDecoder.decode(Files.readAllBytes(sprite));
     }
 
+    /**
+     * Checks Raven's frame count and durations and compares two rasters to confirm that they
+     * differ.
+     */
     @Test
     void decodesRavensIdleFramesWithTheirTiming() throws IOException {
         var path = Path.of(System.getProperty("dnd.assets"), "mobs", "Raven Idle.ase");
@@ -89,6 +107,10 @@ final class AsepriteDecoderTest {
                 Arrays.equals(pixels(frames.getFirst().image()), pixels(frames.get(1).image())));
     }
 
+    /**
+     * Checks that ping-pong water playback reuses the decoded frames and visits each endpoint once
+     * per turn.
+     */
     @Test
     void waterLoopReversesWithoutRepeatingTheEndFrames() throws IOException {
         var path =
@@ -102,6 +124,7 @@ final class AsepriteDecoderTest {
         assertSame(source.get(1), loop.getLast());
     }
 
+    /** Verifies that missing source bytes are reported as a decoding error. */
     @Test
     void rejectsTruncatedTexture() throws IOException {
         try (var source = fixture("Grass-Block.ase")) {
@@ -111,6 +134,7 @@ final class AsepriteDecoderTest {
         }
     }
 
+    /** Opens a classpath fixture or reports the missing resource by name. */
     private static InputStream fixture(String name) throws IOException {
         var stream = AsepriteDecoderTest.class.getResourceAsStream("/aseprite/" + name);
         if (stream == null) {
@@ -119,6 +143,14 @@ final class AsepriteDecoderTest {
         return stream;
     }
 
+    /**
+     * Copies image pixels into a packed ARGB array for comparison.
+     *
+     * <p>Reads the full raster in row order so test assertions can compare integer arrays.
+     *
+     * <p>Time: O(n) average and worst case for n pixels.<br>
+     * Space: O(n) for the returned array.
+     */
     private static int[] pixels(BufferedImage image) {
         int width = image.getWidth();
         return image.getRGB(0, 0, width, image.getHeight(), null, 0, width);

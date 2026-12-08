@@ -25,7 +25,9 @@ import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.junit.jupiter.api.Test;
 
+/** Verifies map startup, inventory, combat, timing, and serial or parallel mob updates. */
 class GameSessionTest {
+    /** Checks the player's initial item and configured mob spawn. */
     @Test
     void initializesConfiguredInventoryAndMobs() {
         var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
@@ -43,6 +45,10 @@ class GameSessionTest {
         }
     }
 
+    /**
+     * Verifies that a sword swing hits skeletons in circular reach across different facing
+     * directions.
+     */
     @Test
     void swordHitsAllSkeletonsInReachRegardlessOfFacing() {
         var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
@@ -79,6 +85,9 @@ class GameSessionTest {
         assertTrue(session.player().health() > 0);
     }
 
+    /**
+     * Checks that the skeleton damages the player and that defeat restores health at the map entry.
+     */
     @Test
     void skeletonDealsDamageAndDefeatRestoresThePlayerAtTheMapEntry() {
         var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
@@ -110,6 +119,9 @@ class GameSessionTest {
         assertEquals(skeleton.maxHealth(), skeleton.health());
     }
 
+    /**
+     * Verifies that the starting necklace honors the drop permission loaded from its definition.
+     */
     @Test
     void startingNecklaceUsesConfiguredDroppableFlag() {
         var path = Path.of("unused");
@@ -131,6 +143,7 @@ class GameSessionTest {
         assertEquals("necklace", session.droppedItems().getFirst().item().id());
     }
 
+    /** Checks that dropping records the player position and clears the selected slot. */
     @Test
     void dropsTheSelectedItemAtThePlayerAndClearsTheSlot() {
         var session = new GameSession(31, 21);
@@ -148,6 +161,7 @@ class GameSessionTest {
                 session.droppedItems());
     }
 
+    /** Checks that a drop attempt leaves an undroppable item in its slot. */
     @Test
     void keepsAnUndroppableItemInInventory() {
         var session = new GameSession(31, 21);
@@ -160,6 +174,7 @@ class GameSessionTest {
         assertTrue(session.droppedItems().isEmpty());
     }
 
+    /** Verifies that a new stack fills the earliest empty inventory slot. */
     @Test
     void addsAnItemToTheFirstEmptySlot() {
         var inventory = new GameSession(31, 21).inventory();
@@ -170,6 +185,7 @@ class GameSessionTest {
         assertNull(inventory.itemAt(2));
     }
 
+    /** Checks that two separately created inventories track selection independently. */
     @Test
     void eachSessionTracksItsOwnSelectedInventorySlot() {
         var session = new GameSession(31, 21);
@@ -183,6 +199,7 @@ class GameSessionTest {
         assertEquals(1, otherSession.inventory().selectedSlot());
     }
 
+    /** Verifies that movement uses a live speed change without recreating the session. */
     @Test
     void aRunningSessionUsesTheAdjustedPlayerSpeed() {
         var tuning = new GameTuning();
@@ -199,6 +216,7 @@ class GameSessionTest {
         assertTrue(tuned.player().x() > baseline.player().x());
     }
 
+    /** Checks that a new session places the player at the map center. */
     @Test
     void spawnsPlayerMobAtMapCenter() {
         var session = new GameSession(31, 21);
@@ -209,6 +227,10 @@ class GameSessionTest {
         assertEquals(10f, session.player().y());
     }
 
+    /**
+     * Checks that a cat uses the current speed and continues moving when it reaches a waypoint with
+     * time remaining.
+     */
     @Test
     void catUsesLiveSpeedAndSpendsRemainingFrameTimeAfterTurning() {
         var tuning = new GameTuning();
@@ -234,6 +256,7 @@ class GameSessionTest {
         assertEquals(0f, cat.y());
     }
 
+    /** Verifies that a cat stays put on a one-tile map. */
     @Test
     void catCanStayOnASingleTileMap() {
         var tuning = new GameTuning();
@@ -247,12 +270,14 @@ class GameSessionTest {
         assertEquals(0f, cat.y());
     }
 
+    /** Checks that a newly appended mob starts updating on the following step. */
     @Test
     void aMobAddedDuringSimulationStartsOnTheNextStep() {
         var session = new GameSession(30, 20);
         var mobs = session.mobs();
         var spawned =
                 new Mob(2f, 3f) {
+                    /** Moves one tile when the newly registered probe first receives an update. */
                     @Override
                     protected void onSimulationStep(float seconds) {
                         moveTo(x() + 1f, y());
@@ -260,6 +285,7 @@ class GameSessionTest {
                 };
         session.addMob(
                 new Mob(0f, 0f) {
+                    /** Registers the additional probe during this mob's first update. */
                     @Override
                     protected void onSimulationStep(float seconds) {
                         if (x() == 0f) {
@@ -280,12 +306,16 @@ class GameSessionTest {
         }
     }
 
+    /**
+     * Verifies that a small session stays on the calling thread even when workers are available.
+     */
     @Test
     void smallIndependentSessionUpdatesOnTheCallingThread() {
         var session = new GameSession(30, 20);
         Thread caller = Thread.currentThread();
         session.addIndependentMob(
                 new Mob(0f, 0f) {
+                    /** Checks the execution thread before recording progress via position. */
                     @Override
                     protected void onSimulationStep(float seconds) {
                         assertSame(caller, Thread.currentThread());
@@ -299,6 +329,7 @@ class GameSessionTest {
         }
     }
 
+    /** Verifies that eligible updates run on both workers and finish before the caller resumes. */
     @Test
     void completesIndependentMobUpdatesOnBothWorkersBeforeReturning() {
         var session = new GameSession(30, 20);
@@ -318,8 +349,16 @@ class GameSessionTest {
         }
     }
 
+    /**
+     * Creates a probe that records its worker in a concurrent hash set and synchronizes with the
+     * other worker through a countdown latch.
+     */
     private static Mob workerProbe(CountDownLatch entered, Set<Thread> threads) {
         return new Mob(0f, 0f) {
+            /**
+             * Records the current worker, waits at the latch, then moves so the caller can verify
+             * completion.
+             */
             @Override
             protected void onSimulationStep(float seconds) {
                 threads.add(Thread.currentThread());
@@ -335,6 +374,7 @@ class GameSessionTest {
         };
     }
 
+    /** Checks that movement input from a zero-duration step survives until the next valid step. */
     @Test
     void keepsMovementInputUntilTimeCanAdvance() {
         var tapped = new GameSession(30, 20);
@@ -353,6 +393,7 @@ class GameSessionTest {
         assertEquals(reference.player().x(), tapped.player().x());
     }
 
+    /** Compares split frames with one equivalent elapsed interval during acceleration. */
     @Test
     void playerMovesTheSameDistanceAcrossDifferentFrameDurations() {
         var tuning = new GameTuning();
@@ -372,12 +413,19 @@ class GameSessionTest {
         assertEquals(reference.player().y(), player.y());
     }
 
+    /**
+     * Verifies one update per positive-duration frame and checks that time beyond the stall cap is
+     * discarded.
+     */
     @Test
     void advancesOncePerFrameAndDiscardsTimeBeyondTheStallCap() {
         var session = new GameSession(100, 100);
         var durations = new ArrayList<Float>();
         session.addMob(
                 new Mob(0f, 0f) {
+                    /**
+                     * Appends the step duration to the list used to verify the simulation schedule.
+                     */
                     @Override
                     protected void onSimulationStep(float seconds) {
                         durations.add(seconds);

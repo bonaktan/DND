@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
+/** Verifies expiration and nearest-rank calculation for recent timing samples. */
 class TimingWindowTest {
+    /** Checks that recording expires samples at the one-second boundary. */
     @Test
     void dropsSamplesAtLeastOneSecondOld() {
         var window = new TimingWindow();
@@ -22,6 +24,7 @@ class TimingWindowTest {
         assertEquals(new TimingWindow.Statistics(700, 700, 700), window.statistics());
     }
 
+    /** Checks that percentiles use sorted durations rather than insertion order. */
     @Test
     void calculatesNearestRankPercentilesFromSortedDurations() {
         var window = new TimingWindow();

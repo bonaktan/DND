@@ -11,24 +11,40 @@ import com.badlogic.gdx.maps.tiled.renderers.OrthogonalTiledMapRenderer;
 import java.util.List;
 import org.AngelosAura.app.presentation.map.MapRenderer.DepthLayer;
 
+/**
+ * Renders orthogonal terrain in authoring order while allowing a batch to contain quads from
+ * several textures.
+ */
 final class TerrainRenderer extends OrthogonalTiledMapRenderer {
     private final TerrainBatch terrainBatch;
 
+    /** Creates an orthogonal renderer with an owned multi-texture batch. */
     TerrainRenderer(TiledMap map, float unitScale) {
         this(map, unitScale, new TerrainBatch());
     }
 
+    /** Associates the custom batch with the map and establishes responsibility for disposing it. */
     private TerrainRenderer(TiledMap map, float unitScale, TerrainBatch terrainBatch) {
         super(map, unitScale, terrainBatch);
         this.terrainBatch = terrainBatch;
         ownsBatch = true;
     }
 
+    /** Returns the batch shared by terrain and sprite rendering. */
     @Override
     public SpriteBatch getBatch() {
         return terrainBatch;
     }
 
+    /**
+     * Draws a range of visible depth layers in their sorted order.
+     *
+     * <p>Uses the indexed list of layer descriptors to select each map layer.
+     *
+     * <p>Time: O(n) average and worst-case visits for n layers, plus their tile and image
+     * rendering.<br>
+     * Space: O(1) traversal state.
+     */
     void renderDepthLayers(List<DepthLayer> layers, int from, int to) {
         beginRender();
         try {
@@ -40,6 +56,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         }
     }
 
+    /** Enables the terrain shader and batch behavior for the start of a map pass. */
     @Override
     protected void beginRender() {
         terrainBatch.drawingTerrain = true;
@@ -47,6 +64,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         super.beginRender();
     }
 
+    /** Finishes the terrain pass and restores plain sprite drawing. */
     @Override
     protected void endRender() {
         super.endRender();
@@ -55,6 +73,15 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         terrainBatch.setShader(null);
     }
 
+    /**
+     * Batches terrain quads from several textures in submission order.
+     *
+     * <p>A fixed array tracks texture slots, and a reusable vertex array holds a quad while its U
+     * coordinates encode the selected slot.
+     *
+     * <p>Time: O(1) average and worst-case slot search for the fixed table.<br>
+     * Space: O(1) extra space for the slot and vertex arrays.
+     */
     private static final class TerrainBatch extends SpriteBatch {
         private static final int[] EXTRA_TEXTURE_UNITS = {1, 2, 3, 4, 5, 6, 7};
         private static final int TEXTURE_SLOTS = 1 + EXTRA_TEXTURE_UNITS.length;
@@ -64,6 +91,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         private boolean drawingTerrain;
         private int textureCount;
 
+        /** Allocates the sprite batch and builds its dedicated terrain shader. */
         private TerrainBatch() {
             super();
             try {
@@ -74,6 +102,17 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
             }
         }
 
+        /**
+         * Submits a quad through the appropriate terrain texture slot.
+         *
+         * <p>Searches the fixed texture array by identity and flushes when a new texture would
+         * exceed its limit. Encodes nonzero slots in the quad's U coordinates using the scratch
+         * vertex array.
+         *
+         * <p>Time: O(1) average and worst-case CPU work per terrain quad with eight slots,
+         * excluding flush work.<br>
+         * Space: O(1) reusable scratch for one quad.
+         */
         @Override
         public void draw(Texture texture, float[] vertices, int offset, int count) {
             if (!drawingTerrain) {
@@ -109,6 +148,16 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
             super.draw(textures[0], tileVertices, 0, count);
         }
 
+        /**
+         * Binds terrain textures and submits the queued vertices.
+         *
+         * <p>Iterates the active slots, binds extra textures to their units, and restores unit zero
+         * before delegating to SpriteBatch.
+         *
+         * <p>Time: O(1) average and worst-case texture binding with the fixed slots, plus batch
+         * submission.<br>
+         * Space: O(1) iteration state.
+         */
         @Override
         public void flush() {
             if (drawingTerrain && textureCount > 1) {
@@ -120,6 +169,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
             super.flush();
         }
 
+        /** Uploads the extra sampler unit assignments while the terrain shader is active. */
         @Override
         protected void setupMatrices() {
             super.setupMatrices();
@@ -129,12 +179,23 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
             }
         }
 
+        /** Releases the custom shader and the underlying sprite batch. */
         @Override
         public void dispose() {
             terrainShader.dispose();
             super.dispose();
         }
 
+        /**
+         * Creates the shader for sampling batched terrain textures.
+         *
+         * <p>Generates a fixed series of sampler branches. The vertex shader recovers the encoded
+         * slot from U, and the fragment shader selects that texture.
+         *
+         * <p>Time: O(1) average and worst-case source construction with eight slots, excluding
+         * driver compilation.<br>
+         * Space: O(1) generated source for the fixed slots.
+         */
         private static ShaderProgram createTerrainShader() {
             var fragment =
                     new StringBuilder(

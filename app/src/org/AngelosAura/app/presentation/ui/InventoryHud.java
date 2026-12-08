@@ -13,6 +13,7 @@ import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 
+/** Draws the player's selected slot, items, health, level, and experience in screen coordinates. */
 public final class InventoryHud implements Disposable {
     private static final int MAX_SLOT_SIZE = 64;
     private static final int HEALTH_BAR_WIDTH = 160;
@@ -29,6 +30,7 @@ public final class InventoryHud implements Disposable {
     private int displayedLevel;
     private int displayedXp;
 
+    /** Loads slot artwork, creates HUD drawing resources, and accepts the shared item cache. */
     public InventoryHud(Path textures, ItemTextures itemTextures) {
         this.itemTextures = itemTextures;
         normal = load(textures.resolve("ui/Inventory.ase"));
@@ -43,10 +45,21 @@ public final class InventoryHud implements Disposable {
         xpFont = new BitmapFont();
     }
 
+    /** Loads a HUD texture from an absolute asset path without mipmaps. */
     private static TextureAssets load(Path path) {
         return TextureAssets.load(Gdx.files.absolute(path.toString()), false);
     }
 
+    /**
+     * Draws the player's inventory and stats.
+     *
+     * <p>Walks the slots by index, highlights the selected one, and reuses the cached glyph layout
+     * until level or experience changes.
+     *
+     * <p>Time: O(n) average and worst case for n slots, fixed at eight, plus texture selection and
+     * drawing.<br>
+     * Space: O(1) slot traversal state and a cached layout for the stats.
+     */
     public void render(Inventory inventory, Mob player) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
@@ -95,6 +108,7 @@ public final class InventoryHud implements Disposable {
         healthBar.end();
     }
 
+    /** Releases the HUD's owned fonts, renderers, and slot textures. */
     @Override
     public void dispose() {
         xpFont.dispose();

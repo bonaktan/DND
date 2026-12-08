@@ -31,10 +31,15 @@ import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.mob.Cat;
 import org.junit.jupiter.api.Test;
 
+/**
+ * Exercises authored map collision, depth ordering, melee visibility, and transitions without a
+ * graphics context.
+ */
 class MapCollisionTest {
     private static final Path ASSETS = Path.of(System.getProperty("dnd.assets"));
     private static final float STEP = 0.25f;
 
+    /** Checks that scenery shares the authored trunk depth and sorts from far to near. */
     @Test
     void villageTreesShareOneDepthPerTrunkAndSortFromBackToFront() {
         var assets = GameAssets.load(ASSETS, "village2");
@@ -61,6 +66,7 @@ class MapCollisionTest {
         }
     }
 
+    /** Verifies that a layer is retained when offset art extends into the camera view. */
     @Test
     void depthLayerRemainsVisibleWhenOffsetArtOverhangsItsTile() {
         int tileSize = 24;
@@ -75,11 +81,13 @@ class MapCollisionTest {
         var tile =
                 new StaticTiledMapTile(
                         new TextureRegion() {
+                            /** Supplies the overhanging art's width for bounds calculation. */
                             @Override
                             public int getRegionWidth() {
                                 return 2 * tileSize;
                             }
 
+                            /** Supplies the overhanging art's height for bounds calculation. */
                             @Override
                             public int getRegionHeight() {
                                 return 3 * tileSize;
@@ -99,6 +107,7 @@ class MapCollisionTest {
         assertTrue(parallaxDepth.visibleIn(new Rectangle(3.5f, 0f, 0.125f, 0.125f)));
     }
 
+    /** Checks that solid terrain blocks attacks from either side of a wall. */
     @Test
     void terrainBlocksMeleeDamageInBothDirections() {
         var assets = GameAssets.load(ASSETS, "village");
@@ -125,6 +134,10 @@ class MapCollisionTest {
         assertEquals(session.player().maxHealth(), session.player().health());
     }
 
+    /**
+     * Verifies that shore collision stops movement and rejects a drop with an overlapping
+     * footprint.
+     */
     @Test
     void villageShoreStopsThePlayerAndBlocksOverlappingItemDrops() {
         var assets = GameAssets.load(ASSETS, "village");
@@ -177,6 +190,7 @@ class MapCollisionTest {
         assertEquals(drop.y(), session.player().y());
     }
 
+    /** Checks the authored maze walls and verifies that the center room can be exited. */
     @Test
     void pacmanWallsStopThePlayerButTheCenterRoomHasAnExit() {
         var assets = GameAssets.load(ASSETS, "pacman");
@@ -201,6 +215,10 @@ class MapCollisionTest {
         assertTrue(session.player().y() < 12f);
     }
 
+    /**
+     * Verifies that entering the village door yields the intended destination and carries inventory
+     * across the transition.
+     */
     @Test
     void villageDoorTriggersOnEntryAndCarriesInventoryToPacman() {
         var village = GameAssets.load(ASSETS, "village");
@@ -241,6 +259,7 @@ class MapCollisionTest {
         assertNull(destination.inventory().itemAt(4));
     }
 
+    /** Checks that Raven's authored hitbox matches its rendered scale. */
     @Test
     void ravenIdleHitboxCollidesAtTheRenderedScale() {
         var assets = GameAssets.load(ASSETS, "village");
@@ -264,6 +283,7 @@ class MapCollisionTest {
         assertEquals(5f - hitbox.left() * spriteWidth, session.player().x(), 0.00001f);
     }
 
+    /** Verifies that the cat's waypoint movement cannot cross animated water collision. */
     @Test
     void aCatCannotEnterTheAnimatedWaterEvenWhenItIsTheOnlyWaypoint() {
         var assets = GameAssets.load(ASSETS, "village");
@@ -279,6 +299,7 @@ class MapCollisionTest {
         }
     }
 
+    /** Checks that a fast diagonal move stops at the water tile and slides along its edge. */
     @Test
     void aFastDiagonalMoveSlidesAlongAnIsolatedWaterTile() {
         var assets = GameAssets.load(ASSETS, "village");
@@ -286,6 +307,7 @@ class MapCollisionTest {
                 new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2, 32));
         var mob =
                 new Mob(0f, 2f) {
+                    /** Attempts a single large diagonal move across the test obstacle. */
                     @Override
                     protected void onSimulationStep(float seconds) {
                         moveTo(7f, 4f);
@@ -299,6 +321,7 @@ class MapCollisionTest {
         assertEquals(4f, mob.y());
     }
 
+    /** Extracts the authored animated water tile and uses it as the only obstacle in a test map. */
     private static TileCollisions waterAt(
             GameAssets assets, int columns, int rows, int x, int y, int tileSize) {
         var village = new GeometryMapLoader().load(assets.map());
@@ -312,7 +335,21 @@ class MapCollisionTest {
         return TileCollisions.from(map);
     }
 
+    /**
+     * Loads authored map geometry with size-only texture regions so tests can run without GPU
+     * textures.
+     */
     private static final class GeometryMapLoader extends MapRenderer.RelativeTilesetMapLoader {
+        /**
+         * Loads authored map geometry without GPU textures.
+         *
+         * <p>Parses TMX and TSX definitions and uses a path-keyed hash map of size-only regions to
+         * resolve tile images.
+         *
+         * <p>Time: O(n) average and O(n^2) worst-case hash bound for n image entries, plus parsing
+         * and map construction.<br>
+         * Space: O(n) for the region index, plus the parsed definitions and map.
+         */
         TiledMap load(Path path) {
             var file = new FileHandle(path.toFile());
             root = xml.parse(file);
@@ -328,11 +365,13 @@ class MapCollisionTest {
                     regions.put(
                             imageFile.path(),
                             new TextureRegion() {
+                                /** Returns the image width authored in the TSX. */
                                 @Override
                                 public int getRegionWidth() {
                                     return width;
                                 }
 
+                                /** Returns the image height authored in the TSX. */
                                 @Override
                                 public int getRegionHeight() {
                                     return height;

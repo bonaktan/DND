@@ -15,7 +15,9 @@ import java.util.HashMap;
 import java.util.List;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 
+/** Owns the GPU textures and playback order for a still image or a timed animation. */
 public final class TextureAssets implements Disposable {
+    /** Associates one uploaded texture with a display duration. */
     public record Frame(Texture texture, int durationMillis) {}
 
     private final Texture first;
@@ -24,6 +26,15 @@ public final class TextureAssets implements Disposable {
     private final long loopDuration;
     private final long started = TimeUtils.nanoTime();
 
+    /**
+     * Initializes texture ownership and animation timing.
+     *
+     * <p>Keeps separate frame and ownership lists so frames can reuse uploaded textures. Sums frame
+     * durations to obtain one loop period.
+     *
+     * <p>Time: O(n) average and worst case for n playback entries.<br>
+     * Space: O(1) extra state beyond the supplied lists.
+     */
     private TextureAssets(Texture first, List<Frame> frames, List<Texture> owned) {
         this.first = first;
         this.frames = frames;
@@ -31,6 +42,16 @@ public final class TextureAssets implements Disposable {
         loopDuration = frames.stream().mapToLong(Frame::durationMillis).sum();
     }
 
+    /**
+     * Loads a still image or embedded animation into GPU textures.
+     *
+     * <p>Loads ordinary files as one texture. For Aseprite, decodes the frames, maps each to one
+     * upload, and builds playback order using those textures.
+     *
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n frames, plus decoding and
+     * uploads.<br>
+     * Space: O(n) for frame and ownership data, plus source and texture storage.
+     */
     public static TextureAssets load(FileHandle file, boolean mipMaps) {
         if (!isAseprite(file)) {
             var texture = new Texture(file, mipMaps);
@@ -56,6 +77,16 @@ public final class TextureAssets implements Disposable {
         }
     }
 
+    /**
+     * Loads the textures for an authored animation.
+     *
+     * <p>Walks the ordered frame list and uses a path-keyed hash map so repeated frame images share
+     * a GPU texture.
+     *
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n entries, plus each distinct
+     * image load.<br>
+     * Space: O(n) for lookup, ownership, and playback entries, plus texture storage.
+     */
     public static TextureAssets load(List<TextureFrame> animation) {
         var textures = new HashMap<Path, Texture>();
         try {
@@ -75,18 +106,30 @@ public final class TextureAssets implements Disposable {
         }
     }
 
+    /** Returns the first authored texture, independent of playback direction. */
     public Texture first() {
         return first;
     }
 
+    /** Returns the timed list in playback order. */
     public List<Frame> frames() {
         return frames;
     }
 
+    /** Selects the current texture using the time elapsed since the asset was loaded. */
     public Texture current() {
         return at(TimeUtils.timeSinceNanos(started) / 1_000_000);
     }
 
+    /**
+     * Selects the texture for a given elapsed time.
+     *
+     * <p>Wraps elapsed milliseconds into the loop period and linearly scans the frame durations
+     * until the offset falls within a frame.
+     *
+     * <p>Time: O(n) average and worst-case bound for n frames. Still images take O(1).<br>
+     * Space: O(1) for the remaining offset.
+     */
     private Texture at(long elapsedMillis) {
         if (frames.size() == 1) {
             return first;
@@ -101,20 +144,38 @@ public final class TextureAssets implements Disposable {
         throw new IllegalStateException("Invalid animation duration");
     }
 
+    /**
+     * Applies the same filter to all owned textures.
+     *
+     * <p>Visits the ownership list so repeated playback frames share a single update.
+     *
+     * <p>Time: O(n) average and worst case for n owned textures, excluding driver work.<br>
+     * Space: O(1) iteration state.
+     */
     public void setFilter(TextureFilter min, TextureFilter mag) {
         owned.forEach(texture -> texture.setFilter(min, mag));
     }
 
+    /**
+     * Releases this asset's GPU textures.
+     *
+     * <p>Visits the ownership list once, so repeated playback frames share a single disposal.
+     *
+     * <p>Time: O(n) average and worst case for n owned textures, excluding driver work.<br>
+     * Space: O(1) iteration state.
+     */
     @Override
     public void dispose() {
         owned.forEach(Texture::dispose);
     }
 
+    /** Recognizes the Aseprite extensions so the loader can choose the correct decoder. */
     private static boolean isAseprite(FileHandle file) {
         String extension = file.extension();
         return extension.equalsIgnoreCase("ase") || extension.equalsIgnoreCase("aseprite");
     }
 
+    /** Uploads a single frame from the file for use in an authored animation. */
     private static Texture loadStill(Path path) {
         var file = Gdx.files.absolute(path.toString());
         if (isAseprite(file)) {
@@ -123,6 +184,14 @@ public final class TextureAssets implements Disposable {
         return new Texture(file);
     }
 
+    /**
+     * Reads and decodes an Aseprite file with file-specific error reporting.
+     *
+     * <p>Loads the file into a byte array for the decoder's bounded buffer slices.
+     *
+     * <p>Time: O(n) average and worst case to read n bytes, plus decoder work.<br>
+     * Space: O(n) for the byte array, plus decoder storage.
+     */
     private static AsepriteDecoder.Sprite decode(FileHandle file, boolean animate) {
         try {
             return AsepriteDecoder.decode(file.readBytes(), animate);
@@ -132,6 +201,15 @@ public final class TextureAssets implements Disposable {
         }
     }
 
+    /**
+     * Uploads a decoded image as an RGBA texture.
+     *
+     * <p>Visits each raster pixel, unpacks ARGB into RGBA bytes in a temporary direct buffer, and
+     * frees the pixmap after upload.
+     *
+     * <p>Time: O(n) average and worst-case CPU conversion for n pixels.<br>
+     * Space: O(n) for the upload buffer and texture.
+     */
     private static Texture upload(BufferedImage image, boolean mipMaps) {
         Pixmap pixmap = new Pixmap(image.getWidth(), image.getHeight(), Pixmap.Format.RGBA8888);
         try {

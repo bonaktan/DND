@@ -14,6 +14,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.InflaterInputStream;
 
+/**
+ * Decodes still images and animations from supported Aseprite files.
+ *
+ * <p>Little-endian buffer slices bound reads to declared blocks. Growable lists preserve frame and
+ * layer order for compositing flat image layers.
+ *
+ * <p>Time: O(n) average and worst-case bound for scanning n chunk and tag entries, plus sorting,
+ * decoding, and compositing.<br>
+ * Space: O(n) metadata for n parsed entries, plus the source buffer and pixel storage.
+ */
 final class AsepriteDecoder {
     private static final int HEADER_SIZE = 128;
     private static final int FRAME_HEADER_SIZE = 16;
@@ -21,15 +31,33 @@ final class AsepriteDecoder {
     private static final int MAX_PIXELS = 4096 * 4096;
     private static final long MAX_ANIMATION_PIXELS = 4L * MAX_PIXELS;
 
+    /**
+     * Stores the visibility, nesting, blend mode, and opacity used to validate and composite a
+     * layer.
+     */
     private record Layer(boolean visible, int type, int level, int blendMode, int opacity) {}
 
+    /** Pairs a cel's layer index with a slice of its authored data. */
     private record Cel(int layer, ByteBuffer data) {}
 
+    /** Keeps a raw or compressed source buffer that linked cels can reuse. */
     private record CelImage(int type, ByteBuffer data) {}
 
+    /** Pairs a composited canvas image with its display duration. */
     record Frame(BufferedImage image, int durationMillis) {}
 
+    /** Holds decoded frames in file order and the direction of the full animation timeline. */
     record Sprite(List<Frame> frames, int direction) {
+        /**
+         * Produces frames in the timeline's playback order.
+         *
+         * <p>Forward uses the original list and reverse uses its reversed view. Ping-pong appends
+         * the reversed interior frames to a growable array so each endpoint is shown once per turn.
+         *
+         * <p>Time: O(1) average and worst case for forward or reverse and O(n) for ping-pong with n
+         * frames.<br>
+         * Space: O(1) for the list or view and O(n) for the ping-pong order.
+         */
         List<Frame> playback() {
             if (direction == 0 || frames.size() == 1) {
                 return frames;
@@ -44,12 +72,18 @@ final class AsepriteDecoder {
         }
     }
 
+    /** Keeps the decoder as a collection of stateless operations. */
     private AsepriteDecoder() {}
 
+    /** Decodes and returns the first composited frame for a still texture. */
     static BufferedImage decode(byte[] bytes) throws IOException {
         return decode(bytes, false).frames().getFirst().image();
     }
 
+    /**
+     * Interprets the input byte array as little-endian data and reports truncated reads as decoding
+     * errors.
+     */
     static Sprite decode(byte[] bytes, boolean animate) throws IOException {
         try {
             return decode(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), animate);
@@ -58,6 +92,16 @@ final class AsepriteDecoder {
         }
     }
 
+    /**
+     * Decodes the requested Aseprite frames from the source buffer.
+     *
+     * <p>Validates headers, visits bounded chunk slices, and uses growable lists for layers and
+     * frames. Each frame composites its cel list using source data retained for linked cels.
+     *
+     * <p>Time: O(n) average and worst-case chunk dispatch and canvas allocation for n chunk and tag
+     * entries plus canvas pixels. Cel sorting and pixel processing cost extra.<br>
+     * Space: O(n) for retained images and metadata, excluding the existing input buffer.
+     */
     private static Sprite decode(ByteBuffer file, boolean animate) throws IOException {
         require(file.remaining() >= HEADER_SIZE, "Truncated Aseprite header");
         require(file.getInt() == file.limit() && word(file) == 0xA5E0, "Invalid Aseprite header");
@@ -115,6 +159,15 @@ final class AsepriteDecoder {
         return new Sprite(List.copyOf(frames), Math.max(0, direction));
     }
 
+    /**
+     * Finds the playback direction of the full animation timeline.
+     *
+     * <p>Uses a linear scan over the tag records and skips tag names by moving the byte-buffer
+     * position. Partial-range tags do not determine the full timeline's direction.
+     *
+     * <p>Time: O(n) average and worst-case bound for n tags.<br>
+     * Space: O(1) for tag metadata.
+     */
     private static int timelineDirection(ByteBuffer tags, int frameCount) throws IOException {
         int count = word(tags);
         skip(tags, 8);
@@ -132,6 +185,17 @@ final class AsepriteDecoder {
         return -1;
     }
 
+    /**
+     * Composites the visible cels onto a frame's canvas.
+     *
+     * <p>Stable-sorts the growable cel list by layer and looks up linked image sources in a
+     * per-frame hash map before applying source-over alpha.
+     *
+     * <p>Time: Typically linearithmic for sorting n unordered cels and O(n) for already ordered
+     * cels. O(n^2) bounds average and worst-case metadata work including hash collisions. Pixel
+     * work scales with the decoded and drawn area.<br>
+     * Space: O(n) cel metadata and sort scratch, plus image buffers.
+     */
     private static void composite(
             BufferedImage image,
             List<Layer> layers,
@@ -183,6 +247,7 @@ final class AsepriteDecoder {
         frameCels.add(imageCels);
     }
 
+    /** Reads the metadata needed to validate a layer and blend its visible cels. */
     private static Layer readLayer(ByteBuffer data, boolean opacityValid) {
         int flags = word(data);
         int type = word(data);
@@ -193,6 +258,15 @@ final class AsepriteDecoder {
         return new Layer((flags & 1) != 0, type, level, blendMode, opacityValid ? opacity : 255);
     }
 
+    /**
+     * Converts raw or zlib-compressed cel pixels to an ARGB image.
+     *
+     * <p>Reads a bounded byte array, packs RGBA or grayscale-alpha samples into an integer array,
+     * and copies it into the raster.
+     *
+     * <p>Time: O(n) average and worst case for n input bytes and decoded pixels combined.<br>
+     * Space: O(n) for the decoded bytes, packed array, and image.
+     */
     private static BufferedImage readCel(ByteBuffer data, int type, int bytesPerPixel)
             throws IOException {
         require(type == 0 || type == 2, "Unsupported Aseprite cel type " + type);
@@ -230,6 +304,15 @@ final class AsepriteDecoder {
         return image;
     }
 
+    /**
+     * Opens a bounded view of the next Aseprite binary block.
+     *
+     * <p>Checks its declared size, returns a little-endian ByteBuffer slice over the existing
+     * bytes, and advances the parent past the block.
+     *
+     * <p>Time: O(1) average and worst case because the bytes are shared.<br>
+     * Space: O(1) for the slice metadata.
+     */
     private static ByteBuffer block(ByteBuffer input, int headerSize) throws IOException {
         int start = input.position();
         int size = input.getInt();
@@ -240,6 +323,7 @@ final class AsepriteDecoder {
         return result;
     }
 
+    /** Checks image dimensions and the pixel limit before allocating a raster. */
     private static int pixelCount(int width, int height) throws IOException {
         require(
                 width > 0 && height > 0 && (long) width * height <= MAX_PIXELS,
@@ -247,10 +331,12 @@ final class AsepriteDecoder {
         return width * height;
     }
 
+    /** Reads an unsigned 16-bit word from the current position. */
     private static int word(ByteBuffer input) {
         return Short.toUnsignedInt(input.getShort());
     }
 
+    /** Advances over unused bytes while preserving truncation checks. */
     private static void skip(ByteBuffer input, int size) {
         if (input.remaining() < size) {
             throw new BufferUnderflowException();
@@ -258,6 +344,7 @@ final class AsepriteDecoder {
         input.position(input.position() + size);
     }
 
+    /** Reports malformed or unsupported input as a decoding error. */
     private static void require(boolean condition, String message) throws IOException {
         if (!condition) {
             throw new IOException(message);
