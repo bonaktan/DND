@@ -14,6 +14,15 @@ import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.math.Vector2;
 import org.AngelosAura.app.GameTuning;
 
+/**
+ * Maintains a smooth orthographic view of the player and map.
+ *
+ * <p>Tracks the follow center, target, and interpolation progress separately. The viewport preserves aspect ratio, and optional pixel snapping
+ * changes only the submitted render position.
+ *
+ * <p>Time: O(1) average and worst case per update for the fixed number of coordinates and settings. <br>
+ * Space: O(1) for two center vectors and scalar state.
+ */
 public final class WorldCamera {
     private static final float TILE_CENTER_OFFSET = 0f;
     private static final float MILLIS_PER_SECOND = 1000f;
@@ -28,12 +37,13 @@ public final class WorldCamera {
     private double screenAspectRatio;
     private float followProgress = 1f;
 
+    /** Creates a bounded camera with the built-in follow settings. */
     public WorldCamera(float targetX, float targetY, int mapColumns, int mapRows) {
         this(targetX, targetY, mapColumns, mapRows, new GameTuning());
     }
 
-    public WorldCamera(
-            float targetX, float targetY, int mapColumns, int mapRows, GameTuning tuning) {
+    /** Initializes the viewport and places the camera at the nearest allowed center to the target. */
+    public WorldCamera(float targetX, float targetY, int mapColumns, int mapRows, GameTuning tuning) {
         camera = new OrthographicCamera();
         this.mapColumns = mapColumns;
         this.mapRows = mapRows;
@@ -42,12 +52,12 @@ public final class WorldCamera {
         int padding = tuning.get(CAMERA_PADDING_PERCENT);
         followPosition =
                 new Vector2(
-                        boundedCenter(
-                                targetX + TILE_CENTER_OFFSET, viewColumns(), mapColumns, padding),
+                        boundedCenter(targetX + TILE_CENTER_OFFSET, viewColumns(), mapColumns, padding),
                         boundedCenter(targetY + TILE_CENTER_OFFSET, viewRows(), mapRows, padding));
         followTarget = new Vector2(followPosition);
     }
 
+    /** Updates the world viewport when the window has a usable size. */
     public void resize(int width, int height) {
         if (width > 0 && height > 0) {
             screenAspectRatio = (double) width / height;
@@ -55,46 +65,51 @@ public final class WorldCamera {
         }
     }
 
+    /** Returns the horizontal center used for rendering, after any pixel snapping. */
     public float x() {
         return camera.position.x;
     }
 
+    /** Returns the vertical center used for rendering, after any pixel snapping. */
     public float y() {
         return camera.position.y;
     }
 
+    /** Returns the unsnapped horizontal follow center. */
     float centerX() {
         return followPosition.x;
     }
 
+    /** Returns the unsnapped vertical follow center. */
     float centerY() {
         return followPosition.y;
     }
 
+    /** Returns the viewport width in world tiles. */
     public float viewColumns() {
         return camera.viewportWidth;
     }
 
+    /** Returns the viewport height in world tiles. */
     public float viewRows() {
         return camera.viewportHeight;
     }
 
+    /**
+     * Advances the camera toward its bounded follow target.
+     *
+     * <p>Clamps each axis to the player's deadzone and the map bounds, then eases toward the result using the fraction of remaining distance. A
+     * stable goal and tuning produce a polynomial ease-out.
+     *
+     * <p>Time: O(1) average and worst case for the fixed set of axis operations.<br>
+     * Space: O(1) for follow state.
+     */
     public void follow(float targetX, float targetY, float seconds) {
         updateViewSize();
         int padding = tuning.get(CAMERA_PADDING_PERCENT);
         float halfDeadzone = tuning.get(CAMERA_DEADZONE_PERCENT) / (2f * PERCENT_PER_WHOLE);
-        float centerX =
-                boundedCenter(
-                        deadzoneCenter(centerX(), targetX, viewColumns() * halfDeadzone),
-                        viewColumns(),
-                        mapColumns,
-                        padding);
-        float centerY =
-                boundedCenter(
-                        deadzoneCenter(centerY(), targetY, viewRows() * halfDeadzone),
-                        viewRows(),
-                        mapRows,
-                        padding);
+        float centerX = boundedCenter(deadzoneCenter(centerX(), targetX, viewColumns() * halfDeadzone), viewColumns(), mapColumns, padding);
+        float centerY = boundedCenter(deadzoneCenter(centerY(), targetY, viewRows() * halfDeadzone), viewRows(), mapRows, padding);
         if (centerX != followTarget.x || centerY != followTarget.y) {
             followTarget.set(centerX, centerY);
             followProgress = 0f;
@@ -112,6 +127,7 @@ public final class WorldCamera {
         followProgress = nextProgress;
     }
 
+    /** Prepares the viewport and projection matrix for the world draw pass. */
     OrthographicCamera apply(int tileSize) {
         positionForRender(tileSize);
         HdpiUtils.glViewport(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
@@ -119,6 +135,7 @@ public final class WorldCamera {
         return camera;
     }
 
+    /** Copies the follow center into the render camera, optionally rounding to source-pixel steps. */
     void positionForRender(int tileSize) {
         float x = centerX();
         float y = centerY();
@@ -129,26 +146,28 @@ public final class WorldCamera {
         camera.position.set(x, y, 0f);
     }
 
+    /** Preserves the screen aspect ratio by expanding whichever world dimension needs more space to meet both configured minimums. */
     private void updateViewSize() {
         int minColumns = tuning.get(CAMERA_VIEW_COLUMNS);
         int minRows = tuning.get(CAMERA_VIEW_ROWS);
-        double aspectRatio =
-                screenAspectRatio > 0 ? screenAspectRatio : (double) minColumns / minRows;
+        double aspectRatio = screenAspectRatio > 0 ? screenAspectRatio : (double) minColumns / minRows;
         camera.viewportWidth = Math.max(minColumns, (float) (minRows * aspectRatio));
         camera.viewportHeight = Math.max(minRows, (float) (minColumns / aspectRatio));
     }
 
+    /** Chooses the nearest center that puts the target inside the current axis's deadzone. */
     private static float deadzoneCenter(float currentCenter, float target, float halfSize) {
         float anchor = target + TILE_CENTER_OFFSET;
         return Math.clamp(currentCenter, anchor - halfSize, anchor + halfSize);
     }
 
+    /** Clamps the center against one map axis using the configured edge padding, centering maps too small for distinct limits. */
     static float boundedCenter(float center, float viewSize, int mapSize, int paddingPercent) {
-        float inset =
-                Math.min(mapSize / 2f, viewSize * (0.5f - paddingPercent / PERCENT_PER_WHOLE));
+        float inset = Math.min(mapSize / 2f, viewSize * (0.5f - paddingPercent / PERCENT_PER_WHOLE));
         return Math.clamp(center, inset, mapSize - inset);
     }
 
+    /** Rounds a coordinate to the nearest source pixel expressed in world tile units. */
     private static float snap(float coordinate, int tileSize) {
         return Math.round(coordinate * tileSize) / (float) tileSize;
     }

@@ -7,29 +7,61 @@ import com.badlogic.gdx.maps.tiled.TiledMap;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer.Cell;
 import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
+import com.badlogic.gdx.utils.IntArray;
+import com.badlogic.gdx.utils.LongMap;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Supplies terrain collision queries for a tiled map.
+ *
+ * <p>Keeps the authored rectangles and sparse hash grids for point and mob footprints. The broad phase finds candidate IDs and the narrow phase tests
+ * exact axis-aligned bounds.
+ *
+ * <p>Time: O(1) average broad-phase lookup for a single bucket, plus the candidate scan. Multi-bucket queries are bounded by O(n^2) worst case for n
+ * indexed rectangles.<br>
+ * Space: O(n) per footprint for the rectangle and bucket indexes.
+ */
 public final class TileCollisions {
-    public static final TileCollisions EMPTY =
-            new TileCollisions(List.of(), Mob.SPRITE_WIDTH_PIXELS);
+    public static final TileCollisions EMPTY = new TileCollisions(List.of(), Mob.SPRITE_WIDTH_PIXELS);
 
+    /** Defines a sprite-relative rectangle with all coordinates measured in units of the sprite width. */
     public record Hitbox(float left, float bottom, float right, float top) {}
 
+    /** Holds the world-space origin reached after collision resolution. */
     record Position(float x, float y) {}
 
+    /** Holds one axis-aligned solid rectangle in world tile units. */
     private record Block(float left, float bottom, float right, float top) {}
 
     private final List<Block> blocks;
     private final float mobScale;
     private final MobCollisions defaultMob;
+    private final MobCollisions pointCollisions;
 
+    /**
+     * Initializes point and default-footprint collision queries.
+     *
+     * <p>Copies the block list and builds one sparse bucket index for the original geometry and a second for blocks expanded by a single tile.
+     *
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n rectangles.<br>
+     * Space: O(n) for the block snapshots and indexes.
+     */
     private TileCollisions(List<Block> blocks, float tileSize) {
         this.blocks = List.copyOf(blocks);
+        pointCollisions = new MobCollisions(this.blocks);
         mobScale = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         defaultMob = expandFor(List.of(new Hitbox(0f, 0f, 1f, 1f)), 1f);
     }
 
+    /**
+     * Builds the map's terrain collision geometry.
+     *
+     * <p>Collects authored rectangles from nested tile layers into a growable list and indexes them for point and default-footprint queries.
+     *
+     * <p>Time: O(n) average and worst-case extraction work for n layer, cell, and object visits, plus indexing.<br>
+     * Space: O(n) rectangles and up to O(n) layer traversal stack.
+     */
     public static TileCollisions from(TiledMap map) {
         float tileSize = map.getProperties().get("tilewidth", Integer.class);
         var blocks = new ArrayList<Block>();
@@ -37,6 +69,14 @@ public final class TileCollisions {
         return blocks.isEmpty() ? EMPTY : new TileCollisions(blocks, tileSize);
     }
 
+    /**
+     * Collects colliders from nested map layers.
+     *
+     * <p>Performs depth-first traversal of layer lists and scans each tile layer's cell grid in row order.
+     *
+     * <p>Time: O(n) average and worst case for n layers and cells, plus object processing.<br>
+     * Space: O(d) stack space for layer depth d, plus collected rectangles.
+     */
     private static void collectBlocks(MapLayers layers, float tileSize, List<Block> blocks) {
         for (var layer : layers) {
             if (layer instanceof MapGroupLayer group) {
@@ -54,21 +94,19 @@ public final class TileCollisions {
         }
     }
 
-    private static void collectCell(
-            TiledMapTileLayer layer,
-            int column,
-            int row,
-            Cell cell,
-            float tileSize,
-            List<Block> blocks) {
+    /**
+     * Converts a tile cell's colliders to world rectangles.
+     *
+     * <p>Transforms rectangles by the cell's flips, quarter turns, and rendering offsets. An animated tile uses the first frame's image geometry.
+     *
+     * <p>Time: O(n) average and worst case for n objects in the tile.<br>
+     * Space: O(1) extra state and up to O(n) appended rectangles.
+     */
+    private static void collectCell(TiledMapTileLayer layer, int column, int row, Cell cell, float tileSize, List<Block> blocks) {
         var tile = cell.getTile();
-        var imageTile =
-                tile instanceof AnimatedTiledMapTile animation
-                        ? animation.getFrameTiles()[0]
-                        : tile;
+        var imageTile = tile instanceof AnimatedTiledMapTile animation ? animation.getFrameTiles()[0] : tile;
         for (var object : tile.getObjects()) {
-            if (object instanceof RectangleMapObject collider
-                    && object.getProperties().get("rotation", 0f, Float.class) == 0f) {
+            if (object instanceof RectangleMapObject collider && object.getProperties().get("rotation", 0f, Float.class) == 0f) {
                 var rectangle = collider.getRectangle();
                 if (rectangle.width <= 0f || rectangle.height <= 0f) {
                     continue;
@@ -94,16 +132,8 @@ public final class TileCollisions {
                     height = oldWidth;
                 }
                 // Match the renderer's pixel offsets and upward world Y axis.
-                float left =
-                        column * layer.getTileWidth()
-                                + layer.getRenderOffsetX()
-                                + imageTile.getOffsetX()
-                                + x * imageWidth;
-                float bottom =
-                        row * layer.getTileHeight()
-                                - layer.getRenderOffsetY()
-                                + imageTile.getOffsetY()
-                                + y * imageHeight;
+                float left = column * layer.getTileWidth() + layer.getRenderOffsetX() + imageTile.getOffsetX() + x * imageWidth;
+                float bottom = row * layer.getTileHeight() - layer.getRenderOffsetY() + imageTile.getOffsetY() + y * imageHeight;
                 blocks.add(
                         new Block(
                                 left / tileSize,
@@ -114,10 +144,26 @@ public final class TileCollisions {
         }
     }
 
+    /** Reuses the default collision footprint or builds a shape-specific index for authored hitboxes. */
     MobCollisions forMob(List<Hitbox> hitboxes) {
         return hitboxes.isEmpty() ? defaultMob : expandFor(hitboxes, mobScale);
     }
 
+    /** Checks whether sweeping a point from the source to the target reaches the target through terrain. */
+    boolean clearPath(float x, float y, float targetX, float targetY) {
+        var end = pointCollisions.move(x, y, targetX, targetY, null);
+        return end.x() == targetX && end.y() == targetY;
+    }
+
+    /**
+     * Builds collision geometry for a sprite with authored hitboxes.
+     *
+     * <p>Uses a Minkowski difference to expand each terrain rectangle by each hitbox so later queries can sweep just the sprite origin.
+     *
+     * <p>Time: O(n^2) average and worst-case upper bound for n input rectangles. Work is proportional to hitbox count times block count, plus
+     * indexing.<br>
+     * Space: O(n^2) upper bound for the expanded rectangles and index, with one rectangle per pair.
+     */
     private MobCollisions expandFor(List<Hitbox> hitboxes, float scale) {
         if (blocks.isEmpty()) {
             return MobCollisions.EMPTY;
@@ -139,36 +185,58 @@ public final class TileCollisions {
         return new MobCollisions(List.copyOf(expanded));
     }
 
+    /** Tests whether an axis-aligned world rectangle overlaps solid terrain. */
     boolean overlaps(float x, float y, float width, float height) {
-        for (var block : blocks) {
-            if (x > block.left - width
-                    && x < block.right
-                    && y > block.bottom - height
-                    && y < block.top) {
-                return true;
-            }
-        }
-        return false;
+        return pointCollisions.overlaps(x, y, width, height);
     }
 
+    /** Resolves one footprint against terrain represented by an indexed list of rectangles. */
     public static final class MobCollisions {
         public static final MobCollisions EMPTY = new MobCollisions(List.of());
 
         private final List<Block> blocks;
+        private final SpatialBuckets buckets;
 
+        /** Stores the rectangles and prepares the broad-phase spatial index. */
         private MobCollisions(List<Block> blocks) {
             this.blocks = blocks;
+            buckets = new SpatialBuckets(blocks);
         }
 
+        /** Tests whether the requested sprite origin lies strictly inside an expanded block. */
         public boolean blocks(float x, float y) {
-            for (var block : blocks) {
-                if (x > block.left && x < block.right && y > block.bottom && y < block.top) {
+            return overlaps(x, y, 0f, 0f);
+        }
+
+        /**
+         * Tests whether a rectangle overlaps terrain in this footprint's coordinate space.
+         *
+         * <p>The broad phase returns candidate IDs. The narrow phase follows those IDs into the block list and stops at the first exact overlap.
+         *
+         * <p>Time: O(n) average and worst-case scan bound for n candidates, plus lookup.<br>
+         * Space: O(1) scan state, plus broad-phase scratch.
+         */
+        private boolean overlaps(float x, float y, float width, float height) {
+            var candidates = buckets.candidates(x, y, x + width, y + height);
+            for (int index = 0; index < candidates.size; index++) {
+                var block = blocks.get(candidates.get(index));
+                if (x > block.left - width && x < block.right && y > block.bottom - height && y < block.top) {
                     return true;
                 }
             }
             return false;
         }
 
+        /**
+         * Moves the indexed footprint until contact, then slides along any free axis.
+         *
+         * <p>The grid finds candidate rectangles. A swept point versus rectangle slab test finds the first contact so fast motion cannot tunnel
+         * through terrain. Each contact clips at least one motion axis.
+         *
+         * <p>Time: O(n) average and worst-case narrow-phase work for n candidates across at most two sweeps, plus candidate lookup and observer work.
+         * <br>
+         * Space: O(1) sweep state, plus broad-phase scratch.
+         */
         Position move(float x, float y, float targetX, float targetY, Mob.Movement movement) {
             // After contact, continue along the free axis.
             while (x != targetX || y != targetY) {
@@ -179,9 +247,10 @@ public final class TileCollisions {
                 float stopY = targetY;
                 boolean blockX = false;
                 boolean blockY = false;
-                for (var block : blocks) {
-                    if ((dx == 0d && (x <= block.left || x >= block.right))
-                            || (dy == 0d && (y <= block.bottom || y >= block.top))) {
+                var candidates = buckets.candidates(x, y, targetX, targetY);
+                for (int index = 0; index < candidates.size; index++) {
+                    var block = blocks.get(candidates.get(index));
+                    if ((dx == 0d && (x <= block.left || x >= block.right)) || (dy == 0d && (y <= block.bottom || y >= block.top))) {
                         continue;
                     }
                     float nearX = dx > 0d ? block.left : block.right;
@@ -192,6 +261,7 @@ public final class TileCollisions {
                     double enterY = dy == 0d ? Double.NEGATIVE_INFINITY : (nearY - (double) y) / dy;
                     double exitX = dx == 0d ? Double.POSITIVE_INFINITY : (farX - (double) x) / dx;
                     double exitY = dy == 0d ? Double.POSITIVE_INFINITY : (farY - (double) y) / dy;
+                    // The segment must be inside both axis intervals at the same time.
                     double entry = Math.max(enterX, enterY);
                     if (entry < 0d || entry > firstContact || entry >= Math.min(exitX, exitY)) {
                         continue;
@@ -203,6 +273,7 @@ public final class TileCollisions {
                         blockX = false;
                         blockY = false;
                     }
+                    // Contacts at the same time can block both axes at a corner.
                     if (enterX == entry) {
                         blockX = true;
                         stopX = nearX;
@@ -229,6 +300,136 @@ public final class TileCollisions {
                 targetY = stopY;
             }
             return new Position(x, y);
+        }
+    }
+
+    /**
+     * Narrows collision queries to terrain near their bounds.
+     *
+     * <p>A LongMap indexes integer ID arrays by four-tile bucket. Oversized rectangles or queries fall back to the original ID list.
+     *
+     * <p>Time: O(1) average for a single lookup. O(n^2) bounds worst-case broad-phase work for n rectangles when merging buckets or probing colliding
+     * keys.<br>
+     * Space: O(n) for stored IDs and reusable query scratch.
+     */
+    private static final class SpatialBuckets {
+        private static final int BUCKET_SIZE = 4;
+        private static final int MAX_BUCKETS_PER_BLOCK = 64;
+        private static final IntArray EMPTY = new IntArray(0);
+        private static final ThreadLocal<IntArray> MERGED = ThreadLocal.withInitial(IntArray::new);
+
+        private final LongMap<IntArray> byBucket = new LongMap<>();
+        private final IntArray all;
+
+        /**
+         * Builds the sparse spatial hash for collision queries.
+         *
+         * <p>Stores IDs in integer arrays keyed by grid bucket. A fixed limit caps the buckets per rectangle, with an oversized rectangle switching
+         * the index to the full ID list.
+         *
+         * <p>Time: O(n) average and O(n^2) worst-case bound for n rectangles if hash probing degrades.<br>
+         * Space: O(n) for the ID list and bounded bucket memberships.
+         */
+        private SpatialBuckets(List<Block> blocks) {
+            all = new IntArray(blocks.size());
+            for (int index = 0; index < blocks.size(); index++) {
+                all.add(index);
+            }
+            for (int index = 0; index < blocks.size(); index++) {
+                var block = blocks.get(index);
+                var range = BucketRange.between(block.left, block.bottom, block.right, block.top);
+                if (range == null || !range.fits(MAX_BUCKETS_PER_BLOCK)) {
+                    // Keep very large authored rectangles from filling the grid.
+                    byBucket.clear();
+                    return;
+                }
+                for (long y = range.bottom; y <= range.top; y++) {
+                    for (long x = range.left; x <= range.right; x++) {
+                        long key = key(x, y);
+                        var bucket = byBucket.get(key);
+                        if (bucket == null) {
+                            bucket = new IntArray();
+                            byBucket.put(key, bucket);
+                        }
+                        bucket.add(index);
+                    }
+                }
+            }
+        }
+
+        /**
+         * Finds terrain rectangles that might intersect a query's bounding box.
+         *
+         * <p>A single bucket returns its ID array directly. Multi-bucket queries concatenate IDs in thread-local scratch, sort them, and compact
+         * duplicates to retain authored order. Oversized queries use the full ID array.
+         *
+         * <p>Time: O(1) average for one bucket. Merging visits the intersecting buckets and sorts gathered IDs, typically in linearithmic time on
+         * unordered input. O(n^2) bounds worst-case work for n rectangles including hash probing.<br>
+         * Space: O(n) scratch capacity because each rectangle can occur in only a fixed number of buckets.
+         */
+        private IntArray candidates(float x, float y, float endX, float endY) {
+            if (byBucket.isEmpty()) {
+                return all;
+            }
+            var range = BucketRange.between(x, y, endX, endY);
+            if (range == null || !range.fits(all.size)) {
+                return all;
+            }
+            if (range.left == range.right && range.bottom == range.top) {
+                return byBucket.get(key(range.left, range.bottom), EMPTY);
+            }
+
+            var merged = MERGED.get();
+            merged.clear();
+            for (long row = range.bottom; row <= range.top; row++) {
+                for (long column = range.left; column <= range.right; column++) {
+                    var bucket = byBucket.get(key(column, row));
+                    if (bucket != null) {
+                        merged.addAll(bucket);
+                    }
+                }
+            }
+            // A rectangle can occupy several buckets. Keep its original order for contact ties.
+            merged.sort();
+            int unique = 0;
+            for (int read = 0; read < merged.size; read++) {
+                int index = merged.get(read);
+                if (unique == 0 || index != merged.get(unique - 1)) {
+                    merged.set(unique++, index);
+                }
+            }
+            merged.truncate(unique);
+            return merged;
+        }
+
+        /** Packs two signed bucket coordinates into one long key in constant time and space. */
+        private static long key(long x, long y) {
+            return (x << 32) | (y & 0xFFFF_FFFFL);
+        }
+
+        /** Stores inclusive grid bucket bounds for an axis-aligned query or rectangle. */
+        private record BucketRange(int left, int bottom, int right, int top) {
+            /** Converts finite endpoints to inclusive bucket bounds, regardless of segment direction. */
+            static BucketRange between(float x, float y, float endX, float endY) {
+                if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(endX) || !Float.isFinite(endY)) {
+                    return null;
+                }
+                return new BucketRange(
+                        bucket(Math.min(x, endX)), bucket(Math.min(y, endY)),
+                        bucket(Math.max(x, endX)), bucket(Math.max(y, endY)));
+            }
+
+            /** Floors a world coordinate to its bucket index, including for negative coordinates. */
+            private static int bucket(float coordinate) {
+                return (int) Math.floor((double) coordinate / BUCKET_SIZE);
+            }
+
+            /** Checks the grid area against a budget using widened arithmetic. */
+            boolean fits(int limit) {
+                long columns = (long) right - left + 1;
+                long rows = (long) top - bottom + 1;
+                return columns <= limit && rows <= limit && columns * rows <= limit;
+            }
         }
     }
 }

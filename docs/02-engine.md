@@ -1,4 +1,5 @@
 # Engine data structures and algorithms
+**Use of AI Declaration:** AI was **used** to draft this document, under the supervision of the Project Lead.
 
 DND runs a variable-timestep Java simulation and renders authored tile maps through libGDX and LWJGL3. This guide uses **engine layer** to mean the runtime, simulation, content loading, rendering, and diagnostics inside the single `app` Gradle subproject. The code is under `app/src/org/AngelosAura/app/`. The [architecture ADR](adr/0001-technical-architecture.md) records design decisions and proposals, and the [gameplay specification](01-core-gameplay.md) describes the broader game design.
 
@@ -11,6 +12,7 @@ DND runs a variable-timestep Java simulation and renders authored tile maps thro
 | [Stack](#stacks) | libGDX JSON parser | Push an open container and pop it when it closes. |
 | [Linked list](#linked-lists) | libGDX JSON siblings and the map registry's insertion order | Follow links in authored order. |
 | [Tree](#trees) | Parsed JSON document | Traverse parent–child relationships. |
+| [Hash table](#hash-tables) | Map and item registries, visited map sessions, texture caches, collision grid | Find a definition, resource, or bucket by key. |
 | [Graph](#graphs) | Planned dungeon navigation | Model legal connections between tiles. |
 
 ### Arrays
@@ -37,28 +39,32 @@ The parsed children of each JSON object or array are linked siblings. Each libGD
 
 The JSON document is a rooted tree. A `JsonValue` object or array points to its children, children link back to their parent, and scalar values are leaves. In `game.json`, for example, the root contains `maps`, which contains map definitions, which in turn contain fields such as `tmx` and `spawnCat`. The loader visits the children at each level it validates and converts the selected definition into typed paths and settings. Trees represent the nesting across levels, while the sibling lists provide ordered traversal within a level. [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java)
 
+### Hash tables
+
+The runtime looks up visited sessions by map ID, and asset loaders index definitions and textures by ID or path. With well-distributed keys, these lookups take expected O(1) time. The collision index uses a libGDX `LongMap` whose keys pack a bucket's X and Y coordinates. It allocates arrays of rectangle IDs only for occupied buckets. [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [TileCollisions](../app/src/org/AngelosAura/app/game/TileCollisions.java)
+
 ### Graphs
 
-A navigation graph would treat walkable tiles as vertices and legal moves between them as edges. The running engine has rectangular map bounds and a renderable tile grid. The cat chooses a destination by index and moves there in a straight line. Dungeon navigation and shortest-path search belong to the gameplay design. For a future unit-cost grid, breadth-first search could use a FIFO frontier and generate neighboring tiles from coordinates, visiting each reachable tile and edge at most once. That would take O(`V + E`) time for `V` reachable vertices and `E` traversed edges and O(`V`) extra space for the frontier and visited state. [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java) · [Core gameplay](01-core-gameplay.md)
+A navigation graph would treat walkable tiles as vertices and legal moves between them as edges. The current game resolves each movement segment against terrain. The cat attempts to move directly toward a random waypoint and the skeleton pursues the player directly. Dungeon navigation and shortest-path search belong to the gameplay design. For a future unit-cost grid, breadth-first search could use a FIFO frontier and generate neighboring tiles from coordinates. It would take O(`V + E`) time for `V` reachable vertices and `E` traversed edges and O(`V`) extra space for the frontier and visited state. [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java) · [Skeleton](../app/src/org/AngelosAura/app/game/mob/Skeleton.java) · [Core gameplay](01-core-gameplay.md)
 
 ## Code and state ownership
 
 | Area | Data it owns | Responsibility |
 | --- | --- | --- |
-| `Main`, `runtime` | Desktop window, application lifecycle, simulation worker pool, timing windows | Load configuration, poll input, advance simulation, and orchestrate drawing. |
-| `game` | Player, ordered mob list, inventory, dropped items | Update authoritative positions and gameplay state. |
-| `content`, `GameTuning` | Selected asset paths, item definitions, startup settings, live overrides | Validate authored definitions and provide runtime settings. |
+| `Main`, `runtime` | Desktop window, application lifecycle, visited sessions, worker pool, timing windows | Load configuration, poll input, manage map transitions, and orchestrate updates and drawing. |
+| `game` | Player, ordered mob list, collision geometry, shared inventory, map-local drops and combat state | Resolve movement and update authoritative gameplay state. |
+| `game.content`, `GameTuning` | Asset paths, map and item registries, authored settings, live overrides | Validate authored definitions and provide runtime settings. |
 | `presentation` | TMX map, camera, textures, shaders, vertex batches, HUD | Convert world state into screen output and manage graphics resources. |
 
-The session receives map dimensions and tuning. Tile layers and textures live in presentation. Movement uses rectangular map bounds, so rendered scenery has no effect on walkability. Dungeon generation, shortest-path search, combat prioritization, and save snapshots remain part of the broader design. [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java)
+The session receives map dimensions, tuning, and collision geometry extracted from loaded tile layers. Player movement is constrained by the map boundary and authored collision rectangles. Dungeon generation, shortest-path search, enemy prioritization, and persistent saves remain gameplay requirements. [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java) · [Core gameplay](01-core-gameplay.md)
 
 ## Startup and frame order
 
-1. `Main` accepts an optional `--map <id>`. It resolves assets from the `dnd.assets` JVM property or the installed `assets/` directory alongside `lib/` and `bin/`, then loads `GameAssets` and creates `GameTuning`.
+1. `Main` accepts an optional `--map <id>`. It resolves assets from the `dnd.assets` JVM property or the installed `assets/` directory alongside `lib/` and `bin/`, then loads `GameAssets` and creates `GameTuning`. The shipped configuration starts on `village2`.
 2. `DesktopWindow` opens fullscreen with separately configured VSync and foreground FPS cap. VSync defaults to on and the cap defaults to 60 FPS. F11 posts a mode change to the application and remembers windowed dimensions. Wayland uses GLFW monitor calls for the switch.
-3. `GameApplication.create` creates the world renderer and HUD, takes map dimensions from the loaded TMX, and creates the session. The player starts at `(columns / 2, rows / 2)` using integer division. It adds the configured starting item and spawns the cat if enabled, then creates the camera.
-4. Each frame processes debug and inventory input, including a drop, before advancing movement. The camera follows the updated player position. The frame draws terrain, dropped items and mobs, then the HUD. It records frame timings and draws any open debug panels last.
-5. The application shuts down its worker pool and disposes the world renderer, HUD, shared item textures and any allocated debug panels. [Main](../app/src/org/AngelosAura/app/Main.java) · [DesktopWindow](../app/src/org/AngelosAura/app/runtime/DesktopWindow.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
+3. `GameApplication.create` opens the selected TMX and sets up the initial session, camera, and HUD. The player starts at the integer map center or the nearest open tile. The session grants the configured starting item and the Guard Sword when defined, and spawns the cat and skeleton according to map settings and terrain.
+4. Each frame processes debug, inventory, and drop input before simulation when gameplay is active. The camera follows the updated player. The world renderer draws background, drops, depth-ordered scenery and actors, and mob health bars. The runtime draws the HUD, records timings, then draws any open debug panels and transition overlay.
+5. The application shuts down its worker pool and disposes the world renderer, HUD, transition overlay, shared item textures, and any allocated debug panels. [Main](../app/src/org/AngelosAura/app/Main.java) · [DesktopWindow](../app/src/org/AngelosAura/app/runtime/DesktopWindow.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
 
 ## Simulation and movement
 
@@ -85,17 +91,35 @@ For each step, `Player` calculates the target velocity and integrates the moveme
 1. Divide the configured speed by `max(1, hypot(dx, dy))` and multiply by the input vector. A diagonal at full input has the same speed as a cardinal direction.
 2. Compute the time it would take to reach the target as `|targetVelocity - velocity| / rate`. Use acceleration for nonzero input and deceleration for zero input.
 3. Ramp toward the target for the smaller of that time and the step duration. The displacement during the ramp is average velocity times ramp duration. If time remains, add target velocity times the remaining time.
-4. Clamp each axis to `[0, dimension - 1]` and zero the corresponding velocity component if it points out of the map at that edge.
+4. Clamp the target position on each axis to `[0, dimension - 1]`, then sweep the player's hitbox toward it. Clear velocity on axes blocked by terrain or pointing out of the map at a boundary.
 
-The vector ramp retains momentum during a turn or reversal. The player can continue along one axis after reaching the other axis's boundary. The algorithm takes constant time and space per step. [Player](../app/src/org/AngelosAura/app/game/mob/Player.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
+The vector ramp retains momentum during a turn or reversal. Velocity integration takes O(1) time and space per step, with separate costs for collision and teleport queries. [Player](../app/src/org/AngelosAura/app/game/mob/Player.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
+
+### Terrain collision
+
+`TileCollisions` converts unrotated rectangle objects attached to placed tiles into world coordinates using the placement, flips, quarter turns, and render offsets. A mob uses its authored hitboxes or a one-tile box. For each hitbox, the engine expands the terrain rectangles so that movement can sweep the mob's origin as a point.
+
+The broad phase groups rectangle IDs into four-tile buckets. A multi-bucket query sorts and deduplicates gathered IDs in thread-local scratch space. Oversized rectangles or queries fall back to the full rectangle list. The narrow phase intersects the segment's X and Y entry and exit intervals and chooses the earliest contact. This stops a long step from tunneling through terrain. A blocked axis stops at contact while the remaining movement can slide along the wall. The narrow phase takes O(`c`) time for `c` candidates and runs at most twice per move. [TileCollisions](../app/src/org/AngelosAura/app/game/TileCollisions.java)
 
 ### Cat spawn and waypoint sampling
 
 The spawn region is a rectangle around the player's integer tile, with each dimension capped by the map and the origin clamped so the rectangle stays inside it. A rectangle of width `w` maps a local tile to `index = y * w + x`. Remainder and integer division recover X and Y. Index arithmetic uses `long`.
 
-Given `n > 1` tiles and an excluded index `e`, draw a uniform integer `r` from `[0, n - 2]` and use `r` if `r < e`, otherwise `r + 1`. This maps each draw to a distinct allowed index in constant time and space, with no list of candidates. Spawning excludes the player tile. Wandering uses the same mapping across the whole map and excludes the current waypoint tile. A one-tile region returns index zero.
+Given `n > 1` tiles and an excluded index `e`, draw a uniform integer `r` from `[0, n - 2]` and use `r` if `r < e`, otherwise `r + 1`. This maps each draw to an allowed index in constant time and space. Spawning excludes the player tile when alternatives exist. A cyclic scan from the random index checks up to O(`n`) tiles for a collision-free origin. The cat spawns only if it finds one.
 
-The cat stores one integer waypoint and moves along straight lines with a distance budget of `speed × stepSeconds`. On reaching a waypoint with distance left, it picks another and continues moving in the same update. A cat on a one-tile map stays in place. The random source is `ThreadLocalRandom`, so waypoint choices depend on runtime randomness. [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java)
+For wandering, the cat uses the same random index mapping across the map and excludes the integer tile at its current position. It approaches one waypoint at a time with a distance budget of `speed × stepSeconds`. On arrival it can spend the rest of its budget on another waypoint. If terrain blocks the move, it chooses again next update. A cat on a one-tile map stays in place. [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java)
+
+### Teleports and map sessions
+
+For each resolved movement segment, the player tests the center of its anchor tile against the trigger list. Crossing a tile can activate it between frames. The earliest entry along the segment wins in O(`t`) time for `t` triggers, and a player already inside a trigger must leave and re-enter to activate it.
+
+The runtime presents a fully black frame, opens the destination synchronously, and fades back in. Gameplay input and simulation pause during the transition. A hash map retains each visited map's session, including local drops and mob state. The player carries the shared inventory and current health, with health capped at the destination maximum. The runtime reapplies map-specific authored tuning on entry. [MapTeleport](../app/src/org/AngelosAura/app/game/MapTeleport.java) · [TeleportFade](../app/src/org/AngelosAura/app/runtime/TeleportFade.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
+
+### Melee combat
+
+With the Guard Sword selected, Space starts a swing if the cooldown has elapsed. The session scans the mob list for skeletons within circular reach and tests the terrain path between anchor-tile centers. A defeated target is removed from the list. A swing visits O(`m`) mobs, with separate costs for terrain queries and array shifts on removal.
+
+After the mob step, the map's authored skeleton pursues the player within its notice radius and attacks when its cooldown, reach, and terrain path allow. Player defeat restores both actors' health and returns the player to the map entry and the skeleton to its spawn. [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [Skeleton](../app/src/org/AngelosAura/app/game/mob/Skeleton.java)
 
 ## Inventory and world drops
 
@@ -103,7 +127,7 @@ The cat stores one integer waypoint and moves along straight lines with a distan
 
 Insertion performs one linear search. It remembers the first empty slot and continues looking for the **same item object** using reference equality. If it finds that object, it increments the object's quantity and returns immediately. Otherwise it fills the remembered slot or returns `false` if the array is full. Separate objects with the same string ID occupy separate slots. The cost is O(`n`) time for `n` slots and O(1) auxiliary space.
 
-Number keys 1–8 select a slot. Q clears the selected slot and, if it contained an item, appends a `DroppedItem(item, x, y)` to a session-owned `ArrayList`. The record holds the whole item reference and a position snapshot taken before movement that frame. Selection stays on the emptied slot. Presentation reads drops through a live unmodifiable view, draws them in insertion order, and centers each image within the tile footprint at the recorded position. The current item flow covers initial placement, selection, and dropping. [Inventory](../app/src/org/AngelosAura/app/game/Inventory.java) · [Item](../app/src/org/AngelosAura/app/game/Item.java) · [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java)
+Number keys 1–8 select a slot. Q drops a stack only if its definition permits it and the centered artwork footprint fits without overlapping terrain. A successful drop clears the slot while retaining selection and appends a `DroppedItem(item, x, y)` to a session-owned `ArrayList`. The record holds the whole stack and the player's position before movement for that frame. Presentation reads drops through a live unmodifiable view, draws them in insertion order, and centers each image within the recorded tile footprint. [Inventory](../app/src/org/AngelosAura/app/game/Inventory.java) · [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java)
 
 ## Content and resource loading
 
@@ -113,31 +137,31 @@ Number keys 1–8 select a slot. Q clears the selected slot and, if it contained
 
 An insertion-ordered `LinkedHashMap` indexes map definitions by ID and preserves authored order in available-map errors. Startup validates every registered map entry and the configured default ID before looking up the requested map. The legacy single-map configuration is represented as the `village` entry. The selected map can disable cat spawning or override the cat's speed and spawn area.
 
-Item definitions are keyed by filename stem in a hash map, with a record holding the inventory and dropped texture paths. Startup validates the optional player starting-item ID against this registry. `GameAssets` copies the item and tuning maps into unmodifiable maps. The settings loader uses an `EnumMap` and merges selected-map speed overrides into the authored values. At runtime, `GameTuning.get` checks an `EnumMap` of live overrides first, then authored values and finally built-in defaults. Reset removes the override. [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [GameTuning](../app/src/org/AngelosAura/app/GameTuning.java) · [Asset formats](../assets/README.md)
+Item definitions are keyed by filename stem, with inventory and dropped texture paths and a drop permission. Startup validates the optional starting-item ID. Per-map config files can declare a skeleton and teleport triggers. The loader checks destination IDs and source, arrival, and skeleton tile coordinates against the relevant maps. At runtime, `GameTuning.get` checks live overrides in an `EnumMap` before the current map's authored and built-in values. Reset removes the override. [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [GameTuning](../app/src/org/AngelosAura/app/GameTuning.java) · [Asset formats](../assets/README.md)
 
 ### TMX, tilesets, and texture ownership
 
-`MapRenderer` loads the orthogonal TMX through a customized libGDX `TmxMapLoader`. Its loader collects image dependencies into an `ObjectMap<String, Texture>` keyed by file path, so a repeated dependency shares a texture. The loader uses the external TSX file as the base for per-tile images in an external image-collection tileset. The resulting `TiledMap` owns those textures. The terrain renderer owns its batch and custom shader.
+`MapRenderer` loads the orthogonal TMX through a customized libGDX `TmxMapLoader`. Its loader collects image dependencies into an `ObjectMap<String, TextureAssets>` keyed by path. External image-collection tilesets resolve per-tile images relative to their TSX. The `TiledMap` owns these assets, and the terrain renderer owns its batch and custom shader.
 
-`WorldRenderer` maps the exact `Player` and `Cat` classes to textures. Equal paths share one texture, which the renderer disposes once. Adding a mob type that can appear on screen requires an entry for its class. `ItemTextures` resolves item IDs to artwork paths and lazily caches textures in a `HashMap<Path, Texture>` shared by the HUD and world renderer. The HUD owns its own batch and its two slot background textures. [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java) · [TerrainRenderer](../app/src/org/AngelosAura/app/presentation/map/TerrainRenderer.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java) · [ItemTextures](../app/src/org/AngelosAura/app/presentation/assets/ItemTextures.java) · [InventoryHud](../app/src/org/AngelosAura/app/presentation/ui/InventoryHud.java)
+`WorldRenderer` looks up assets by mob texture ID and shares still or embedded-animation assets with the same path. Mobs can also have explicit TSX frame lists. `ItemTextures` resolves item artwork and lazily caches `TextureAssets` by path for the HUD and world renderer. `TextureAssets` owns the uploaded textures, and its playback list can reference a texture more than once. [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java) · [ItemTextures](../app/src/org/AngelosAura/app/presentation/assets/ItemTextures.java)
 
 ### Aseprite decoding
 
-`TextureAssets` routes `.ase` and `.aseprite` files through `AsepriteDecoder`. Other extensions use libGDX's texture loader. The decoder performs a first-frame parse and composite.
+`TextureAssets` routes `.ase` and `.aseprite` files through `AsepriteDecoder`. Direct Aseprite textures load the embedded timeline, while explicit TSX animation frames use the first image of each referenced file. Other image formats use libGDX's texture loader.
 
 1. Wrap file bytes in a little-endian `ByteBuffer`. Validate header magic, declared sizes, color depth, frame count, and dimensions. Use bounded buffer slices for the frame and chunks, so each parser reads within its block.
-2. Store layer metadata and cel descriptors in two `ArrayList` instances. Cel descriptors retain slices of the input buffer. Sort cels by layer index for compositing.
+2. Store layer metadata and the current frame's cel descriptors in growable arrays. Sort cels by layer index. Per-frame hash maps retain source byte slices keyed by layer so linked cels can reuse a previous frame's data.
 3. For each visible supported cel, read a raw byte array or inflate a zlib stream. The decompression reads at most the expected size plus one byte and requires an exact output size. Both canvas and cel dimensions must be positive and each can contain at most `4096 × 4096` pixels.
 4. Pack RGBA or grayscale-plus-alpha samples into an `int[]` of ARGB pixels. Draw each cel onto the output `BufferedImage` with source-over alpha at its signed X/Y offset. Cel opacity is multiplied by layer opacity when layer opacity is enabled in the file header.
-5. Write the canvas pixels as RGBA bytes into a libGDX `Pixmap`, upload the texture, and dispose the temporary pixmap.
+5. Write each composited canvas as RGBA bytes into a libGDX `Pixmap`, upload the texture, and dispose the temporary pixmap. Use the authored frame durations and the direction from a full-timeline tag if present. Ping-pong playback reuses frame textures and visits each endpoint once per turn.
 
-The supported subset is RGB and grayscale with flat normal image layers and raw or compressed cels. Later frames, indexed color, linked cels, layer group compositing, and custom blend modes are outside this loader's scope. With `c` cels, sorting takes O(`c log c`) time. Pixel work scales with decoded cel pixels and canvas area, in addition to parsing and decompression. Memory includes the source file, canvas, cel metadata and transient pixel buffers. [AsepriteDecoder](../app/src/org/AngelosAura/app/presentation/assets/AsepriteDecoder.java) · [TextureAssets](../app/src/org/AngelosAura/app/presentation/assets/TextureAssets.java)
+The supported subset includes RGB or grayscale, flat normal image layers, and raw, zlib-compressed, or linked cels. The decoder limits total canvas pixels across the frames it reads. For `c` cels in a frame, sorting takes up to O(`c log c`) time. Pixel work scales with the decoded cel and canvas areas. Memory includes the source file, composited frames, cel metadata, and temporary pixel buffers. [AsepriteDecoder](../app/src/org/AngelosAura/app/presentation/assets/AsepriteDecoder.java) · [TextureAssets](../app/src/org/AngelosAura/app/presentation/assets/TextureAssets.java)
 
 ## Camera and rendering
 
 ### Coordinates and viewport
 
-Map metadata provides columns, rows, and tile width in pixels. The terrain renderer uses `unitScale = 1 / tileWidth`. World coordinates are measured in tiles, with positive X to the right and positive Y up. Mobs are drawn at their current positions with a width of 32 source pixels converted to world units and height derived from the texture aspect ratio. Dropped artwork uses both native pixel dimensions divided by tile width. The HUD switches to a screen-space projection and centers a bottom row of slots up to 64 pixels wide each. [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java) · [InventoryHud](../app/src/org/AngelosAura/app/presentation/ui/InventoryHud.java)
+Map metadata provides columns, rows, and tile width in pixels. The terrain renderer uses `unitScale = 1 / tileWidth`. World coordinates are measured in tiles, with positive X to the right and positive Y up. Player and cat sprites are drawn 32 source pixels wide in world units, with height derived from the source aspect ratio. The skeleton uses a cropped frame from its idle sheet. Dropped artwork uses its native pixel dimensions divided by tile width. The HUD draws a bottom-centered row of slots up to 64 screen pixels wide each. [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java) · [InventoryHud](../app/src/org/AngelosAura/app/presentation/ui/InventoryHud.java)
 
 `WorldCamera` stores the smoothed center, the target center, and one progress scalar. For screen aspect `a = width / height`, its view dimensions are `max(minColumns, minRows × a)` and `max(minRows, minColumns / a)`. The wider or taller axis expands to preserve aspect ratio and both minimums.
 
@@ -154,14 +178,16 @@ libGDX's orthogonal renderer traverses the map and supplies quads to `TerrainBat
 3. Pass slot zero's texture to `SpriteBatch` for every terrain quad in the table. This allows texture changes within the table to share a batch while preserving the renderer's submission order.
 4. On flush, bind the extra textures to units 1–7 as needed and restore active unit zero before delegating to `SpriteBatch`. The vertex shader recovers the slot with `floor(encodedU / 2)` and subtracts its offset from U. The fragment shader samples the matching texture with constant sampler array indices for GL2 compatibility.
 
-For `q` submitted quads and `k` slots, CPU slot lookup costs O(`q × k`) with `k = 8`, so it scales linearly in submitted quads. The custom scratch storage is fixed size. Draw calls still depend on texture working sets and batch capacity. Keeping the traversal order preserves overlap and layer compositing. After terrain, the renderer restores the ordinary shader, draws drops and mobs in their own passes, then the runtime draws the HUD and debug panels. Mob rendering uses registration order. [TerrainRenderer](../app/src/org/AngelosAura/app/presentation/map/TerrainRenderer.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java)
+For `q` submitted quads and `k` slots, CPU slot lookup costs O(`q × k`) with `k = 8`. The custom scratch storage is fixed size. Draw calls depend on texture working sets and batch capacity.
+
+The background pass draws layers without `depthY`, followed by drops. At map load, `MapRenderer` sorts tagged scenery by descending world Y and calculates conservative bounds for static layers from artwork dimensions and offsets. Each frame, it filters visible scenery and stably sorts a copy of the mob list by descending Y. The renderer interleaves the two ordered lists from back to front, drawing scenery first at equal depths so mobs appear in front. This costs O(`m log m`) to sort `m` mobs in the worst case and O(`m + l`) to merge them with `l` visible depth layers, apart from drawing. Health bars are drawn after the world sprites. [TerrainRenderer](../app/src/org/AngelosAura/app/presentation/map/TerrainRenderer.java) · [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java)
 
 ## Diagnostics and verification
 
-Shift+F1 opens performance diagnostics, Shift+F2 opens environment diagnostics, and Shift+F3 opens live tuning. In the tuning panel, Page Up and Page Down wrap through the setting list. The minus and equals keys adjust within bounds and Backspace restores the startup value. FPS cap and VSync changes take effect immediately. The performance panel refreshes its statistics and text layout at most four times per second while timing collection continues every frame.
+Shift+F1 opens performance diagnostics, Shift+F2 opens environment diagnostics, and Shift+F3 opens live tuning. In the tuning panel, Page Up and Page Down wrap through the list. Minus and equals adjust the setting, and Backspace removes its override so the current authored or built-in value applies. FPS cap and VSync changes take effect immediately. The performance panel refreshes its statistics and text layout at most four times per second while timing collection continues every frame.
 
-Render time measures CPU elapsed time around camera, world and HUD rendering. Simulation time includes any wait for the worker pool. The displayed world draw-call counters are batch submissions for terrain, dropped items and mobs. Timing collection and debug panels run after the measured render section. [TimingWindow](../app/src/org/AngelosAura/app/runtime/TimingWindow.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [DebugPopups](../app/src/org/AngelosAura/app/runtime/DebugPopups.java)
+Render time measures CPU elapsed time around camera follow, world drawing, and the HUD. The simulation timer also covers gameplay input and waiting for worker tasks, or transition processing on a fade frame. The displayed world draw-call counters are batch submissions for terrain, drops, and mobs. Timing collection, debug panels, and the fade overlay run after the measured render section. [TimingWindow](../app/src/org/AngelosAura/app/runtime/TimingWindow.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [DebugPopups](../app/src/org/AngelosAura/app/runtime/DebugPopups.java)
 
 The [Village frame pacing investigation](03-frame-pacing.md) compares callback intervals with terrain submission, simulation, and buffer swap timings and explains how to capture these intervals with Java Flight Recorder.
 
-Run `./run test` from the repository root with JDK 25. The JUnit suites cover variable frame durations and stall capping, worker synchronization, inventory insertion and drops, movement invariants, camera bounds and easing behavior, configuration validation, Aseprite decoding against PNG exports, and timing-window eviction and percentile rank. The terrain shader and fullscreen behavior can be exercised through the desktop launcher. See the [test sources](../app/test/org/AngelosAura/app) and [build and launch commands](../README.md#build).
+Run `./run test` from the repository root with JDK 25. JUnit covers frame-duration capping, worker synchronization, inventory drops, combat, hitboxes and collision sweeps, teleports, depth ordering, camera behavior, configuration validation, Aseprite decoding and playback, and timing-window statistics. The terrain shader and fullscreen behavior can be exercised through the desktop launcher. [Test sources](../app/test/org/AngelosAura/app) · [Build and launch commands](../README.md#build)

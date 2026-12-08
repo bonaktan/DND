@@ -3,6 +3,7 @@ package org.AngelosAura.app.presentation.map;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -10,10 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.maps.objects.RectangleMapObject;
 import com.badlogic.gdx.maps.tiled.TiledMap;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer.Cell;
 import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
+import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
+import com.badlogic.gdx.math.Rectangle;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -27,10 +31,104 @@ import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.mob.Cat;
 import org.junit.jupiter.api.Test;
 
+/** Exercises authored map collision, depth ordering, melee visibility, and transitions without a graphics context. */
 class MapCollisionTest {
     private static final Path ASSETS = Path.of(System.getProperty("dnd.assets"));
     private static final float STEP = 0.25f;
 
+    /** Checks that scenery shares the authored trunk depth and sorts from far to near. */
+    @Test
+    void villageTreesShareOneDepthPerTrunkAndSortFromBackToFront() {
+        var assets = GameAssets.load(ASSETS, "village2");
+        var map = new GeometryMapLoader().load(assets.map());
+        var depths = MapRenderer.findDepthLayers(map);
+        assertEquals(3, depths.size());
+        float previousDepth = Float.POSITIVE_INFINITY;
+        for (var depth : depths) {
+            assertTrue(depth.y() < previousDepth);
+            previousDepth = depth.y();
+            var layer = assertInstanceOf(TiledMapTileLayer.class, map.getLayers().get(depth.index()));
+            int bottom = (int) Math.floor(depth.y());
+            int cells = 0;
+            for (int row = 0; row < layer.getHeight(); row++) {
+                for (int column = 0; column < layer.getWidth(); column++) {
+                    if (layer.getCell(column, row) != null) {
+                        assertTrue(row >= bottom && row <= bottom + 3);
+                        cells++;
+                    }
+                }
+            }
+            assertEquals(16, cells);
+        }
+    }
+
+    /** Verifies that a layer is retained when offset art extends into the camera view. */
+    @Test
+    void depthLayerRemainsVisibleWhenOffsetArtOverhangsItsTile() {
+        int tileSize = 24;
+        var map = new TiledMap();
+        map.getProperties().put("height", 4);
+        map.getProperties().put("tilewidth", tileSize);
+        map.getProperties().put("tileheight", tileSize);
+        var layer = new TiledMapTileLayer(4, 4, tileSize, tileSize);
+        layer.getProperties().put("depthY", 2 * tileSize);
+        layer.setOffsetX(12f);
+        layer.setOffsetY(6f);
+        var tile =
+                new StaticTiledMapTile(
+                        new TextureRegion() {
+                            /** Supplies the overhanging art's width for bounds calculation. */
+                            @Override
+                            public int getRegionWidth() {
+                                return 2 * tileSize;
+                            }
+
+                            /** Supplies the overhanging art's height for bounds calculation. */
+                            @Override
+                            public int getRegionHeight() {
+                                return 3 * tileSize;
+                            }
+                        });
+        tile.setOffsetX(6f);
+        tile.setOffsetY(12f);
+        layer.setCell(1, 1, new Cell().setTile(tile));
+        map.getLayers().add(layer);
+
+        var depth = MapRenderer.findDepthLayers(map).getFirst();
+        assertTrue(depth.visibleIn(new Rectangle(3.5f, 4f, 0.125f, 0.125f)));
+        assertFalse(depth.visibleIn(new Rectangle(3.5f, 0f, 0.125f, 0.125f)));
+
+        layer.setParallaxX(0.5f);
+        var parallaxDepth = MapRenderer.findDepthLayers(map).getFirst();
+        assertTrue(parallaxDepth.visibleIn(new Rectangle(3.5f, 0f, 0.125f, 0.125f)));
+    }
+
+    /** Checks that solid terrain blocks attacks from either side of a wall. */
+    @Test
+    void terrainBlocksMeleeDamageInBothDirections() {
+        var assets = GameAssets.load(ASSETS, "village");
+        var map = new GeometryMapLoader().load(assets.map());
+        var layer = (TiledMapTileLayer) map.getLayers().get("Terrain Base");
+        var spawn = assets.skeletonSpawn().tile();
+        var entry = new MapTeleport.Tile(spawn.x() - 1, spawn.y());
+        var tile = new StaticTiledMapTile(layer.getCell(entry.x(), entry.y()).getTile().getTextureRegion());
+        tile.getObjects().add(new RectangleMapObject(24f, 0f, 1f, 32f));
+        layer.setCell(entry.x(), entry.y(), new Cell().setTile(tile));
+        var session = new GameSession(100, 100, new GameTuning(), assets, TileCollisions.from(map));
+        var skeleton = session.mobs().getLast();
+        session.arriveAt(entry);
+        session.inventory().selectItem(2);
+
+        session.update(1, 0, true, 0.01f, null);
+        for (int i = 0; i < 8; i++) {
+            session.update(0, 0, STEP);
+        }
+
+        assertEquals(skeleton.maxHealth(), skeleton.health());
+        assertEquals(session.player().maxHealth(), session.player().health());
+    }
+
+    /** Verifies that shore collision stops movement and rejects a drop with an overlapping footprint. */
     @Test
     void villageShoreStopsThePlayerAndBlocksOverlappingItemDrops() {
         var assets = GameAssets.load(ASSETS, "village");
@@ -63,12 +161,12 @@ class MapCollisionTest {
 
         var item = new Item(assets.startingItem(), true);
         assertTrue(session.inventory().addItem(item));
-        session.inventory().selectItem(2);
+        session.inventory().selectItem(3);
         session.dropSelectedItem(2f, 0.25f);
         assertSame(item, session.inventory().selectedItem());
         assertTrue(session.droppedItems().isEmpty());
 
-        session.dropSelectedItem(0.25f, 0.25f);
+        session.dropSelectedItem(0.0625f, 0.25f);
         assertNull(session.inventory().selectedItem());
         var drop = session.droppedItems().getFirst();
         assertEquals(session.player().x(), drop.x());
@@ -83,6 +181,7 @@ class MapCollisionTest {
         assertEquals(drop.y(), session.player().y());
     }
 
+    /** Checks the authored maze walls and verifies that the center room can be exited. */
     @Test
     void pacmanWallsStopThePlayerButTheCenterRoomHasAnExit() {
         var assets = GameAssets.load(ASSETS, "pacman");
@@ -107,6 +206,7 @@ class MapCollisionTest {
         assertTrue(session.player().y() < 12f);
     }
 
+    /** Verifies that entering the village door yields the intended destination and carries inventory across the transition. */
     @Test
     void villageDoorTriggersOnEntryAndCarriesInventoryToPacman() {
         var village = GameAssets.load(ASSETS, "village");
@@ -119,7 +219,7 @@ class MapCollisionTest {
         assertNull(session.takeTeleport());
 
         var inventory = session.inventory();
-        inventory.selectItem(2);
+        inventory.selectItem(3);
         var loot = new Item(village.startingItem(), true);
         assertTrue(inventory.addItem(loot));
         session.arriveAt(new MapTeleport.Tile(door.tile().x(), door.tile().y() - 2));
@@ -144,19 +244,20 @@ class MapCollisionTest {
         assertEquals(teleport.arrival().y(), destination.player().y());
         assertSame(inventory, destination.inventory());
         assertSame(loot, destination.inventory().selectedItem());
-        assertNull(destination.inventory().itemAt(3));
+        assertNull(destination.inventory().itemAt(4));
     }
 
+    /** Checks that Raven's authored hitbox matches its rendered scale. */
     @Test
-    void theUpperRavenRectangleCollidesAtTheRenderedScale() {
+    void ravenIdleHitboxCollidesAtTheRenderedScale() {
         var assets = GameAssets.load(ASSETS, "village");
-        assertEquals(ASSETS.resolve("textures/mobs/Raven1.png"), assets.playerTexture());
-        assertEquals(2, assets.playerHitboxes().size());
+        assertEquals(ASSETS.resolve("mobs/Raven Idle.ase"), assets.playerTexture());
+        assertEquals(1, assets.playerHitboxes().size());
+        var hitbox = assets.playerHitboxes().getFirst();
         int tileSize = 16;
         float spriteWidth = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
-        var session =
-                new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 2, tileSize));
+        var session = new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 0, tileSize));
         for (int i = 0; i < 4; i++) {
             session.update(0, -1, STEP);
         }
@@ -165,15 +266,11 @@ class MapCollisionTest {
             session.update(-1, 0, STEP);
         }
 
-        var upper =
-                assets.playerHitboxes().stream()
-                        .filter(hitbox -> hitbox.top() * spriteWidth > 2f)
-                        .findFirst()
-                        .orElseThrow();
-        // The 32-pixel water tile spans two cells here. Only the upper rectangle reaches it.
-        assertEquals(5f - upper.left() * spriteWidth, session.player().x(), 0.00001f);
+        // The 32-pixel water tile spans two cells here.
+        assertEquals(5f - hitbox.left() * spriteWidth, session.player().x(), 0.00001f);
     }
 
+    /** Verifies that the cat's waypoint movement cannot cross animated water collision. */
     @Test
     void aCatCannotEnterTheAnimatedWaterEvenWhenItIsTheOnlyWaypoint() {
         var assets = GameAssets.load(ASSETS, "village");
@@ -189,13 +286,14 @@ class MapCollisionTest {
         }
     }
 
+    /** Checks that a fast diagonal move stops at the water tile and slides along its edge. */
     @Test
     void aFastDiagonalMoveSlidesAlongAnIsolatedWaterTile() {
         var assets = GameAssets.load(ASSETS, "village");
-        var session =
-                new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2, 32));
+        var session = new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2, 32));
         var mob =
                 new Mob(0f, 2f) {
+                    /** Attempts a single large diagonal move across the test obstacle. */
                     @Override
                     protected void onSimulationStep(float seconds) {
                         moveTo(7f, 4f);
@@ -209,8 +307,8 @@ class MapCollisionTest {
         assertEquals(4f, mob.y());
     }
 
-    private static TileCollisions waterAt(
-            GameAssets assets, int columns, int rows, int x, int y, int tileSize) {
+    /** Extracts the authored animated water tile and uses it as the only obstacle in a test map. */
+    private static TileCollisions waterAt(GameAssets assets, int columns, int rows, int x, int y, int tileSize) {
         var village = new GeometryMapLoader().load(assets.map());
         var terrain = (TiledMapTileLayer) village.getLayers().get("Terrain Base");
         var water = assertInstanceOf(AnimatedTiledMapTile.class, terrain.getCell(14, 0).getTile());
@@ -222,7 +320,16 @@ class MapCollisionTest {
         return TileCollisions.from(map);
     }
 
+    /** Loads authored map geometry with size-only texture regions so tests can run without GPU textures. */
     private static final class GeometryMapLoader extends MapRenderer.RelativeTilesetMapLoader {
+        /**
+         * Loads authored map geometry without GPU textures.
+         *
+         * <p>Parses TMX and TSX definitions and uses a path-keyed hash map of size-only regions to resolve tile images.
+         *
+         * <p>Time: O(n) average and O(n^2) worst-case hash bound for n image entries, plus parsing and map construction.<br>
+         * Space: O(n) for the region index, plus the parsed definitions and map.
+         */
         TiledMap load(Path path) {
             var file = new FileHandle(path.toFile());
             root = xml.parse(file);
@@ -231,18 +338,19 @@ class MapCollisionTest {
                 var tilesetFile = getRelativeFileHandle(file, entry.getAttribute("source"));
                 for (var tile : xml.parse(tilesetFile).getChildrenByName("tile")) {
                     var image = tile.getChildByName("image");
-                    var imageFile =
-                            getRelativeFileHandle(tilesetFile, image.getAttribute("source"));
+                    var imageFile = getRelativeFileHandle(tilesetFile, image.getAttribute("source"));
                     int width = image.getIntAttribute("width");
                     int height = image.getIntAttribute("height");
                     regions.put(
                             imageFile.path(),
                             new TextureRegion() {
+                                /** Returns the image width authored in the TSX. */
                                 @Override
                                 public int getRegionWidth() {
                                     return width;
                                 }
 
+                                /** Returns the image height authored in the TSX. */
                                 @Override
                                 public int getRegionHeight() {
                                     return height;

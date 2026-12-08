@@ -7,6 +7,7 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 
+/** Wanders between randomly chosen map tiles and picks a new destination after hitting terrain. */
 public final class Cat extends Mob {
     public static final int DEFAULT_SPAWN_AREA_SIZE = 15;
 
@@ -17,6 +18,7 @@ public final class Cat extends Mob {
     private int waypointY;
     private boolean needsWaypoint;
 
+    /** Creates a cat at the chosen spawn with the supplied map bounds, tuning, and stats. */
     private Cat(int x, int y, int columns, int rows, GameTuning tuning, Stats stats) {
         super(x, y, stats);
         this.columns = columns;
@@ -26,38 +28,32 @@ public final class Cat extends Mob {
         waypointY = y;
     }
 
-    public static Cat spawnNearPlayer(
-            int playerX, int playerY, int columns, int rows, GameTuning tuning) {
+    /** Spawns a cat near the player using the default spawn area. */
+    public static Cat spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning) {
         return spawnNearPlayer(playerX, playerY, columns, rows, tuning, DEFAULT_SPAWN_AREA_SIZE);
     }
 
-    public static Cat spawnNearPlayer(
-            int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize) {
-        return spawnNearPlayer(
-                playerX, playerY, columns, rows, tuning, spawnAreaSize, Stats.DEFAULT);
+    /** Spawns a cat within the requested area using default stats. */
+    public static Cat spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize) {
+        return spawnNearPlayer(playerX, playerY, columns, rows, tuning, spawnAreaSize, Stats.DEFAULT);
     }
 
-    public static Cat spawnNearPlayer(
-            int playerX,
-            int playerY,
-            int columns,
-            int rows,
-            GameTuning tuning,
-            int spawnAreaSize,
-            Stats stats) {
-        return spawnNearPlayer(
-                playerX, playerY, columns, rows, tuning, spawnAreaSize, stats, MobCollisions.EMPTY);
+    /** Spawns a cat with authored stats and no terrain collision restrictions. */
+    public static Cat spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize, Stats stats) {
+        return spawnNearPlayer(playerX, playerY, columns, rows, tuning, spawnAreaSize, stats, MobCollisions.EMPTY);
     }
 
+    /**
+     * Finds an open cat spawn near the player.
+     *
+     * <p>Flattens a clamped tile window into indices, starts at a random index, and scans cyclically. Skips the player's tile when alternatives exist
+     * and returns null if it finds no spawn.
+     *
+     * <p>Time: Typically O(1) collision queries when an open tile is near the random start. Worst case O(n) queries for n tiles.<br>
+     * Space: O(1) search state, plus collision scratch.
+     */
     public static Cat spawnNearPlayer(
-            int playerX,
-            int playerY,
-            int columns,
-            int rows,
-            GameTuning tuning,
-            int spawnAreaSize,
-            Stats stats,
-            MobCollisions collisions) {
+            int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize, Stats stats, MobCollisions collisions) {
         if (spawnAreaSize < 1) {
             throw new IllegalArgumentException("Spawn area size must be positive");
         }
@@ -79,6 +75,15 @@ public final class Cat extends Mob {
         return null;
     }
 
+    /**
+     * Advances the cat along its randomly chosen waypoints.
+     *
+     * <p>Uses a scalar distance budget and one waypoint. On arrival it chooses another tile and spends the remaining budget. A blocked move defers
+     * the next choice until the following step.
+     *
+     * <p>Time: O(n) average and worst-case steering work for n attempted segments, plus collision queries.<br>
+     * Space: O(1) steering state, plus collision scratch.
+     */
     @Override
     protected void onSimulationStep(float seconds) {
         long tileCount = (long) columns * rows;
@@ -111,6 +116,14 @@ public final class Cat extends Mob {
         }
     }
 
+    /**
+     * Draws a uniformly random tile other than the excluded tile when possible.
+     *
+     * <p>Draws from a range one shorter and increments indices at or above the excluded tile to skip the gap.
+     *
+     * <p>Time: Expected O(1) for the draw and worst-case O(1) for the index mapping. The generator itself can retry.<br>
+     * Space: O(1) for the sampled index.
+     */
     private static long randomOtherTile(long tileCount, long excludedTile) {
         if (tileCount == 1) {
             return 0;

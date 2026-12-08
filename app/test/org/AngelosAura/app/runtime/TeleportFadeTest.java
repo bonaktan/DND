@@ -10,12 +10,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.AngelosAura.app.game.MapTeleport;
 import org.junit.jupiter.api.Test;
 
+/** Verifies the timing and input lock across a map transition. */
 class TeleportFadeTest {
+    /** Checks that the destination is delivered only after an opaque frame and that input stays locked until the fade clears. */
     @Test
     void switchesOnlyAfterBlackAndLocksInputThroughFadeIn() {
         var fade = new TeleportFade();
-        var teleport =
-                new MapTeleport(new MapTeleport.Tile(1, 2), "village", new MapTeleport.Tile(3, 4));
+        var teleport = new MapTeleport(new MapTeleport.Tile(1, 2), "village", new MapTeleport.Tile(3, 4));
         long start = 1L;
         assertFalse(fade.isActive());
 

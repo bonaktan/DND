@@ -12,7 +12,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.AngelosAura.app.GameTuning;
 import org.junit.jupiter.api.Test;
 
+/** Verifies viewport sizing, edge clamping, follow behavior, and live camera tuning. */
 class WorldCameraTest {
+    /** Checks that live pixel snapping changes the render center while preserving the smoothed follow center. */
     @Test
     void canTogglePixelSnappingOnARunningCamera() {
         var tuning = new GameTuning();
@@ -34,6 +36,7 @@ class WorldCameraTest {
         assertEquals(camera.centerY(), camera.y());
     }
 
+    /** Verifies that wide and tall screens expand the appropriate viewport axis. */
     @Test
     void expandsTheViewToMatchWideAndTallScreens() {
         int minColumns = CAMERA_VIEW_COLUMNS.defaultValue();
@@ -53,6 +56,7 @@ class WorldCameraTest {
         assertEquals(minRows, camera.viewRows());
     }
 
+    /** Checks that live minimum-view settings take effect without a resize event. */
     @Test
     void appliesNewMinimumsWithoutResizingTheScreen() {
         GameTuning tuning = new GameTuning();
@@ -69,6 +73,7 @@ class WorldCameraTest {
         assertEquals(tuning.get(CAMERA_VIEW_ROWS), camera.viewRows());
     }
 
+    /** Verifies that the camera stops at both horizontal map limits. */
     @Test
     void stopsPanningTowardEitherEdge() {
         int viewSize = 45;
@@ -82,6 +87,7 @@ class WorldCameraTest {
         assertEquals(farEdge, boundedCenter(mapSize, viewSize, mapSize));
     }
 
+    /** Checks that following only shifts far enough to bring the target to the deadzone edge. */
     @Test
     void pansOnlyToTheDeadzoneEdgeAndHoldsWhenTheTargetReturns() {
         var tuning = new GameTuning();
@@ -108,6 +114,7 @@ class WorldCameraTest {
         assertEquals(pannedY, camera.centerY());
     }
 
+    /** Verifies that a target returning to the deadzone halts an in-progress pan. */
     @Test
     void stopsAnInProgressPanWhenTheTargetReentersTheDeadzone() {
         var tuning = new GameTuning();
@@ -124,6 +131,7 @@ class WorldCameraTest {
         assertEquals(pannedX, camera.centerX());
     }
 
+    /** Checks that the camera centers along an axis when the map is smaller than the view. */
     @Test
     void centersMapsTooSmallToMeetTheEdgeLimit() {
         int mapSize = 2;
@@ -131,15 +139,14 @@ class WorldCameraTest {
         assertEquals(mapSize / 2f, boundedCenter(1f, 45, mapSize));
     }
 
+    /** Checks that edge padding lets the center approach a map boundary. */
     @Test
     void moreEdgePaddingLetsTheCameraGetCloserToTheEdge() {
-        assertTrue(
-                WorldCamera.boundedCenter(0f, 45, 100, 10)
-                        < WorldCamera.boundedCenter(0f, 45, 100, 0));
+        assertTrue(WorldCamera.boundedCenter(0f, 45, 100, 10) < WorldCamera.boundedCenter(0f, 45, 100, 0));
     }
 
+    /** Calculates the reference center with the default configured edge padding. */
     private static float boundedCenter(float target, int viewSize, int mapSize) {
-        return WorldCamera.boundedCenter(
-                target, viewSize, mapSize, CAMERA_PADDING_PERCENT.defaultValue());
+        return WorldCamera.boundedCenter(target, viewSize, mapSize, CAMERA_PADDING_PERCENT.defaultValue());
     }
 }

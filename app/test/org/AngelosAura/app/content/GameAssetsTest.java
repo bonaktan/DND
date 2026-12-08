@@ -13,19 +13,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/** Verifies startup validation, map selection, asset references, and authored tuning. */
 final class GameAssetsTest {
+    /** Verifies that the shipped asset definitions can be loaded through the startup path. */
     @Test
     void shippedAssetsPassStartupValidation() {
         assertDoesNotThrow(() -> GameAssets.load(Path.of(System.getProperty("dnd.assets"))));
     }
 
+    /** Checks that the configured starter item resolves both inventory and dropped artwork. */
     @Test
     void resolvesBothTexturesForTheConfiguredStartingItem() {
         Path root = Path.of(System.getProperty("dnd.assets")).toAbsolutePath().normalize();
@@ -36,6 +41,39 @@ final class GameAssetsTest {
         assertEquals(root.resolve("textures/items/Necklace-Dropped.ase"), artwork.dropped());
     }
 
+    /** Verifies that TSX animation references preserve frame order and timing. */
+    @Test
+    void resolvesMobAnimationFramesInTsxOrder(@TempDir Path root) throws IOException {
+        var shippedRoot = Path.of(System.getProperty("dnd.assets"));
+        Files.copy(GameAssets.load(shippedRoot).map(), root.resolve("level.tmx"));
+        Files.writeString(root.resolve("game.json"), "{\"map\":\"level.tmx\"}");
+        var textureDir = Files.createDirectories(root.resolve("textures/mobs"));
+        Files.copy(shippedRoot.resolve("textures/mobs/cat.png"), textureDir.resolve("cat.png"));
+        var mobs = Files.createDirectory(root.resolve("mobs"));
+        var raven = Files.copy(shippedRoot.resolve("mobs/Raven Idle.ase"), mobs.resolve("Raven Idle.ase"));
+        Files.writeString(mobs.resolve("player.json"), "{\"tileset\":\"mobs/Raven.tsx\",\"tileId\":0}");
+        Files.writeString(
+                mobs.resolve("Raven.tsx"),
+                """
+                <tileset columns="0">
+                  <tile id="0">
+                    <image source="Raven Idle.ase"/>
+                    <animation>
+                      <frame tileid="1" duration="70"/>
+                      <frame tileid="0" duration="125"/>
+                    </animation>
+                  </tile>
+                  <tile id="1"><image source="../textures/mobs/cat.png"/></tile>
+                </tileset>
+                """);
+
+        var assets = GameAssets.load(root);
+        assertEquals(raven, assets.playerTexture());
+        assertEquals(
+                List.of(new TextureFrame(textureDir.resolve("cat.png"), 70), new TextureFrame(raven, 125)), assets.mobAnimations().get("player"));
+    }
+
+    /** Checks that selecting a map applies its own cat and tuning settings. */
     @Test
     void selectedMapAppliesItsOwnOverrides(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
@@ -83,6 +121,7 @@ final class GameAssetsTest {
         assertEquals(alternateSpeed, alternate.tuning().get(CAT_SPEED));
     }
 
+    /** Verifies that the authored software frame cap and vertical sync can be set independently. */
     @Test
     void loadsSoftwareCapAndVsyncIndependently(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
@@ -104,6 +143,7 @@ final class GameAssetsTest {
         assertEquals(0, tuning.get(RENDER_FPS));
     }
 
+    /** Checks that the session uses the configured stats when spawning its player and cat. */
     @Test
     void spawnsMobsWithTheirConfiguredStats(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
@@ -131,21 +171,25 @@ final class GameAssetsTest {
         assertTrue(exception.getMessage().contains("player.json: xp:"));
 
         Files.writeString(playerConfig, "{\"level\":0}");
-        var invalidLevel =
-                assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+        var invalidLevel = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
         assertTrue(invalidLevel.getMessage().contains("player.json: level:"));
     }
 
+    /** Verifies that an invalid selection reports the available map IDs. */
     @Test
     void unknownMapReportsAvailableIds() {
         Path root = Path.of(System.getProperty("dnd.assets"));
-        var exception =
-                assertThrows(
-                        IllegalArgumentException.class, () -> GameAssets.load(root, "<missing>"));
+        var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root, "<missing>"));
         assertTrue(exception.getMessage().contains("Unknown map '<missing>'"));
-        assertTrue(exception.getMessage().contains("available maps:"));
+        String orderedMaps = "available maps: [village, testing, pacman, village2]";
+        assertTrue(exception.getMessage().contains(orderedMaps));
+
+        var assets = GameAssets.load(root).forMap("testing");
+        var runtimeException = assertThrows(IllegalArgumentException.class, () -> assets.forMap("<missing>"));
+        assertTrue(runtimeException.getMessage().contains(orderedMaps));
     }
 
+    /** Checks that an invalid map-specific setting reports the map and field. */
     @Test
     void invalidMapOverrideIdentifiesMapAndField(@TempDir Path root) throws IOException {
         Files.writeString(
@@ -157,6 +201,7 @@ final class GameAssetsTest {
         assertTrue(exception.getMessage().contains("game.json: maps.village: catSpeed:"));
     }
 
+    /** Verifies that resetting a live override reveals the authored value. */
     @Test
     void tuningResetsToAuthoredValue() {
         int authoredSpeed = PLAYER_SPEED.defaultValue() + 1;
@@ -169,6 +214,7 @@ final class GameAssetsTest {
         assertEquals(authoredSpeed, tuning.get(PLAYER_SPEED));
     }
 
+    /** Checks that an invalid mob value identifies its source file and field. */
     @Test
     void invalidMobSettingIdentifiesItsFileAndField(@TempDir Path root) throws IOException {
         Path file = Files.createDirectory(root.resolve("mobs")).resolve("cat.json");

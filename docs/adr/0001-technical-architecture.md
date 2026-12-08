@@ -3,11 +3,11 @@
 **Status:** Partially accepted
 **Date:** November 26, 2026
 **Scope:** Application architecture, development infrastructure, runtime execution, rendering, and game content.
-**Use of AI Declaration:** AI was used to create this ADR with guidance from the Technical Lead and to revise it against the repository.
+**Use of AI Declaration:** AI was used to create this ADR with guidance from the Project Lead and to revise it against the repository.
 
 ## 1. Context
 
-DND is being developed as a Java RPG. The current entry point is a command-line stub that prints “Hello World!”.
+DND is a Java desktop RPG. Its entry point loads authored assets and launches a libGDX window. The playable build includes tile collision, inventory, map transitions, and a skeleton encounter on the original Village map.
 
 The game needs dungeon generation, inventory, shortest paths, enemy prioritization, and save/load. Asset designers and gameplay balancers must be able to change art, text, encounters, and game balance without editing Java or recompiling. [Core gameplay requirements](../01-core-gameplay.md)
 
@@ -23,7 +23,8 @@ The game needs dungeon generation, inventory, shortest paths, enemy prioritizati
 | Git and GitHub | Version control and the configured `origin` remote | In use |
 | JUnit Jupiter 6.0.1 | Automated tests run on the JUnit Platform | Configured |
 | Java 25 LTS | Build toolchain and application runtime baseline | Configured |
-| Tiled | Tile map authoring | Proposed |
+| Tiled | TMX maps, TSX tilesets, collision rectangles, and render depth | In use |
+| Aseprite format | Still textures and sprite animation timelines | In use |
 | LibreSprite | Graphical asset creation | Proposed |
 
 The repository was scaffolded with `gradle init`. The build uses Kotlin DSL and resolves application dependencies from Maven Central. The application build pins its Java toolchain to JDK 25, and CI also uses JDK 25. Gradle settings configure the Foojay resolver to provision the toolchain if needed. The installed application uses the Java 25 runtime baseline.
@@ -34,37 +35,38 @@ DND currently has one Gradle subproject, `app`. Keep one subproject and give eac
 
 | Package | Responsibility |
 |---|---|
-| `runtime` | Handles application startup, input, update timing, and starting or restoring a game session. |
-| `game` | Owns the game state and rules. Contains dungeon generation, movement and pathfinding, enemy prioritization, combat, and inventory. Runs in plain Java without a window or file access. |
-| `presentation` | Draws the world, menus, and player status. Reads gameplay state and sends player actions through the runtime. |
-| `content` | Loads and validates authored files and converts them into typed, read-only definitions. Gameplay receives Java values such as enemy stats and map layouts. Presentation resolves sprite and sound IDs. |
-| `save` | Reads and writes versioned snapshots of player progress in a writable user directory. The game session owns the state after it is restored. |
+| `runtime` | Handles desktop startup, input, frame timing, and in-memory map sessions. |
+| `game` | Owns simulation state, collision queries, combat, inventory, and drops. The session can run without a graphics context. |
+| `game.content` | Validates map, mob, and item definitions and resolves authored asset references. |
+| `presentation` | Loads and draws tile maps and textures, follows the player with the camera, and draws the HUD. |
 
-In the proposed design, the runtime loads the content and passes the definitions to a new game session. During play, it turns input into commands such as move or attack. Gameplay decides whether a command is valid and is the only part that changes game state. Presentation reads and displays the result. The course algorithms can be tested directly with JUnit.
+The runtime translates input into movement, attack, and inventory actions. The session owns the rules and presentation draws the resulting state. The broader design calls for dungeon generation, pathfinding, enemy prioritization, and a save subsystem that stores versioned progress in a writable user directory. [Engine guide](../02-engine.md) · [Core gameplay](../01-core-gameplay.md)
 
 ## 4. Runtime Architecture
 
-Advance gameplay once per rendered frame using the measured frame duration. Cap the simulation update at 250 ms and discard excess time after a stall. Queue movement input until a simulation update can consume it. Render the resulting world positions directly.
+Advance gameplay once per rendered frame using the measured frame duration. Cap the simulation update at 250 ms and discard excess time after a stall. Latch movement input until a simulation step can consume it. A teleport pauses gameplay during the fade and map switch. Visited sessions stay in memory, and the player carries inventory and current health between them.
 
 ## 5. Threading and State Management
 
-When all registered mobs can update independently, the desktop runtime can split a simulation update across two workers. Each worker updates only its assigned mobs against stable settings, and the render thread waits for the update to finish before reading world state. If any mob may modify shared game state, the session updates mobs serially.
+The desktop runtime can split mob updates across two workers when a session has at least three mobs and all registrations are independent and unique. Each task updates its own range against stable settings, and the render thread waits for completion before reading world state. Other sessions update mobs serially. The skeleton's pursuit and attack logic runs after the mob updates.
 
 ## 6. Rendering Architecture
 
-Build the desktop GUI with libGDX. Use its LWJGL3 backend to open the window and render through OpenGL. Keep drawing in the presentation layer, use nearest-neighbor scaling for pixel art, and define the drawing order for map layers and sprites.
+The desktop GUI uses libGDX and its LWJGL3 backend to render through OpenGL. The orthogonal camera follows the player with a deadzone, easing, and map bounds. Terrain uses a multi-texture batch and a dedicated shader. The world renderer draws background and drops first, then interleaves scenery and actors by world Y before drawing health bars. [Camera and rendering](../02-engine.md#camera-and-rendering)
 
 ## 7. Coordinate System
 
-Use integer tile coordinates for the dungeon grid and pathfinding. Keep conversions from game coordinates to screen coordinates in the presentation layer.
+Map cells, authored spawn points, and teleport tiles use integer tile coordinates. Simulation positions and collider bounds use fractional tile units with X increasing rightward and Y upward. Presentation uses the TMX tile width to convert source pixels to world units. The proposed dungeon grid and pathfinding use integer tile coordinates.
 
 ## 8. Game Content and Assets
 
-Keep designer-controlled values and player-facing strings under `assets/`. JSON definitions hold player starting stats, enemy stats, abilities, items, dungeon settings, and encounter weights. A text catalog holds names, dialogue, and UI labels. Art and audio are referenced by stable IDs, so an asset can change without updating every enemy or item that uses it.
+The current `assets/` schema defines map selection and camera and display tuning in `game.json`, actor settings in `mobs/`, and item artwork and drop permissions in `data/items/`. Map configs can also define skeleton spawns and transitions. TMX and TSX files provide authored maps, hitboxes, depth markers, and animation frames. Files can reference ordinary image textures or Aseprite still images and animations. [Asset guide](../../assets/README.md)
+
+The proposed content model adds enemy definitions, abilities, dungeon settings, encounter weights, and a catalog of names, dialogue, and UI labels. Stable content IDs allow art, text, and balance values to change independently.
 
 Java defines what a rule does. For example, a balancer can create a new ability from supported damage and poison effects and set the poison duration in data. Adding an effect that rewinds a turn requires a new rule in Java. For the first release, support the behaviors and effects needed by the game's actual encounters.
 
-An enemy file such as `assets/data/enemies/crypt-golem.json` could look like this.
+A future enemy definition such as `assets/data/enemies/crypt-golem.json` could look like this.
 
 ```json
 {
@@ -81,7 +83,7 @@ A balancer can copy that file, give the copy a new ID, tune its stats, and add i
 
 ## 9. Project Organization
 
-Keep the existing `app/src` and `app/test` source sets and the `org.AngelosAura.app.Main` entry point. The proposed layout shows the directories contributors will use when gameplay and content are added.
+The current repository uses the `app/src` and `app/test` source sets and the `org.AngelosAura.app.Main` entry point.
 
 ```text
 app/
@@ -89,33 +91,26 @@ app/
     Main.java
     runtime/
     game/
-      world/           dungeon generation, movement, and shortest paths
-      combat/          attacks and enemy prioritization
-      inventory/
+      content/         authored definitions and validation
+      mob/             player, cat, and skeleton behavior
     presentation/
-    content/
-    save/
-  test/                mirrors the source packages
+  test/                JUnit tests
 assets/
+  game.json            registered maps and tuning
+  map/                 TMX maps and map-specific JSON
+  mobs/                actor configs and sprite definitions
   data/
-    player.json        starting stats and abilities
-    enemies/
-    abilities/
     items/
-    dungeons/          generation settings and encounter pools
-  text/en.json
-  art/                 sprite mappings and artwork
-  audio/
-  maps/                authored maps, if used
+  textures/            terrain, actor, and interface artwork
 ```
 
 ## 10. Editing Content and Loading Saves
 
-Package the editable `assets/` folder in both the installed app and the release ZIP. Resolve it relative to the installation so launchers work from any working directory. Designers can edit the installed files, restart to try their changes, and bring accepted edits back into the repository's `assets/` folder. Keep field descriptions and examples beside the content.
+The installed app and release ZIP include the editable `assets/` folder. The app resolves it relative to the installation by default. Designers can edit the installed files, restart to try their changes, and bring accepted edits back into the repository's `assets/` folder. [Asset guide](../../assets/README.md)
 
-Use the same validator at startup and in `:app:check`. Catch invalid values, duplicate IDs, unsupported behaviors or effects, and missing references before creating a session. Name the file, entry, and field in each error so the contributor can fix it.
+Startup and the asset validation tests under `:app:check` use the same `GameAssets` loader. It rejects unknown or duplicate fields, invalid values, and missing referenced files, with source and field context for configuration errors. The proposed ability and save formats will need validation when implemented.
 
-Save player progress, inventory, and the generated dungeon layout separately from authored definitions. Use stable content IDs when a save refers to an enemy or item. If a required ID was removed, report it and preserve the save file. For balance changes, load the current definition and cap saved current HP at the new maximum.
+For persistent saves, the proposed design stores player progress, inventory, and the generated dungeon layout separately from authored definitions. Save references use stable content IDs. If a required ID was removed, report it and preserve the save file. For balance changes, load the current definition and cap saved current HP at the new maximum.
 
 ## 11. Performance and Resource Management
 
@@ -123,11 +118,11 @@ Load resources at startup or when entering a map and reuse them during play. Mea
 
 ## 12. Testing and Observability
 
-Gradle runs JUnit tests from `app/test`. Test dungeon generation, pathfinding, enemy priority, combat, and inventory without opening a window. Use small content fixtures to test validation and save loading.
+Gradle runs JUnit tests from `app/test`, including content validation, movement, collision, combat, inventory, teleports, and animation decoding. Dungeon generation, pathfinding, enemy priority, and save loading should follow the same approach as they are implemented.
 
-For the first playable slice, connect one generated room, one enemy, one attack, one sprite, and one name. Verify in the installed build that a designer can edit HP, replace the sprite, change the name, and add a second enemy to the encounter pool. Check that an invalid sprite reference identifies the file and field to fix.
+For a future generated encounter, verify in the installed build that a designer can edit health, replace the sprite, change the displayed name, and add another enemy to the encounter pool. An invalid sprite reference should identify the file and field to fix.
 
-Runtime diagnostics are proposed for frames and updates per second, frame and simulation duration, heap usage, active object counts, and rendering statistics. Keep diagnostics separate from authoritative gameplay logic.
+The runtime exposes frame, simulation, and rendering timings, world batch submission counts, environment information, and live tuning. JFR records phase durations and the gap between callbacks when the frame event is enabled. Diagnostics stay separate from authoritative gameplay logic. [Diagnostics](../02-engine.md#diagnostics-and-verification) · [Frame pacing](../03-frame-pacing.md)
 
 ## 13. Alternatives and Deferred Technologies
 
@@ -138,7 +133,7 @@ Runtime diagnostics are proposed for frames and updates per second, frame and si
 | Dependency injection framework | Not required |
 | Microservice architecture | Not required |
 | Multithreaded rendering | Not required |
-| Custom shader pipeline | Deferred |
+| Custom terrain shader | In use for multi-texture terrain batching |
 | Advanced asset streaming | Deferred |
 | Object pooling | Subject to profiling |
 
@@ -161,10 +156,10 @@ Deferred technologies may be reconsidered if subsequent technical requirements j
 
 One Gradle subproject keeps the build and release process together. The package boundaries let gameplay rules run independently of the desktop backend. Editable content adds a file format and an ID convention that code and content authors share. Validation catches mistakes before they reach a playtest or release.
 
-Gameplay advances in frame-sized increments. The cap bounds the time advanced after a stall, and movement rules must handle any duration up to that cap. A dedicated world renderer will need an explicit draw order, and preloading shared assets will add startup work and increase memory use.
+Gameplay advances in frame-sized increments. The cap bounds the time advanced after a stall, and movement rules must handle any duration up to that cap. The world renderer owns draw order and graphics resources. Shared assets trade startup or map-entry work and memory for reuse during play.
 
 ## 16. Decision Status
 
-Java is required. Variable-timestep simulation and a desktop GUI using libGDX, LWJGL3, and OpenGL are accepted. The current baseline uses one Gradle app, a command-line entry point, and JUnit for tests. The package layout and editable content workflow are proposed.
+Java is required. The implemented baseline uses one Gradle app, variable-timestep simulation, an editable asset directory, a desktop GUI using libGDX, LWJGL3, and OpenGL, and JUnit tests.
 
-The game virtual resolution, tile and sprite dimensions, and camera behavior remain undecided. Hardware compatibility and gameplay performance still need validation.
+The shipped maps supply their tile dimensions, the world uses a fixed source width for player and cat sprites, and the camera adapts its viewport to the display aspect ratio and authored minimums. Dungeon generation, shortest paths, enemy prioritization, persistent saves, and broader hardware validation remain planned work.

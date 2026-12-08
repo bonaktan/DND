@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.AngelosAura.app.GameTuning;
 import org.junit.jupiter.api.Test;
 
+/** Verifies acceleration, deceleration, direction normalization, and motion at map bounds. */
 class PlayerTest {
+    /** Checks that diagonal normalization keeps travel distance equal to cardinal movement. */
     @Test
     void diagonalAndCardinalMovementCoverTheSameDistance() {
         var cardinal = new Player(15, 10, 30, 20, new GameTuning());
@@ -22,12 +24,10 @@ class PlayerTest {
 
         assertTrue(cardinal.x() > startX);
         assertEquals(startY, cardinal.y());
-        assertEquals(
-                cardinal.x() - startX,
-                Math.hypot(diagonal.x() - startX, diagonal.y() - startY),
-                0.00001);
+        assertEquals(cardinal.x() - startX, Math.hypot(diagonal.x() - startX, diagonal.y() - startY), 0.00001);
     }
 
+    /** Checks the velocity ramp, full-speed travel, and coasting after release. */
     @Test
     void acceleratesToTopSpeedAndCoastsToAStop() {
         var tuning = new GameTuning();
@@ -56,6 +56,7 @@ class PlayerTest {
         assertEquals(stoppedX, player.x());
     }
 
+    /** Verifies that changing input direction reverses velocity through the acceleration ramp. */
     @Test
     void retainsMomentumWhenReversingDirection() {
         var tuning = new GameTuning();
@@ -70,6 +71,7 @@ class PlayerTest {
         assertEquals(reversalX, player.x(), 0.00001f);
     }
 
+    /** Checks that motion stops at a map limit and can resume inward from rest. */
     @Test
     void clampsMovementToTheMapEdges() {
         var player = new Player(2, 1, 4, 3, new GameTuning());
@@ -91,6 +93,7 @@ class PlayerTest {
         assertEquals(0f, player.y());
     }
 
+    /** Sets directional input and advances the player by one test step. */
     private static void step(Player player, int dx, int dy, float seconds) {
         player.setMovementInput(dx, dy);
         player.simulateStep(seconds);

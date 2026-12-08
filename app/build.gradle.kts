@@ -53,7 +53,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 spotless {
     java {
-        googleJavaFormat().aosp()
+        googleJavaFormat("2.0.0").aosp().maxLineLength(150)
     }
 }
 

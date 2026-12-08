@@ -1,22 +1,30 @@
 # DND
 
-The [engine guide](docs/02-engine.md) explains the runtime, data structures, and algorithms. See the [asset guide](assets/README.md) for editable game content.
+DND is a single-player Java desktop RPG. The [engine guide](docs/02-engine.md) covers the runtime, data structures, and algorithms, and the [asset guide](assets/README.md) explains how to edit game content.
+
+## Play
+
+The game starts on the newer Village map (`village2`). Move with **WASD** or the **arrow keys**, use **1–8** to select an inventory slot, and press **Q** to drop the selected item if allowed. **F11** switches between fullscreen and windowed mode.
+
+## Combat
+
+Launch the original Village with `./run run --map village` on Linux or `.\run.bat run --map village` in Windows PowerShell after building. Press **2** to select the Guard Sword and **Space** to swing in a full circle. The skeleton starts east of the map center. Terrain can block melee hits in either direction. If the skeleton defeats you, you return to the map entry with full health. The door at tile `(35, 12)` leads to the Pacman map.
 
 ## Build
+
 From the project root:
 
 | Action | Linux | Windows PowerShell |
 | --- | --- | --- |
 | Build and prepare the app | `./run build` | `.\run.bat build` |
-| Release a version | Update the version and push to `main` | — |
 | Run tests | `./run test` | `.\run.bat test` |
-| Build and launch the app | `./run` | — |
-| Run the built app | `./run run` | `.\run.bat` or `.\run.bat run` |
+| Build and launch the app | `./run` | `.\run.bat` |
+| Run the built app | `./run run` | `.\run.bat run` |
 | Show help | `./run --help` | `.\run.bat --help` |
 
-Use JDK 25 to build and test. The repository launchers apply Spotless formatting before either command. To start an existing build, a Java 25 runtime is sufficient. Point `JAVA_HOME` at the runtime folder or make `java` available on `PATH`. Use `./run` to build and launch on Linux. On Windows, run `build` before launching from a fresh checkout or after changing the source. `-h` also shows help.
+Use JDK 25 to build and test. The repository launchers apply Spotless formatting before either command. To start an existing build, a Java 25 runtime is sufficient. Point `JAVA_HOME` at the runtime folder or make `java` available on `PATH`. `-h` also shows help.
 
-On Linux, arguments after `./run run` are passed to the app. On Windows, pass application arguments directly to `app\build\install\app\bin\app.bat`.
+Both wrappers pass arguments after `run` to the installed app.
 
 ## Pre-commit Java formatting
 
@@ -26,8 +34,10 @@ The hook runs Spotless on staged Java sources and stages any formatting fixes. I
 
 ## CI and releases
 
-GitHub Actions runs Java compiler linting, Spotless formatting checks, and JUnit tests on Ubuntu for pushes to `main`, pull requests, and release tags. After the Ubuntu job succeeds, the Windows and macOS jobs run the same checks and build the desktop distribution. Run the checks locally with `./gradlew :app:check` and apply Java formatting with `./gradlew :app:spotlessApply`. CI uses JDK 25.
+GitHub Actions runs Java compiler linting, Spotless formatting checks, and JUnit tests on Ubuntu for pushes to `main`, pull requests, and release tags. After the Ubuntu job succeeds, the Windows and macOS jobs run the build and checks. Pushes to `main` also generate Javadoc and publish the Wiki's API Reference. Run the checks locally with `./gradlew :app:check`, apply Java formatting with `./gradlew :app:spotlessApply`, or generate HTML docs with `./gradlew :app:javadoc`. CI uses JDK 25.
 
 To release, change the `version` assignment in `app/build.gradle.kts` to a newer SemVer 2.0.0 version and push the change to `main`. After all platform checks pass, CI compares the version against published GitHub releases, creates a matching tag on the verified commit, and publishes the distribution. Draft releases are excluded from the comparison. If a tag already exists, automatic publication stops rather than moving it.
 
-Manually pushed release tags still run the release workflow. If CI already passed on `main` for the exact tagged commit, the release reuses that result. Otherwise, the tag runs verification on all three platforms. Releases include `DND.zip`; a version such as `1.2.3-rc.1` publishes a prerelease. If publication fails after the tag is created, inspect the tag and workflow logs before completing the release manually.
+For a tagged release, `./run release` or `.\run.bat release` can commit the version bump, create the tag, and push both. The helper requires Python 3, an authenticated GitHub CLI, and a local `main` that matches `origin/main` with no staged changes.
+
+Manually pushed release tags must match the Gradle application version and point to a commit already reachable from `main`. If CI already passed on `main` for the exact tagged commit, the release reuses that result. Otherwise, the tag runs verification on all three platforms. Releases include `DND.zip`. A version such as `1.2.3-rc.1` publishes a prerelease. If publication fails after the tag is created, inspect the tag and workflow logs before completing the release manually.

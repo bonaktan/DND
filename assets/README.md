@@ -3,16 +3,18 @@
 Edit the JSON files in the assets folder used by your launcher, then restart
 the game to apply your changes. For an installed build, this is the `assets/`
 folder alongside `bin/` and `lib/`. Gradle's `:app:run` uses the repository
-copy. Backspace in the Shift+F3 tuning panel restores the value loaded at startup.
+copy. Backspace in the Shift+F3 tuning panel clears the live override and
+restores the current map's authored value or the built-in default.
 
 | File | Editable properties |
 | --- | --- |
 | `game.json` | `startMap` and `maps`, camera follow time (50–2000 ms), easing power (1–8), deadzone and edge padding (0–50 percent each), pixel snapping (0 or 1), minimum view columns and rows (1–120 each), `renderFps` (0–240, with 0 disabling the software cap), and `renderVsync` (0 or 1, defaults to 1). |
-| `mobs/player.json` | `texture`, `speed` (1–30 tiles/s), `acceleration` and `deceleration` (1–100 tiles/s² each). |
+| `mobs/player.json` | `texture`, `startingItem`, `speed` (1–30 tiles/s), `acceleration` and `deceleration` (1–100 tiles/s² each). |
 | `mobs/cat.json` | `texture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
 
-Paths are relative to the assets root. Numeric values are integers. Omitted
-fields or files use the built-in defaults. Both mob files accept optional
+JSON asset paths are relative to the assets root. Numeric values are
+integers. Optional settings use their defaults when omitted, and required
+asset references must resolve to readable files. Both mob files accept optional
 `health` and `xp` fields for the mob's starting values. Each accepts a
 nonnegative 32-bit integer. Health defaults to 100 and XP defaults to 0.
 Both mob files also accept a positive integer `level`, which defaults to 1.
@@ -24,37 +26,62 @@ A mob with no rectangles uses a one-tile collision box. See
 [player.json](mobs/player.json) for the Raven tileset example.
 
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
-`tmx` path. Set `startMap` to the default ID. To choose a map for one launch,
-run `./run run --map testing` or pass `--map testing` to the installed launcher.
+`tmx` path. Set `startMap` to the default ID. The shipped default is
+`village2`. The skeleton encounter and door to Pacman are on the original
+`village` map. To open it directly, run `./run run --map village` or pass
+`--map village` to the installed launcher.
 Older files with a single top-level `map` path still load as `village`.
 
 Each map can set `spawnCat` to `false`, or override the cat's movement speed
 with `catSpeed` and spawn area side length with `catSpawnAreaSize`. Maps that
 omit these fields spawn a cat using the defaults from `mobs/cat.json`.
 
+To make terrain solid, add unrotated rectangles to the tile definition in
+Tiled's Tile Collision Editor, then place the tile on a map layer. The
+collision geometry follows the tile placement, cell transforms, and render
+offsets. These rectangles also block melee paths and can prevent an item drop
+whose artwork footprint overlaps them.
+
 To add teleports, set `config` on the source map's entry in `game.json` to a
 JSON file under `assets/`. Its `teleports` array lists a walkable source tile
 (`x`, `y`), a destination map ID (`targetMap`), and an arrival tile (`targetX`,
 `targetY`). Coordinates start at `(0, 0)` in the bottom-left corner of each map.
-The player must walk onto the source tile to activate it. A player who arrives
-on a teleport tile can walk off and back on to activate it. If an arrival tile
-is obstructed, the game uses the nearest tile where the player fits.
+The player activates a trigger when the center of their anchor tile enters
+it. A player who arrives inside a trigger can walk off and back on to activate
+it. If the arrival is obstructed, the game uses the nearest tile where the
+player fits. Inventory and current health carry between maps. Drops and mobs
+belong to the map where they appeared.
 
 The door at `(35, 12)` in [the Village map](map/TheVillage.tmx) leads to
 Pacman. See [village.json](map/village.json) for its definition.
 
-Map image sources and mob texture paths can point directly to `.ase` or
-`.aseprite` files. The game loads the first frame of RGB or grayscale sprites
-with flat, normal image layers. It composites visible layers using their cel
-and layer opacity.
+The same map config can set a `skeleton` with `x` and `y` tile coordinates
+and a `texture` path for its idle sheet.
 
-Use PNG exports for maps you edit in Tiled. The Village tileset already points
-to PNG exports alongside the original Aseprite files.
+To make a tree occlude mobs, place all of its tiles on a single top-level
+Tiled layer and give that layer an integer `depthY` property. Set it to the
+trunk's ground contact in pixels measured down from the top of the map,
+before any layer offset. The game draws the tree and mobs from back to front
+using that point for the tree and the bottom of each mob sprite for the mob.
+
+Map images and sprite textures can point directly to `.ase` or `.aseprite`
+files. The game loops multi-frame sprites automatically using the frame
+durations in the file. A tag spanning the entire timeline sets the playback
+direction, including ping-pong. The supported sprites use RGB or grayscale
+with flat, normal image layers.
+
+A Tiled `<animation>` on a `.tsx` tile takes precedence over embedded sprite
+animation. The game uses the listed tile IDs and durations for map tiles and
+mobs configured with `tileset` and `tileId`. Each explicit animation frame
+uses the first image of its referenced file. In an external collection of
+images, image paths resolve relative to the TSX.
 
 ## Items
 
 Each JSON file in `data/items/` defines one item. Its filename without `.json`
 is the stable item ID. Set `inventoryTexture` and `droppedTexture` to paths
-relative to the assets folder. Set `droppable` to `true` to allow dropping; it defaults to `false`.
+relative to the assets folder. Set `droppable` to `true` to allow dropping.
+It defaults to `false`.
 See [necklace.json](data/items/necklace.json) for an example.
 The optional `startingItem` in `mobs/player.json` refers to an item ID.
+The player also starts with the Guard Sword when `guard-sword.json` is present.
