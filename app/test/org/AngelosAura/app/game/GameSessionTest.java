@@ -34,9 +34,7 @@ class GameSessionTest {
         var session = new GameSession(100, 100, new GameTuning(), assets);
 
         assertEquals(assets.startingItem(), session.inventory().selectedItem().id());
-        assertEquals(
-                assets.items().get(assets.startingItem()).droppable(),
-                session.inventory().selectedItem().droppable());
+        assertEquals(assets.items().get(assets.startingItem()).droppable(), session.inventory().selectedItem().droppable());
         assertEquals(3, session.mobs().size());
         assertEquals("guard-sword", session.inventory().itemAt(2).id());
         assertInstanceOf(Skeleton.class, session.mobs().getLast());
@@ -45,10 +43,7 @@ class GameSessionTest {
         }
     }
 
-    /**
-     * Verifies that a sword swing hits skeletons in circular reach across different facing
-     * directions.
-     */
+    /** Verifies that a sword swing hits skeletons in circular reach across different facing directions. */
     @Test
     void swordHitsAllSkeletonsInReachRegardlessOfFacing() {
         var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
@@ -79,15 +74,11 @@ class GameSessionTest {
         }
 
         assertEquals(0, skeleton.health());
-        assertEquals(
-                List.of(outOfReach),
-                session.mobs().stream().filter(Skeleton.class::isInstance).toList());
+        assertEquals(List.of(outOfReach), session.mobs().stream().filter(Skeleton.class::isInstance).toList());
         assertTrue(session.player().health() > 0);
     }
 
-    /**
-     * Checks that the skeleton damages the player and that defeat restores health at the map entry.
-     */
+    /** Checks that the skeleton damages the player and that defeat restores health at the map entry. */
     @Test
     void skeletonDealsDamageAndDefeatRestoresThePlayerAtTheMapEntry() {
         var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
@@ -119,22 +110,12 @@ class GameSessionTest {
         assertEquals(skeleton.maxHealth(), skeleton.health());
     }
 
-    /**
-     * Verifies that the starting necklace honors the drop permission loaded from its definition.
-     */
+    /** Verifies that the starting necklace honors the drop permission loaded from its definition. */
     @Test
     void startingNecklaceUsesConfiguredDroppableFlag() {
         var path = Path.of("unused");
         var assets =
-                new GameAssets(
-                        path,
-                        path,
-                        path,
-                        false,
-                        1,
-                        Map.of("necklace", new GameAssets.ItemArtwork(path, path, true)),
-                        "necklace",
-                        Map.of());
+                new GameAssets(path, path, path, false, 1, Map.of("necklace", new GameAssets.ItemArtwork(path, path, true)), "necklace", Map.of());
         var session = new GameSession(31, 21, new GameTuning(), assets);
 
         session.dropSelectedItem();
@@ -154,11 +135,7 @@ class GameSessionTest {
         session.dropSelectedItem();
 
         assertNull(session.inventory().selectedItem());
-        assertEquals(
-                List.of(
-                        new GameSession.DroppedItem(
-                                item, session.player().x(), session.player().y())),
-                session.droppedItems());
+        assertEquals(List.of(new GameSession.DroppedItem(item, session.player().x(), session.player().y())), session.droppedItems());
     }
 
     /** Checks that a drop attempt leaves an undroppable item in its slot. */
@@ -227,10 +204,7 @@ class GameSessionTest {
         assertEquals(10f, session.player().y());
     }
 
-    /**
-     * Checks that a cat uses the current speed and continues moving when it reaches a waypoint with
-     * time remaining.
-     */
+    /** Checks that a cat uses the current speed and continues moving when it reaches a waypoint with time remaining. */
     @Test
     void catUsesLiveSpeedAndSpendsRemainingFrameTimeAfterTurning() {
         var tuning = new GameTuning();
@@ -306,9 +280,7 @@ class GameSessionTest {
         }
     }
 
-    /**
-     * Verifies that a small session stays on the calling thread even when workers are available.
-     */
+    /** Verifies that a small session stays on the calling thread even when workers are available. */
     @Test
     void smallIndependentSessionUpdatesOnTheCallingThread() {
         var session = new GameSession(30, 20);
@@ -349,16 +321,10 @@ class GameSessionTest {
         }
     }
 
-    /**
-     * Creates a probe that records its worker in a concurrent hash set and synchronizes with the
-     * other worker through a countdown latch.
-     */
+    /** Creates a probe that records its worker in a concurrent hash set and synchronizes with the other worker through a countdown latch. */
     private static Mob workerProbe(CountDownLatch entered, Set<Thread> threads) {
         return new Mob(0f, 0f) {
-            /**
-             * Records the current worker, waits at the latch, then moves so the caller can verify
-             * completion.
-             */
+            /** Records the current worker, waits at the latch, then moves so the caller can verify completion. */
             @Override
             protected void onSimulationStep(float seconds) {
                 threads.add(Thread.currentThread());
@@ -413,19 +379,14 @@ class GameSessionTest {
         assertEquals(reference.player().y(), player.y());
     }
 
-    /**
-     * Verifies one update per positive-duration frame and checks that time beyond the stall cap is
-     * discarded.
-     */
+    /** Verifies one update per positive-duration frame and checks that time beyond the stall cap is discarded. */
     @Test
     void advancesOncePerFrameAndDiscardsTimeBeyondTheStallCap() {
         var session = new GameSession(100, 100);
         var durations = new ArrayList<Float>();
         session.addMob(
                 new Mob(0f, 0f) {
-                    /**
-                     * Appends the step duration to the list used to verify the simulation schedule.
-                     */
+                    /** Appends the step duration to the list used to verify the simulation schedule. */
                     @Override
                     protected void onSimulationStep(float seconds) {
                         durations.add(seconds);

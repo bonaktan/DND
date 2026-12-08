@@ -31,10 +31,7 @@ import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.mob.Cat;
 import org.junit.jupiter.api.Test;
 
-/**
- * Exercises authored map collision, depth ordering, melee visibility, and transitions without a
- * graphics context.
- */
+/** Exercises authored map collision, depth ordering, melee visibility, and transitions without a graphics context. */
 class MapCollisionTest {
     private static final Path ASSETS = Path.of(System.getProperty("dnd.assets"));
     private static final float STEP = 0.25f;
@@ -50,8 +47,7 @@ class MapCollisionTest {
         for (var depth : depths) {
             assertTrue(depth.y() < previousDepth);
             previousDepth = depth.y();
-            var layer =
-                    assertInstanceOf(TiledMapTileLayer.class, map.getLayers().get(depth.index()));
+            var layer = assertInstanceOf(TiledMapTileLayer.class, map.getLayers().get(depth.index()));
             int bottom = (int) Math.floor(depth.y());
             int cells = 0;
             for (int row = 0; row < layer.getHeight(); row++) {
@@ -115,9 +111,7 @@ class MapCollisionTest {
         var layer = (TiledMapTileLayer) map.getLayers().get("Terrain Base");
         var spawn = assets.skeletonSpawn().tile();
         var entry = new MapTeleport.Tile(spawn.x() - 1, spawn.y());
-        var tile =
-                new StaticTiledMapTile(
-                        layer.getCell(entry.x(), entry.y()).getTile().getTextureRegion());
+        var tile = new StaticTiledMapTile(layer.getCell(entry.x(), entry.y()).getTile().getTextureRegion());
         tile.getObjects().add(new RectangleMapObject(24f, 0f, 1f, 32f));
         layer.setCell(entry.x(), entry.y(), new Cell().setTile(tile));
         var session = new GameSession(100, 100, new GameTuning(), assets, TileCollisions.from(map));
@@ -134,10 +128,7 @@ class MapCollisionTest {
         assertEquals(session.player().maxHealth(), session.player().health());
     }
 
-    /**
-     * Verifies that shore collision stops movement and rejects a drop with an overlapping
-     * footprint.
-     */
+    /** Verifies that shore collision stops movement and rejects a drop with an overlapping footprint. */
     @Test
     void villageShoreStopsThePlayerAndBlocksOverlappingItemDrops() {
         var assets = GameAssets.load(ASSETS, "village");
@@ -215,10 +206,7 @@ class MapCollisionTest {
         assertTrue(session.player().y() < 12f);
     }
 
-    /**
-     * Verifies that entering the village door yields the intended destination and carries inventory
-     * across the transition.
-     */
+    /** Verifies that entering the village door yields the intended destination and carries inventory across the transition. */
     @Test
     void villageDoorTriggersOnEntryAndCarriesInventoryToPacman() {
         var village = GameAssets.load(ASSETS, "village");
@@ -269,8 +257,7 @@ class MapCollisionTest {
         int tileSize = 16;
         float spriteWidth = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
-        var session =
-                new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 0, tileSize));
+        var session = new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 0, tileSize));
         for (int i = 0; i < 4; i++) {
             session.update(0, -1, STEP);
         }
@@ -303,8 +290,7 @@ class MapCollisionTest {
     @Test
     void aFastDiagonalMoveSlidesAlongAnIsolatedWaterTile() {
         var assets = GameAssets.load(ASSETS, "village");
-        var session =
-                new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2, 32));
+        var session = new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2, 32));
         var mob =
                 new Mob(0f, 2f) {
                     /** Attempts a single large diagonal move across the test obstacle. */
@@ -322,8 +308,7 @@ class MapCollisionTest {
     }
 
     /** Extracts the authored animated water tile and uses it as the only obstacle in a test map. */
-    private static TileCollisions waterAt(
-            GameAssets assets, int columns, int rows, int x, int y, int tileSize) {
+    private static TileCollisions waterAt(GameAssets assets, int columns, int rows, int x, int y, int tileSize) {
         var village = new GeometryMapLoader().load(assets.map());
         var terrain = (TiledMapTileLayer) village.getLayers().get("Terrain Base");
         var water = assertInstanceOf(AnimatedTiledMapTile.class, terrain.getCell(14, 0).getTile());
@@ -335,19 +320,14 @@ class MapCollisionTest {
         return TileCollisions.from(map);
     }
 
-    /**
-     * Loads authored map geometry with size-only texture regions so tests can run without GPU
-     * textures.
-     */
+    /** Loads authored map geometry with size-only texture regions so tests can run without GPU textures. */
     private static final class GeometryMapLoader extends MapRenderer.RelativeTilesetMapLoader {
         /**
          * Loads authored map geometry without GPU textures.
          *
-         * <p>Parses TMX and TSX definitions and uses a path-keyed hash map of size-only regions to
-         * resolve tile images.
+         * <p>Parses TMX and TSX definitions and uses a path-keyed hash map of size-only regions to resolve tile images.
          *
-         * <p>Time: O(n) average and O(n^2) worst-case hash bound for n image entries, plus parsing
-         * and map construction.<br>
+         * <p>Time: O(n) average and O(n^2) worst-case hash bound for n image entries, plus parsing and map construction.<br>
          * Space: O(n) for the region index, plus the parsed definitions and map.
          */
         TiledMap load(Path path) {
@@ -358,8 +338,7 @@ class MapCollisionTest {
                 var tilesetFile = getRelativeFileHandle(file, entry.getAttribute("source"));
                 for (var tile : xml.parse(tilesetFile).getChildrenByName("tile")) {
                     var image = tile.getChildByName("image");
-                    var imageFile =
-                            getRelativeFileHandle(tilesetFile, image.getAttribute("source"));
+                    var imageFile = getRelativeFileHandle(tilesetFile, image.getAttribute("source"));
                     int width = image.getIntAttribute("width");
                     int height = image.getIntAttribute("height");
                     regions.put(

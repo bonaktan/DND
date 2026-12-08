@@ -13,17 +13,11 @@ import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/**
- * Verifies collision contact, sliding, overlap, and spatial-grid fallbacks using small in-memory
- * maps.
- */
+/** Verifies collision contact, sliding, overlap, and spatial-grid fallbacks using small in-memory maps. */
 final class TileCollisionsTest {
     private static final int TILE_SIZE = 24;
 
-    /**
-     * Checks that the first obstacle wins in either travel direction and that a diagonal movement
-     * preserves its free axis.
-     */
+    /** Checks that the first obstacle wins in either travel direction and that a diagonal movement preserves its free axis. */
     @Test
     void findsTheFirstContactInEitherDirectionAndStillSlides() {
         var layer = new TiledMapTileLayer(12, 12, TILE_SIZE, TILE_SIZE);
@@ -35,20 +29,15 @@ final class TileCollisionsTest {
         var collisions = collisionsFor(layer);
         var point = collisions.forMob(List.of(new TileCollisions.Hitbox(0f, 0f, 0f, 0f)));
 
-        assertEquals(
-                new TileCollisions.Position(4f, 3.25f), point.move(-1f, 3.25f, 10f, 3.25f, null));
-        assertEquals(
-                new TileCollisions.Position(8f, 3.25f), point.move(10f, 3.25f, -1f, 3.25f, null));
+        assertEquals(new TileCollisions.Position(4f, 3.25f), point.move(-1f, 3.25f, 10f, 3.25f, null));
+        assertEquals(new TileCollisions.Position(8f, 3.25f), point.move(10f, 3.25f, -1f, 3.25f, null));
         assertEquals(new TileCollisions.Position(4f, 4.5f), point.move(1f, 2f, 7f, 4.5f, null));
         assertTrue(collisions.overlaps(3.75f, 3.25f, 0.5f, 0.5f));
         assertFalse(collisions.overlaps(3.5f, 3.25f, 0.5f, 0.5f));
         assertTrue(collisions.forMob(List.of()).blocks(-0.25f, 0.25f));
     }
 
-    /**
-     * Verifies collision queries that fall back to the full rectangle list because the shape or
-     * query spans too many buckets.
-     */
+    /** Verifies collision queries that fall back to the full rectangle list because the shape or query spans too many buckets. */
     @Test
     void stillChecksAnOversizedRectangleAndAQuerySpanningManyBuckets() {
         var layer = new TiledMapTileLayer(12, 12, TILE_SIZE, TILE_SIZE);
@@ -71,9 +60,7 @@ final class TileCollisionsTest {
         return TileCollisions.from(map);
     }
 
-    /**
-     * Creates a tile with an authored rectangle and fixed image dimensions for geometry-only tests.
-     */
+    /** Creates a tile with an authored rectangle and fixed image dimensions for geometry-only tests. */
     private static StaticTiledMapTile solidTile(int width) {
         var tile =
                 new StaticTiledMapTile(

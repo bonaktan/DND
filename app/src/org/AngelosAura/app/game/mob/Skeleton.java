@@ -11,17 +11,14 @@ public final class Skeleton extends Mob {
         super(x, y, new Stats(60, 0));
     }
 
-    /**
-     * Leaves movement to the session's combat step so the chase uses updated player coordinates.
-     */
+    /** Leaves movement to the session's combat step so the chase uses updated player coordinates. */
     @Override
     protected void onSimulationStep(float seconds) {}
 
     /**
      * Moves the skeleton toward the target while respecting the stopping distance.
      *
-     * <p>Normalizes the direction to the target and caps travel by the step's speed budget and the
-     * remaining distance to the stopping point.
+     * <p>Normalizes the direction to the target and caps travel by the step's speed budget and the remaining distance to the stopping point.
      *
      * <p>Time: O(1) average and worst-case steering work, plus collision resolution.<br>
      * Space: O(1) steering state, plus collision scratch.

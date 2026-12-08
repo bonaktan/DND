@@ -35,11 +35,11 @@ final class DebugPopups implements Disposable {
     /**
      * Displays frame, simulation, and rendering diagnostics.
      *
-     * <p>Refreshes three timing snapshots and the performance glyph layout at most four times per
-     * second after first drawing. Other frames reuse the existing layout.
+     * <p>Refreshes three timing snapshots and the performance glyph layout at most four times per second after first drawing. Other frames reuse the
+     * existing layout.
      *
-     * <p>Time: O(n^2) average and worst-case bound on refresh for n timing samples, dominated by
-     * percentile sorting. Between refreshes, drawing visits only the existing glyphs.<br>
+     * <p>Time: O(n^2) average and worst-case bound on refresh for n timing samples, dominated by percentile sorting. Between refreshes, drawing
+     * visits only the existing glyphs.<br>
      * Space: O(n) for timing snapshot scratch and O(1) for the bounded display text.
      */
     void renderPerformance(
@@ -50,12 +50,9 @@ final class DebugPopups implements Disposable {
             int terrainDrawCalls,
             int droppedItemDrawCalls,
             int mobDrawCalls) {
-        if (performanceLayout.runs.isEmpty()
-                || now - lastPerformanceRefresh >= PERFORMANCE_REFRESH_NANOS) {
+        if (performanceLayout.runs.isEmpty() || now - lastPerformanceRefresh >= PERFORMANCE_REFRESH_NANOS) {
             text.setLength(0);
-            text.append("FPS: ")
-                    .append(Gdx.graphics.getFramesPerSecond())
-                    .append(" | Timings over 1s");
+            text.append("FPS: ").append(Gdx.graphics.getFramesPerSecond()).append(" | Timings over 1s");
             appendTiming("Frame interval", frameIntervals.statistics());
             appendTiming("Render time", renderTimes.statistics());
             appendTiming("Simulation time", simulationTimes.statistics());
@@ -74,61 +71,30 @@ final class DebugPopups implements Disposable {
         renderPanel(performanceLayout, 0, PERFORMANCE_PANEL_HEIGHT);
     }
 
-    /**
-     * Displays player and camera coordinates, map dimensions, and viewport dimensions below any
-     * performance panel.
-     */
-    void renderEnvironment(
-            float playerX,
-            float playerY,
-            WorldCamera camera,
-            int columns,
-            int rows,
-            boolean belowPerformance) {
+    /** Displays player and camera coordinates, map dimensions, and viewport dimensions below any performance panel. */
+    void renderEnvironment(float playerX, float playerY, WorldCamera camera, int columns, int rows, boolean belowPerformance) {
         text.setLength(0);
         text.append("Player: ").append(playerX).append(", ").append(playerY).append(" tiles");
-        text.append("\nCamera: ")
-                .append(camera.x())
-                .append(", ")
-                .append(camera.y())
-                .append(" tiles");
+        text.append("\nCamera: ").append(camera.x()).append(", ").append(camera.y()).append(" tiles");
         text.append("\nMap: ").append(columns).append(" x ").append(rows).append(" tiles");
-        text.append("\nViewport: ")
-                .append(camera.viewColumns())
-                .append(" x ")
-                .append(camera.viewRows())
-                .append(" tiles");
-        renderPanel(
-                belowPerformance ? PERFORMANCE_PANEL_HEIGHT + PANEL_GAP : 0,
-                ENVIRONMENT_PANEL_HEIGHT);
+        text.append("\nViewport: ").append(camera.viewColumns()).append(" x ").append(camera.viewRows()).append(" tiles");
+        renderPanel(belowPerformance ? PERFORMANCE_PANEL_HEIGHT + PANEL_GAP : 0, ENVIRONMENT_PANEL_HEIGHT);
     }
 
     /**
      * Displays the visible live settings and their current values.
      *
-     * <p>Computes a range of array-backed list indices around the selected setting and appends the
-     * rows to a reusable text buffer.
+     * <p>Computes a range of array-backed list indices around the selected setting and appends the rows to a reusable text buffer.
      *
-     * <p>Time: O(n) average and worst-case row visits for n visible settings, plus lookups and
-     * layout.<br>
+     * <p>Time: O(n) average and worst-case row visits for n visible settings, plus lookups and layout.<br>
      * Space: O(n) for panel text and glyphs of bounded-length rows.
      */
-    void renderTuning(
-            GameTuning tuning,
-            int selectedIndex,
-            boolean belowPerformance,
-            boolean belowEnvironment) {
-        int topOffset =
-                (belowPerformance ? PERFORMANCE_PANEL_HEIGHT + PANEL_GAP : 0)
-                        + (belowEnvironment ? ENVIRONMENT_PANEL_HEIGHT + PANEL_GAP : 0);
+    void renderTuning(GameTuning tuning, int selectedIndex, boolean belowPerformance, boolean belowEnvironment) {
+        int topOffset = (belowPerformance ? PERFORMANCE_PANEL_HEIGHT + PANEL_GAP : 0) + (belowEnvironment ? ENVIRONMENT_PANEL_HEIGHT + PANEL_GAP : 0);
         var settings = GameTuning.SETTINGS;
         int availableHeight = Gdx.graphics.getHeight() - topOffset - 2 * SCREEN_MARGIN;
         float firstLineHeight = font.getCapHeight() + 2 * PANEL_PADDING;
-        int visibleRows =
-                Math.clamp(
-                        (int) ((availableHeight - firstLineHeight) / font.getLineHeight()) - 1,
-                        1,
-                        settings.size());
+        int visibleRows = Math.clamp((int) ((availableHeight - firstLineHeight) / font.getLineHeight()) - 1, 1, settings.size());
         int firstRow = Math.max(0, selectedIndex + 1 - visibleRows);
 
         text.setLength(0);
@@ -139,13 +105,9 @@ final class DebugPopups implements Disposable {
                 .append(")\nPgUp/PgDn select | -/= adjust | Backspace reset");
         for (int row = firstRow; row < firstRow + visibleRows; row++) {
             var setting = settings.get(row);
-            text.append(row == selectedIndex ? "\n> " : "\n  ")
-                    .append(setting.label())
-                    .append(": ")
-                    .append(tuning.get(setting));
+            text.append(row == selectedIndex ? "\n> " : "\n  ").append(setting.label()).append(": ").append(tuning.get(setting));
         }
-        int panelHeight =
-                (int) Math.ceil(firstLineHeight + (visibleRows + 1) * font.getLineHeight());
+        int panelHeight = (int) Math.ceil(firstLineHeight + (visibleRows + 1) * font.getLineHeight());
         renderPanel(topOffset, panelHeight);
     }
 
@@ -174,8 +136,7 @@ final class DebugPopups implements Disposable {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         int panelTop = height - SCREEN_MARGIN - topOffset;
-        float panelWidth =
-                Math.max(MIN_PANEL_WIDTH, (float) Math.ceil(panelLayout.width) + 2 * PANEL_PADDING);
+        float panelWidth = Math.max(MIN_PANEL_WIDTH, (float) Math.ceil(panelLayout.width) + 2 * PANEL_PADDING);
         HdpiUtils.glViewport(0, 0, width, height);
         batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         background.setProjectionMatrix(batch.getProjectionMatrix());

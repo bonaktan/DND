@@ -16,10 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/**
- * Verifies still images, animation timing, playback order, and malformed input using existing image
- * fixtures.
- */
+/** Verifies still images, animation timing, playback order, and malformed input using existing image fixtures. */
 final class AsepriteDecoderTest {
     /**
      * Checks the decoder's output against a known PNG export.
@@ -30,15 +27,7 @@ final class AsepriteDecoderTest {
      * Space: O(1) extra comparison state beyond the images.
      */
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "Dry-Grass-Path",
-                "Dry-Path",
-                "Grass-Block",
-                "Oak-Door",
-                "Water-Block",
-                "Water-Grass-Block"
-            })
+    @ValueSource(strings = {"Dry-Grass-Path", "Dry-Path", "Grass-Block", "Oak-Door", "Water-Block", "Water-Grass-Block"})
     void matchesExportedTexture(String name) throws IOException {
         try (var source = fixture(name + ".ase");
                 var export = fixture(name + ".png")) {
@@ -65,13 +54,9 @@ final class AsepriteDecoderTest {
     @Test
     void decodesInventorySpritesAtTheSameSize() throws IOException {
         var textures = Path.of(System.getProperty("dnd.assets"), "textures");
-        var normal =
-                AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("ui/Inventory.ase")));
-        var selected =
-                AsepriteDecoder.decode(
-                        Files.readAllBytes(textures.resolve("ui/Inventory-Selected.ase")));
-        var necklace =
-                AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("items/Necklace.ase")));
+        var normal = AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("ui/Inventory.ase")));
+        var selected = AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("ui/Inventory-Selected.ase")));
+        var necklace = AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("items/Necklace.ase")));
 
         assertEquals(normal.getWidth(), selected.getWidth());
         assertEquals(normal.getHeight(), selected.getHeight());
@@ -82,19 +67,11 @@ final class AsepriteDecoderTest {
     /** Checks that the shipped dropped necklace artwork decodes successfully. */
     @Test
     void decodesTheDroppedNecklaceSprite() throws IOException {
-        var sprite =
-                Path.of(
-                        System.getProperty("dnd.assets"),
-                        "textures",
-                        "items",
-                        "Necklace-Dropped.ase");
+        var sprite = Path.of(System.getProperty("dnd.assets"), "textures", "items", "Necklace-Dropped.ase");
         AsepriteDecoder.decode(Files.readAllBytes(sprite));
     }
 
-    /**
-     * Checks Raven's frame count and durations and compares two rasters to confirm that they
-     * differ.
-     */
+    /** Checks Raven's frame count and durations and compares two rasters to confirm that they differ. */
     @Test
     void decodesRavensIdleFramesWithTheirTiming() throws IOException {
         var path = Path.of(System.getProperty("dnd.assets"), "mobs", "Raven Idle.ase");
@@ -103,18 +80,13 @@ final class AsepriteDecoderTest {
         for (var frame : frames) {
             assertEquals(100, frame.durationMillis());
         }
-        assertFalse(
-                Arrays.equals(pixels(frames.getFirst().image()), pixels(frames.get(1).image())));
+        assertFalse(Arrays.equals(pixels(frames.getFirst().image()), pixels(frames.get(1).image())));
     }
 
-    /**
-     * Checks that ping-pong water playback reuses the decoded frames and visits each endpoint once
-     * per turn.
-     */
+    /** Checks that ping-pong water playback reuses the decoded frames and visits each endpoint once per turn. */
     @Test
     void waterLoopReversesWithoutRepeatingTheEndFrames() throws IOException {
-        var path =
-                Path.of(System.getProperty("dnd.assets"), "textures", "terrain", "Water Block.ase");
+        var path = Path.of(System.getProperty("dnd.assets"), "textures", "terrain", "Water Block.ase");
         var sprite = AsepriteDecoder.decode(Files.readAllBytes(path), true);
         var source = sprite.frames();
         var loop = sprite.playback();

@@ -4,10 +4,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Resolves simulation and display settings from live overrides, authored values, and built-in
- * defaults, in that order.
- */
+/** Resolves simulation and display settings from live overrides, authored values, and built-in defaults, in that order. */
 public final class GameTuning {
     /** Defines the range, default, and adjustment step for each setting. */
     public enum Setting {
@@ -53,8 +50,7 @@ public final class GameTuning {
         /** Checks whether an authored value is in range before narrowing it to an integer. */
         public int validate(long value) {
             if (value < minimum || value > maximum) {
-                throw new IllegalArgumentException(
-                        "expected an integer from " + minimum + " to " + maximum);
+                throw new IllegalArgumentException("expected an integer from " + minimum + " to " + maximum);
             }
             return (int) value;
         }
@@ -78,8 +74,7 @@ public final class GameTuning {
     /**
      * Installs the authored settings while retaining live overrides.
      *
-     * <p>Copies the input to an immutable map and validates every setting against its declared
-     * range before publishing the copy.
+     * <p>Copies the input to an immutable map and validates every setting against its declared range before publishing the copy.
      *
      * <p>Time: O(n) average and O(n^2) worst-case bound for copying n entries if keys collide.<br>
      * Space: O(n) for the snapshot.
@@ -93,25 +88,22 @@ public final class GameTuning {
     /**
      * Returns the effective value of a setting.
      *
-     * <p>An array-backed EnumMap holds live overrides by enum ordinal. The authored values are in
-     * an immutable map, and the enum supplies the built-in defaults.
+     * <p>An array-backed EnumMap holds live overrides by enum ordinal. The authored values are in an immutable map, and the enum supplies the
+     * built-in defaults.
      *
      * <p>Time: O(1) average, or O(n) worst case if an authored lookup probes n entries.<br>
      * Space: O(1) extra space for a lookup.
      */
     public int get(Setting setting) {
-        return overrides.getOrDefault(
-                setting, authoredValues.getOrDefault(setting, setting.defaultValue));
+        return overrides.getOrDefault(setting, authoredValues.getOrDefault(setting, setting.defaultValue));
     }
 
     /**
      * Adjusts a live setting by one configured step.
      *
-     * <p>Reads the effective value, applies the direction and range clamp, then writes to the
-     * array-backed EnumMap of overrides.
+     * <p>Reads the effective value, applies the direction and range clamp, then writes to the array-backed EnumMap of overrides.
      *
-     * <p>Time: O(1) average and O(n) worst case for the inherited lookup across n authored
-     * settings.<br>
+     * <p>Time: O(1) average and O(n) worst case for the inherited lookup across n authored settings.<br>
      * Space: O(1) for the adjustment and one override entry.
      */
     public void adjust(Setting setting, int direction) {
@@ -119,9 +111,7 @@ public final class GameTuning {
         overrides.put(setting, Math.clamp(value, setting.minimum, setting.maximum));
     }
 
-    /**
-     * Removes a live override with O(1) average and worst-case time by indexing the enum's slot.
-     */
+    /** Removes a live override with O(1) average and worst-case time by indexing the enum's slot. */
     public void reset(Setting setting) {
         overrides.remove(setting);
     }

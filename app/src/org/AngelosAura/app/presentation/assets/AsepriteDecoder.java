@@ -17,11 +17,9 @@ import java.util.zip.InflaterInputStream;
 /**
  * Decodes still images and animations from supported Aseprite files.
  *
- * <p>Little-endian buffer slices bound reads to declared blocks. Growable lists preserve frame and
- * layer order for compositing flat image layers.
+ * <p>Little-endian buffer slices bound reads to declared blocks. Growable lists preserve frame and layer order for compositing flat image layers.
  *
- * <p>Time: O(n) average and worst-case bound for scanning n chunk and tag entries, plus sorting,
- * decoding, and compositing.<br>
+ * <p>Time: O(n) average and worst-case bound for scanning n chunk and tag entries, plus sorting, decoding, and compositing.<br>
  * Space: O(n) metadata for n parsed entries, plus the source buffer and pixel storage.
  */
 final class AsepriteDecoder {
@@ -31,10 +29,7 @@ final class AsepriteDecoder {
     private static final int MAX_PIXELS = 4096 * 4096;
     private static final long MAX_ANIMATION_PIXELS = 4L * MAX_PIXELS;
 
-    /**
-     * Stores the visibility, nesting, blend mode, and opacity used to validate and composite a
-     * layer.
-     */
+    /** Stores the visibility, nesting, blend mode, and opacity used to validate and composite a layer. */
     private record Layer(boolean visible, int type, int level, int blendMode, int opacity) {}
 
     /** Pairs a cel's layer index with a slice of its authored data. */
@@ -51,11 +46,10 @@ final class AsepriteDecoder {
         /**
          * Produces frames in the timeline's playback order.
          *
-         * <p>Forward uses the original list and reverse uses its reversed view. Ping-pong appends
-         * the reversed interior frames to a growable array so each endpoint is shown once per turn.
+         * <p>Forward uses the original list and reverse uses its reversed view. Ping-pong appends the reversed interior frames to a growable array so
+         * each endpoint is shown once per turn.
          *
-         * <p>Time: O(1) average and worst case for forward or reverse and O(n) for ping-pong with n
-         * frames.<br>
+         * <p>Time: O(1) average and worst case for forward or reverse and O(n) for ping-pong with n frames.<br>
          * Space: O(1) for the list or view and O(n) for the ping-pong order.
          */
         List<Frame> playback() {
@@ -80,10 +74,7 @@ final class AsepriteDecoder {
         return decode(bytes, false).frames().getFirst().image();
     }
 
-    /**
-     * Interprets the input byte array as little-endian data and reports truncated reads as decoding
-     * errors.
-     */
+    /** Interprets the input byte array as little-endian data and reports truncated reads as decoding errors. */
     static Sprite decode(byte[] bytes, boolean animate) throws IOException {
         try {
             return decode(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), animate);
@@ -95,11 +86,11 @@ final class AsepriteDecoder {
     /**
      * Decodes the requested Aseprite frames from the source buffer.
      *
-     * <p>Validates headers, visits bounded chunk slices, and uses growable lists for layers and
-     * frames. Each frame composites its cel list using source data retained for linked cels.
+     * <p>Validates headers, visits bounded chunk slices, and uses growable lists for layers and frames. Each frame composites its cel list using
+     * source data retained for linked cels.
      *
-     * <p>Time: O(n) average and worst-case chunk dispatch and canvas allocation for n chunk and tag
-     * entries plus canvas pixels. Cel sorting and pixel processing cost extra.<br>
+     * <p>Time: O(n) average and worst-case chunk dispatch and canvas allocation for n chunk and tag entries plus canvas pixels. Cel sorting and pixel
+     * processing cost extra.<br>
      * Space: O(n) for retained images and metadata, excluding the existing input buffer.
      */
     private static Sprite decode(ByteBuffer file, boolean animate) throws IOException {
@@ -115,9 +106,7 @@ final class AsepriteDecoder {
         require(depth == 32 || depth == 16, "Aseprite texture must use RGB or grayscale");
         int framePixels = pixelCount(width, height);
         int framesToRead = animate ? frameCount : 1;
-        require(
-                (long) framePixels * framesToRead <= MAX_ANIMATION_PIXELS,
-                "Aseprite animation has too many pixels");
+        require((long) framePixels * framesToRead <= MAX_ANIMATION_PIXELS, "Aseprite animation has too many pixels");
 
         file.position(HEADER_SIZE);
         List<Layer> layers = new ArrayList<>();
@@ -134,9 +123,7 @@ final class AsepriteDecoder {
             if (chunkCount == 0xFFFF && newChunkCount != 0) {
                 chunkCount = newChunkCount;
             }
-            require(
-                    chunkCount >= 0 && chunkCount <= frame.remaining() / CHUNK_HEADER_SIZE,
-                    "Invalid Aseprite chunk count");
+            require(chunkCount >= 0 && chunkCount <= frame.remaining() / CHUNK_HEADER_SIZE, "Invalid Aseprite chunk count");
 
             List<Cel> cels = new ArrayList<>();
             for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
@@ -162,8 +149,8 @@ final class AsepriteDecoder {
     /**
      * Finds the playback direction of the full animation timeline.
      *
-     * <p>Uses a linear scan over the tag records and skips tag names by moving the byte-buffer
-     * position. Partial-range tags do not determine the full timeline's direction.
+     * <p>Uses a linear scan over the tag records and skips tag names by moving the byte-buffer position. Partial-range tags do not determine the full
+     * timeline's direction.
      *
      * <p>Time: O(n) average and worst-case bound for n tags.<br>
      * Space: O(1) for tag metadata.
@@ -188,20 +175,13 @@ final class AsepriteDecoder {
     /**
      * Composites the visible cels onto a frame's canvas.
      *
-     * <p>Stable-sorts the growable cel list by layer and looks up linked image sources in a
-     * per-frame hash map before applying source-over alpha.
+     * <p>Stable-sorts the growable cel list by layer and looks up linked image sources in a per-frame hash map before applying source-over alpha.
      *
-     * <p>Time: Typically linearithmic for sorting n unordered cels and O(n) for already ordered
-     * cels. O(n^2) bounds average and worst-case metadata work including hash collisions. Pixel
-     * work scales with the decoded and drawn area.<br>
+     * <p>Time: Typically linearithmic for sorting n unordered cels and O(n) for already ordered cels. O(n^2) bounds average and worst-case metadata
+     * work including hash collisions. Pixel work scales with the decoded and drawn area.<br>
      * Space: O(n) cel metadata and sort scratch, plus image buffers.
      */
-    private static void composite(
-            BufferedImage image,
-            List<Layer> layers,
-            List<Cel> cels,
-            List<Map<Integer, CelImage>> frameCels,
-            int bytesPerPixel)
+    private static void composite(BufferedImage image, List<Layer> layers, List<Cel> cels, List<Map<Integer, CelImage>> frameCels, int bytesPerPixel)
             throws IOException {
         var imageCels = new HashMap<Integer, CelImage>();
         var graphics = image.createGraphics();
@@ -215,9 +195,7 @@ final class AsepriteDecoder {
                 if (!layer.visible()) {
                     continue;
                 }
-                require(
-                        layer.type() == 0 && layer.blendMode() == 0,
-                        "Aseprite textures require normal image layers");
+                require(layer.type() == 0 && layer.blendMode() == 0, "Aseprite textures require normal image layers");
                 ByteBuffer data = cel.data();
                 int x = data.getShort();
                 int y = data.getShort();
@@ -261,14 +239,12 @@ final class AsepriteDecoder {
     /**
      * Converts raw or zlib-compressed cel pixels to an ARGB image.
      *
-     * <p>Reads a bounded byte array, packs RGBA or grayscale-alpha samples into an integer array,
-     * and copies it into the raster.
+     * <p>Reads a bounded byte array, packs RGBA or grayscale-alpha samples into an integer array, and copies it into the raster.
      *
      * <p>Time: O(n) average and worst case for n input bytes and decoded pixels combined.<br>
      * Space: O(n) for the decoded bytes, packed array, and image.
      */
-    private static BufferedImage readCel(ByteBuffer data, int type, int bytesPerPixel)
-            throws IOException {
+    private static BufferedImage readCel(ByteBuffer data, int type, int bytesPerPixel) throws IOException {
         require(type == 0 || type == 2, "Unsupported Aseprite cel type " + type);
         int width = word(data);
         int height = word(data);
@@ -277,11 +253,7 @@ final class AsepriteDecoder {
         byte[] pixels;
         if (type == 2) {
             try (var stream =
-                    new InflaterInputStream(
-                            new ByteArrayInputStream(
-                                    data.array(),
-                                    data.arrayOffset() + data.position(),
-                                    data.remaining()))) {
+                    new InflaterInputStream(new ByteArrayInputStream(data.array(), data.arrayOffset() + data.position(), data.remaining()))) {
                 pixels = stream.readNBytes(expectedBytes + 1);
             }
         } else {
@@ -307,8 +279,7 @@ final class AsepriteDecoder {
     /**
      * Opens a bounded view of the next Aseprite binary block.
      *
-     * <p>Checks its declared size, returns a little-endian ByteBuffer slice over the existing
-     * bytes, and advances the parent past the block.
+     * <p>Checks its declared size, returns a little-endian ByteBuffer slice over the existing bytes, and advances the parent past the block.
      *
      * <p>Time: O(1) average and worst case because the bytes are shared.<br>
      * Space: O(1) for the slice metadata.
@@ -325,9 +296,7 @@ final class AsepriteDecoder {
 
     /** Checks image dimensions and the pixel limit before allocating a raster. */
     private static int pixelCount(int width, int height) throws IOException {
-        require(
-                width > 0 && height > 0 && (long) width * height <= MAX_PIXELS,
-                "Invalid Aseprite image dimensions");
+        require(width > 0 && height > 0 && (long) width * height <= MAX_PIXELS, "Invalid Aseprite image dimensions");
         return width * height;
     }
 

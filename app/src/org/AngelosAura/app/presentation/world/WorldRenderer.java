@@ -25,15 +25,11 @@ import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.ui.HealthBar;
 
-/**
- * Renders the map, drops, depth-ordered scenery and mobs, and world health indicators using the
- * simulation's current snapshot.
- */
+/** Renders the map, drops, depth-ordered scenery and mobs, and world health indicators using the simulation's current snapshot. */
 public final class WorldRenderer implements Disposable {
     private static final float HEALTH_BAR_HEIGHT_PIXELS = 4f;
     private static final float HEALTH_BAR_GAP_PIXELS = 2f;
-    private static final Comparator<Mob> BACK_TO_FRONT =
-            Comparator.comparingDouble(Mob::y).reversed();
+    private static final Comparator<Mob> BACK_TO_FRONT = Comparator.comparingDouble(Mob::y).reversed();
 
     private final MapRenderer mapRenderer;
     private final Map<String, TextureAssets> mobTextures;
@@ -47,18 +43,12 @@ public final class WorldRenderer implements Disposable {
     /**
      * Loads map rendering resources and mob artwork.
      *
-     * <p>Two hash maps deduplicate still textures by path and index the final assets by mob ID.
-     * Authored animations use their explicit frame lists.
+     * <p>Two hash maps deduplicate still textures by path and index the final assets by mob ID. Authored animations use their explicit frame lists.
      *
-     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus map and
-     * texture loading.<br>
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus map and texture loading.<br>
      * Space: O(n) for the lookup maps, plus loaded resources.
      */
-    public WorldRenderer(
-            Path mapPath,
-            Map<String, Path> texturePaths,
-            Map<String, List<TextureFrame>> mobAnimations,
-            ItemTextures itemTextures) {
+    public WorldRenderer(Path mapPath, Map<String, Path> texturePaths, Map<String, List<TextureFrame>> mobAnimations, ItemTextures itemTextures) {
         this.itemTextures = itemTextures;
         mapRenderer = new MapRenderer(mapPath);
         var loaded = new HashMap<Path, TextureAssets>();
@@ -68,11 +58,7 @@ public final class WorldRenderer implements Disposable {
                 var frames = mobAnimations.getOrDefault(id, List.of());
                 var texture =
                         frames.isEmpty()
-                                ? loaded.computeIfAbsent(
-                                        path,
-                                        file ->
-                                                TextureAssets.load(
-                                                        Gdx.files.absolute(file.toString()), false))
+                                ? loaded.computeIfAbsent(path, file -> TextureAssets.load(Gdx.files.absolute(file.toString()), false))
                                 : TextureAssets.load(frames);
                 byId.put(id, texture);
             });
@@ -108,21 +94,14 @@ public final class WorldRenderer implements Disposable {
     /**
      * Renders the current world state in visual depth order.
      *
-     * <p>Draws the background and drops, stable-sorts a reusable mob array by descending Y, then
-     * merges it with the preordered visible scenery list. This allows scenery and actors to occlude
-     * each other.
+     * <p>Draws the background and drops, stable-sorts a reusable mob array by descending Y, then merges it with the preordered visible scenery list.
+     * This allows scenery and actors to occlude each other.
      *
-     * <p>Time: O(n) average and worst-case merge and traversal for n mobs, drops, and scenery
-     * layers. The mob sort is typically linearithmic on unordered input, with O(n^2) a bound for
-     * average and worst-case sorting. Drawing and texture selection cost extra.<br>
+     * <p>Time: O(n) average and worst-case merge and traversal for n mobs, drops, and scenery layers. The mob sort is typically linearithmic on
+     * unordered input, with O(n^2) a bound for average and worst-case sorting. Drawing and texture selection cost extra.<br>
      * Space: O(n) for the reused lists and sorting scratch.
      */
-    public void render(
-            WorldCamera camera,
-            List<Mob> mobs,
-            List<DroppedItem> droppedItems,
-            Mob controlledPlayer,
-            SwordSwing swordSwing) {
+    public void render(WorldCamera camera, List<Mob> mobs, List<DroppedItem> droppedItems, Mob controlledPlayer, SwordSwing swordSwing) {
         int tileSize = mapRenderer.tileSize();
         var view = camera.apply(tileSize);
         ScreenUtils.clear(Color.BLACK);
@@ -138,12 +117,7 @@ public final class WorldRenderer implements Disposable {
                     Texture texture = itemTextures.dropped(drop.item());
                     float itemWidth = (float) texture.getWidth() / tileSize;
                     float itemHeight = (float) texture.getHeight() / tileSize;
-                    batch.draw(
-                            texture,
-                            drop.x() + (1f - itemWidth) / 2f,
-                            drop.y() + (1f - itemHeight) / 2f,
-                            itemWidth,
-                            itemHeight);
+                    batch.draw(texture, drop.x() + (1f - itemWidth) / 2f, drop.y() + (1f - itemHeight) / 2f, itemWidth, itemHeight);
                 }
             } finally {
                 batch.end();
@@ -166,8 +140,7 @@ public final class WorldRenderer implements Disposable {
                 batch.end();
                 mobDrawCalls += batch.renderCalls;
                 int firstLayer = nextLayer++;
-                while (nextLayer < depthLayers.size()
-                        && depthLayers.get(nextLayer).y() >= mob.y()) {
+                while (nextLayer < depthLayers.size() && depthLayers.get(nextLayer).y() >= mob.y()) {
                     nextLayer++;
                 }
                 terrainDrawCalls += mapRenderer.renderDepthLayers(firstLayer, nextLayer);
@@ -209,8 +182,7 @@ public final class WorldRenderer implements Disposable {
         healthBars.setProjectionMatrix(view.combined);
         healthBars.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
-            if (mob instanceof Skeleton
-                    || (mob != controlledPlayer && mob.health() < mob.maxHealth())) {
+            if (mob instanceof Skeleton || (mob != controlledPlayer && mob.health() < mob.maxHealth())) {
                 HealthBar.draw(healthBars, mob, mob.x(), mob.y() - barOffset, width, barHeight);
             }
         }
@@ -220,11 +192,9 @@ public final class WorldRenderer implements Disposable {
     /**
      * Draws the sword rotating around its grip during a swing.
      *
-     * <p>Combines the initial facing angle with normalized swing progress and uses the item's grip
-     * as the sprite pivot.
+     * <p>Combines the initial facing angle with normalized swing progress and uses the item's grip as the sprite pivot.
      *
-     * <p>Time: O(1) average and worst-case position and angle calculations, plus texture selection.
-     * <br>
+     * <p>Time: O(1) average and worst-case position and angle calculations, plus texture selection. <br>
      * Space: O(1) local draw state.
      */
     private void drawSwordSwing(Batch batch, Mob player, SwordSwing swing, float playerWidth) {
@@ -273,11 +243,9 @@ public final class WorldRenderer implements Disposable {
     /**
      * Disposes the world's owned rendering resources.
      *
-     * <p>Deduplicates mob texture assets with a set before disposal so definitions sharing a path
-     * release the texture once.
+     * <p>Deduplicates mob texture assets with a set before disposal so definitions sharing a path release the texture once.
      *
-     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus resource
-     * disposal.<br>
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus resource disposal.<br>
      * Space: O(n) for the deduplicated set.
      */
     @Override

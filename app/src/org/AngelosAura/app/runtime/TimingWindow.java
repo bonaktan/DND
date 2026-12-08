@@ -4,10 +4,7 @@ import com.badlogic.gdx.utils.LongQueue;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
-/**
- * Keeps the latest second of timing samples in parallel array-backed FIFO queues with a running sum
- * and a reusable percentile scratch array.
- */
+/** Keeps the latest second of timing samples in parallel array-backed FIFO queues with a running sum and a reusable percentile scratch array. */
 final class TimingWindow {
     private static final long WINDOW_NANOS = TimeUnit.SECONDS.toNanos(1);
 
@@ -19,16 +16,15 @@ final class TimingWindow {
     /**
      * Records a timing sample and expires samples at least one window old.
      *
-     * <p>Two circular FIFO queues store timestamps and durations in parallel. Removing from the
-     * head preserves order and lets a running sum track the live durations.
+     * <p>Two circular FIFO queues store timestamps and durations in parallel. Removing from the head preserves order and lets a running sum track the
+     * live durations.
      *
-     * <p>Time: Amortized O(1) because each sample enters and leaves once. Worst case O(n) for n
-     * queued samples when they expire together or arrays grow.<br>
+     * <p>Time: Amortized O(1) because each sample enters and leaves once. Worst case O(n) for n queued samples when they expire together or arrays
+     * grow.<br>
      * Space: O(n) queue capacity at peak occupancy.
      */
     void record(long completedNanos, long durationNanos) {
-        while (completionTimes.notEmpty()
-                && completedNanos - completionTimes.first() >= WINDOW_NANOS) {
+        while (completionTimes.notEmpty() && completedNanos - completionTimes.first() >= WINDOW_NANOS) {
             completionTimes.removeFirst();
             totalNanos -= durations.removeFirst();
         }
@@ -42,12 +38,11 @@ final class TimingWindow {
     /**
      * Computes the mean and tail percentiles of recent timings.
      *
-     * <p>Uses the running sum for the mean and sorts a copy of live durations in a reusable
-     * primitive array. Nearest-rank lookup reads the corresponding index without disturbing queue
-     * order.
+     * <p>Uses the running sum for the mean and sorts a copy of live durations in a reusable primitive array. Nearest-rank lookup reads the
+     * corresponding index without disturbing queue order.
      *
-     * <p>Time: Copying n samples takes O(n). Sorting is typically linearithmic on unordered data,
-     * with O(n^2) bounding average and worst-case snapshot time.<br>
+     * <p>Time: Copying n samples takes O(n). Sorting is typically linearithmic on unordered data, with O(n^2) bounding average and worst-case
+     * snapshot time.<br>
      * Space: O(n) for the sample copy and sort scratch.
      */
     Statistics statistics() {

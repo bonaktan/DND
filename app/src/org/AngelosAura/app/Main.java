@@ -8,10 +8,7 @@ import org.AngelosAura.app.runtime.GameApplication;
 
 /** Resolves the installed game assets and launches the desktop game. */
 public final class Main {
-    /**
-     * Validates the optional map selection, loads its content and settings, and opens the desktop
-     * window.
-     */
+    /** Validates the optional map selection, loads its content and settings, and opens the desktop window. */
     public static void main(String[] args) {
         if (args.length != 0 && (args.length != 2 || !args[0].equals("--map"))) {
             throw new IllegalArgumentException("Usage: app [--map <id>]");
@@ -31,8 +28,7 @@ public final class Main {
         }
 
         try {
-            Path appJar =
-                    Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            Path appJar = Path.of(Main.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             return appJar.getParent().getParent().resolve("assets");
         } catch (URISyntaxException e) {
             throw new IllegalStateException("Cannot resolve the installed assets folder", e);

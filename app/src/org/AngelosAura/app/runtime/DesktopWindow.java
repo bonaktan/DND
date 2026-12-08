@@ -35,10 +35,7 @@ public final class DesktopWindow {
         windowedHeight = Math.clamp(Gdx.graphics.getHeight() * 4 / 5, 1, 720);
         Gdx.input.setInputProcessor(
                 new InputAdapter() {
-                    /**
-                     * Queues a fullscreen toggle on the application thread and consumes the
-                     * shortcut.
-                     */
+                    /** Queues a fullscreen toggle on the application thread and consumes the shortcut. */
                     @Override
                     public boolean keyDown(int keycode) {
                         if (keycode != Input.Keys.F11) {
@@ -81,20 +78,12 @@ public final class DesktopWindow {
     /** Restores a window on Wayland through GLFW so the compositor can place it. */
     private void setWaylandWindowedMode() {
         // Wayland leaves placement of the resized window to the compositor.
-        GLFW.glfwSetWindowMonitor(
-                windowHandle(), 0, 0, 0, windowedWidth, windowedHeight, GLFW.GLFW_DONT_CARE);
+        GLFW.glfwSetWindowMonitor(windowHandle(), 0, 0, 0, windowedWidth, windowedHeight, GLFW.GLFW_DONT_CARE);
     }
 
     /** Attaches the window to the primary monitor with the requested fullscreen mode. */
     private void setWaylandFullscreenMode(DisplayMode displayMode) {
-        GLFW.glfwSetWindowMonitor(
-                windowHandle(),
-                GLFW.glfwGetPrimaryMonitor(),
-                0,
-                0,
-                displayMode.width,
-                displayMode.height,
-                displayMode.refreshRate);
+        GLFW.glfwSetWindowMonitor(windowHandle(), GLFW.glfwGetPrimaryMonitor(), 0, 0, displayMode.width, displayMode.height, displayMode.refreshRate);
     }
 
     /** Returns the native GLFW window handle needed for the Wayland mode switch. */

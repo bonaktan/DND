@@ -5,8 +5,7 @@ import org.AngelosAura.app.game.MapTeleport;
 /**
  * Coordinates the visual transition between maps.
  *
- * <p>Uses a pending destination, phase start time, and opacity to fade to black, allow a map
- * switch, and fade the new scene in.
+ * <p>Uses a pending destination, phase start time, and opacity to fade to black, allow a map switch, and fade the new scene in.
  *
  * <p>Time: O(1) average and worst case per update.<br>
  * Space: O(1) transition state.
@@ -38,8 +37,8 @@ final class TeleportFade {
     /**
      * Updates the fade and signals when the destination should open.
      *
-     * <p>Uses a clamped linear time fraction. Returns the destination on the callback after the
-     * first fully black frame, and after arrival lowers opacity back to zero.
+     * <p>Uses a clamped linear time fraction. Returns the destination on the callback after the first fully black frame, and after arrival lowers
+     * opacity back to zero.
      *
      * <p>Time: O(1) average and worst case for the phase update.<br>
      * Space: O(1) transition state.

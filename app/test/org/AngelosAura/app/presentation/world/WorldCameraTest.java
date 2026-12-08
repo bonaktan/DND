@@ -14,10 +14,7 @@ import org.junit.jupiter.api.Test;
 
 /** Verifies viewport sizing, edge clamping, follow behavior, and live camera tuning. */
 class WorldCameraTest {
-    /**
-     * Checks that live pixel snapping changes the render center while preserving the smoothed
-     * follow center.
-     */
+    /** Checks that live pixel snapping changes the render center while preserving the smoothed follow center. */
     @Test
     void canTogglePixelSnappingOnARunningCamera() {
         var tuning = new GameTuning();
@@ -145,14 +142,11 @@ class WorldCameraTest {
     /** Checks that edge padding lets the center approach a map boundary. */
     @Test
     void moreEdgePaddingLetsTheCameraGetCloserToTheEdge() {
-        assertTrue(
-                WorldCamera.boundedCenter(0f, 45, 100, 10)
-                        < WorldCamera.boundedCenter(0f, 45, 100, 0));
+        assertTrue(WorldCamera.boundedCenter(0f, 45, 100, 10) < WorldCamera.boundedCenter(0f, 45, 100, 0));
     }
 
     /** Calculates the reference center with the default configured edge padding. */
     private static float boundedCenter(float target, int viewSize, int mapSize) {
-        return WorldCamera.boundedCenter(
-                target, viewSize, mapSize, CAMERA_PADDING_PERCENT.defaultValue());
+        return WorldCamera.boundedCenter(target, viewSize, mapSize, CAMERA_PADDING_PERCENT.defaultValue());
     }
 }

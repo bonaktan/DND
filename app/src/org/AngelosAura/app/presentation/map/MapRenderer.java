@@ -32,23 +32,19 @@ import org.AngelosAura.app.presentation.assets.TextureAssets;
 /**
  * Owns and renders the orthogonal tile map.
  *
- * <p>Separates background layer indices from a list ordered by scenery depth. Drawing depth layers
- * between mobs allows sprites to appear behind or in front of scenery.
+ * <p>Separates background layer indices from a list ordered by scenery depth. Drawing depth layers between mobs allows sprites to appear behind or in
+ * front of scenery.
  *
- * <p>Time: Background traversal scales with visited cells. Filtering n depth layers is O(n) average
- * and worst-case per frame, apart from their rendering.<br>
+ * <p>Time: Background traversal scales with visited cells. Filtering n depth layers is O(n) average and worst-case per frame, apart from their
+ * rendering.<br>
  * Space: O(n) for layer descriptors, indices, and visible-layer scratch, plus the loaded map.
  */
 public final class MapRenderer implements Disposable {
     /** Describes a scenery layer's draw depth and optional world-space culling bounds. */
     public record DepthLayer(int index, float y, Rectangle bounds) {
-        /**
-         * Retains layers with dynamic bounds and otherwise tests whether their nonempty bounds
-         * overlap the view.
-         */
+        /** Retains layers with dynamic bounds and otherwise tests whether their nonempty bounds overlap the view. */
         boolean visibleIn(Rectangle view) {
-            return bounds == null
-                    || (bounds.width > 0f && bounds.height > 0f && bounds.overlaps(view));
+            return bounds == null || (bounds.width > 0f && bounds.height > 0f && bounds.overlaps(view));
         }
     }
 
@@ -64,11 +60,9 @@ public final class MapRenderer implements Disposable {
     /**
      * Sets up the terrain renderer and its layer passes.
      *
-     * <p>Loads the map, puts background indices in a primitive array, and builds a sorted list of
-     * depth layers for interleaving with mobs.
+     * <p>Loads the map, puts background indices in a primitive array, and builds a sorted list of depth layers for interleaving with mobs.
      *
-     * <p>Time: O(n) average and worst-case partitioning for n layers, plus loading, bounds checks,
-     * and depth sorting.<br>
+     * <p>Time: O(n) average and worst-case partitioning for n layers, plus loading, bounds checks, and depth sorting.<br>
      * Space: O(n) for layer indices and metadata, plus map and renderer resources.
      */
     public MapRenderer(Path mapPath) {
@@ -115,11 +109,9 @@ public final class MapRenderer implements Disposable {
     /**
      * Draws the map's background using the supplied camera.
      *
-     * <p>Passes the primitive array of background layer indices and the camera view to the
-     * orthogonal renderer for culling and projection.
+     * <p>Passes the primitive array of background layer indices and the camera view to the orthogonal renderer for culling and projection.
      *
-     * <p>Time: O(n) average and worst-case traversal for n layers and cells actually visited, plus
-     * drawing.<br>
+     * <p>Time: O(n) average and worst-case traversal for n layers and cells actually visited, plus drawing.<br>
      * Space: O(1) local pass state beyond the existing renderer and layer-index array.
      */
     public void render(OrthographicCamera camera) {
@@ -130,8 +122,7 @@ public final class MapRenderer implements Disposable {
     /**
      * Finds visible scenery in depth order.
      *
-     * <p>Scans the preordered layer list, tests authored visibility and view bounds, then appends
-     * visible entries to a reusable growable array.
+     * <p>Scans the preordered layer list, tests authored visibility and view bounds, then appends visible entries to a reusable growable array.
      *
      * <p>Time: O(n) average and worst case for n depth layers.<br>
      * Space: O(n) scratch capacity for visible entries.
@@ -147,10 +138,7 @@ public final class MapRenderer implements Disposable {
         return visibleDepthLayers;
     }
 
-    /**
-     * Draws the selected run of visible depth layers and returns that pass's batch submission
-     * count.
-     */
+    /** Draws the selected run of visible depth layers and returns that pass's batch submission count. */
     public int renderDepthLayers(int from, int to) {
         renderer.renderDepthLayers(visibleDepthLayers, from, to);
         return renderer.getBatch().renderCalls;
@@ -159,11 +147,10 @@ public final class MapRenderer implements Disposable {
     /**
      * Prepares tagged scenery layers for back-to-front drawing.
      *
-     * <p>Collects authored depths into a growable array and stable-sorts it by descending world Y.
-     * Precomputes static artwork bounds where possible.
+     * <p>Collects authored depths into a growable array and stable-sorts it by descending world Y. Precomputes static artwork bounds where possible.
      *
-     * <p>Time: Typically linearithmic for n unordered layers and linear for ordered input. O(n^2)
-     * bounds average and worst-case layer sorting, plus the cell scans for bounds.<br>
+     * <p>Time: Typically linearithmic for n unordered layers and linear for ordered input. O(n^2) bounds average and worst-case layer sorting, plus
+     * the cell scans for bounds.<br>
      * Space: O(n) layer records and sort scratch.
      */
     static List<DepthLayer> findDepthLayers(TiledMap map) {
@@ -186,17 +173,15 @@ public final class MapRenderer implements Disposable {
     /**
      * Computes conservative view-culling bounds for a static layer.
      *
-     * <p>Walks the tile grid and unions the artwork rectangles with their offsets, including
-     * overhang outside a cell. Returns null when animation or parallax makes the bounds dynamic.
+     * <p>Walks the tile grid and unions the artwork rectangles with their offsets, including overhang outside a cell. Returns null when animation or
+     * parallax makes the bounds dynamic.
      *
      * <p>Time: O(n) average and worst-case scan bound for n cells.<br>
      * Space: O(1) for the accumulating rectangle.
      */
     private static Rectangle depthBounds(MapLayer layer, float tileSize) {
         // Let libGDX handle layers whose visual bounds can change with the frame or camera.
-        if (!(layer instanceof TiledMapTileLayer tiles)
-                || layer.getParallaxX() != 1f
-                || layer.getParallaxY() != 1f) {
+        if (!(layer instanceof TiledMapTileLayer tiles) || layer.getParallaxX() != 1f || layer.getParallaxY() != 1f) {
             return null;
         }
         Rectangle bounds = null;
@@ -211,21 +196,13 @@ public final class MapRenderer implements Disposable {
                     return null;
                 }
                 var region = tile.getTextureRegion();
-                float x =
-                        (column * tiles.getTileWidth()
-                                        + layer.getRenderOffsetX()
-                                        + tile.getOffsetX())
-                                / tileSize;
-                float y =
-                        (row * tiles.getTileHeight() - layer.getRenderOffsetY() + tile.getOffsetY())
-                                / tileSize;
+                float x = (column * tiles.getTileWidth() + layer.getRenderOffsetX() + tile.getOffsetX()) / tileSize;
+                float y = (row * tiles.getTileHeight() - layer.getRenderOffsetY() + tile.getOffsetY()) / tileSize;
                 if (bounds == null) {
                     bounds = new Rectangle(x, y, 0f, 0f);
                 }
                 bounds.merge(x, y);
-                bounds.merge(
-                        x + region.getRegionWidth() / tileSize,
-                        y + region.getRegionHeight() / tileSize);
+                bounds.merge(x + region.getRegionWidth() / tileSize, y + region.getRegionHeight() / tileSize);
             }
         }
         return bounds == null ? new Rectangle() : bounds;
@@ -255,11 +232,10 @@ public final class MapRenderer implements Disposable {
         /**
          * Loads a TMX with owned texture assets and embedded animation support.
          *
-         * <p>Parses dependencies and caches each unique path in an ObjectMap before passing
-         * first-frame regions to libGDX. Transfers ownership to the map after loading succeeds.
+         * <p>Parses dependencies and caches each unique path in an ObjectMap before passing first-frame regions to libGDX. Transfers ownership to the
+         * map after loading succeeds.
          *
-         * <p>Time: O(n) average and O(n^2) worst-case hash bound for n dependencies, plus XML
-         * parsing, texture loading, and map construction.<br>
+         * <p>Time: O(n) average and O(n^2) worst-case hash bound for n dependencies, plus XML parsing, texture loading, and map construction.<br>
          * Space: O(n) for caches, plus the loaded map and textures.
          */
         @Override
@@ -278,11 +254,7 @@ public final class MapRenderer implements Disposable {
                         }
                     }
                 }
-                TiledMap map =
-                        loadTiledMap(
-                                mapFile,
-                                parameters,
-                                path -> new TextureRegion(textures.get(path).first()));
+                TiledMap map = loadTiledMap(mapFile, parameters, path -> new TextureRegion(textures.get(path).first()));
                 map.setOwnedResources(textures.values().toArray());
                 return map;
             } catch (RuntimeException exception) {
@@ -298,16 +270,13 @@ public final class MapRenderer implements Disposable {
         /**
          * Installs embedded animations in a loaded tileset.
          *
-         * <p>Lets libGDX resolve explicit TSX animations, then scans tiles and looks up matching
-         * embedded animations in a texture-keyed hash table.
+         * <p>Lets libGDX resolve explicit TSX animations, then scans tiles and looks up matching embedded animations in a texture-keyed hash table.
          *
-         * <p>Time: O(n) average and O(n^2) worst-case hash bound for n tiles and cache entries
-         * combined, plus constructing frame data.<br>
+         * <p>Time: O(n) average and O(n^2) worst-case hash bound for n tiles and cache entries combined, plus constructing frame data.<br>
          * Space: O(1) traversal state, plus replacement animations.
          */
         @Override
-        public TiledMapTileSet loadTileSet(
-                Element element, FileHandle mapFile, ImageResolver imageResolver) {
+        public TiledMapTileSet loadTileSet(Element element, FileHandle mapFile, ImageResolver imageResolver) {
             var tiles = super.loadTileSet(element, mapFile, imageResolver);
             if (animations.isEmpty()) {
                 return tiles;
@@ -328,14 +297,12 @@ public final class MapRenderer implements Disposable {
         /**
          * Builds a timed libGDX tile from an embedded texture animation.
          *
-         * <p>Fills parallel arrays of static frame tiles and durations and carries over offsets,
-         * properties, and collision objects.
+         * <p>Fills parallel arrays of static frame tiles and durations and carries over offsets, properties, and collision objects.
          *
          * <p>Time: O(n) average and worst case for n frames, plus tile metadata copying.<br>
          * Space: O(n) for the frame and duration arrays, plus copied metadata.
          */
-        private static AnimatedTiledMapTile animate(
-                StaticTiledMapTile still, TextureAssets source) {
+        private static AnimatedTiledMapTile animate(StaticTiledMapTile still, TextureAssets source) {
             var intervals = new IntArray(source.frames().size());
             var tiles = new Array<StaticTiledMapTile>(source.frames().size());
             long duration = 0;
@@ -365,20 +332,14 @@ public final class MapRenderer implements Disposable {
         /**
          * Connects animated texture assets to image map layers.
          *
-         * <p>Wraps the image layer's region when its first texture appears in the animation hash
-         * table, allowing the renderer to read the current texture on demand.
+         * <p>Wraps the image layer's region when its first texture appears in the animation hash table, allowing the renderer to read the current
+         * texture on demand.
          *
-         * <p>Time: O(1) average and O(n) worst-case cache lookup for n animations, plus libGDX
-         * layer loading.<br>
+         * <p>Time: O(1) average and O(n) worst-case cache lookup for n animations, plus libGDX layer loading.<br>
          * Space: O(1) additional state per animated layer.
          */
         @Override
-        protected void loadImageLayer(
-                TiledMap map,
-                MapLayers layers,
-                Element element,
-                FileHandle mapFile,
-                ImageResolver imageResolver) {
+        protected void loadImageLayer(TiledMap map, MapLayers layers, Element element, FileHandle mapFile, ImageResolver imageResolver) {
             super.loadImageLayer(
                     map,
                     layers,
@@ -391,10 +352,7 @@ public final class MapRenderer implements Disposable {
                             return still;
                         }
                         return new TextureRegion(still) {
-                            /**
-                             * Selects the active animation texture whenever the layer renderer
-                             * reads the region.
-                             */
+                            /** Selects the active animation texture whenever the layer renderer reads the region. */
                             @Override
                             public Texture getTexture() {
                                 return animation.current();
@@ -403,9 +361,7 @@ public final class MapRenderer implements Disposable {
                     });
         }
 
-        /**
-         * Supplies the external TSX as the base for tile image paths in image-collection tilesets.
-         */
+        /** Supplies the external TSX as the base for tile image paths in image-collection tilesets. */
         @Override
         protected void addStaticTiles(
                 FileHandle mapFile,
@@ -427,10 +383,7 @@ public final class MapRenderer implements Disposable {
                 FileHandle image) {
             // libGDX 1.14.2 needs the TSX as the base for per-tile images in external tilesets.
             String tilesetSource = tileset.getAttribute("source", null);
-            FileHandle imageBase =
-                    image == null && tilesetSource != null
-                            ? getRelativeFileHandle(mapFile, tilesetSource)
-                            : mapFile;
+            FileHandle imageBase = image == null && tilesetSource != null ? getRelativeFileHandle(mapFile, tilesetSource) : mapFile;
             super.addStaticTiles(
                     imageBase,
                     imageResolver,

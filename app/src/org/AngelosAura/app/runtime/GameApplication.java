@@ -26,11 +26,9 @@ import org.AngelosAura.app.presentation.world.WorldRenderer;
 /**
  * Coordinates the game's desktop lifecycle.
  *
- * <p>Connects input, simulation workers, rendering, and diagnostics. A session hash map retains
- * state by map ID so revisits restore map-local state.
+ * <p>Connects input, simulation workers, rendering, and diagnostics. A session hash map retains state by map ID so revisits restore map-local state.
  *
- * <p>Time: O(1) average and O(n) worst-case lookup for n visited maps. Frame work depends on the
- * active session and the rendered scene.<br>
+ * <p>Time: O(1) average and O(n) worst-case lookup for n visited maps. Frame work depends on the active session and the rendered scene.<br>
  * Space: O(n) for cached session entries, plus their state and active graphics resources.
  */
 public final class GameApplication extends ApplicationAdapter {
@@ -60,8 +58,7 @@ public final class GameApplication extends ApplicationAdapter {
     private int selectedTuningIndex;
 
     /** Captures the desktop window, initial asset selection, live settings, and root asset path. */
-    public GameApplication(
-            DesktopWindow desktopWindow, GameAssets assets, GameTuning tuning, Path assetsRoot) {
+    public GameApplication(DesktopWindow desktopWindow, GameAssets assets, GameTuning tuning, Path assetsRoot) {
         this.desktopWindow = desktopWindow;
         this.assets = assets;
         this.tuning = tuning;
@@ -83,21 +80,14 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Opens the requested map and restores or creates its simulation session.
      *
-     * <p>Uses a hash map to preserve visited sessions by map ID. Updates arrival, inventory or
-     * health carryover, tuning, and camera before swapping the renderer and releasing the previous
-     * one.
+     * <p>Uses a hash map to preserve visited sessions by map ID. Updates arrival, inventory or health carryover, tuning, and camera before swapping
+     * the renderer and releasing the previous one.
      *
-     * <p>Time: O(1) average and O(n) worst-case session lookup or resize for n visited maps, plus
-     * map loading and placement.<br>
+     * <p>Time: O(1) average and O(n) worst-case session lookup or resize for n visited maps, plus map loading and placement.<br>
      * Space: O(n) retained session entries, plus the session state and renderer resources.
      */
     private void openMap(GameAssets mapAssets, MapTeleport.Tile arrival) {
-        var renderer =
-                new WorldRenderer(
-                        mapAssets.map(),
-                        mapAssets.mobTextures(),
-                        mapAssets.mobAnimations(),
-                        itemTextures);
+        var renderer = new WorldRenderer(mapAssets.map(), mapAssets.mobTextures(), mapAssets.mobAnimations(), itemTextures);
         try {
             int columns = renderer.columns();
             int rows = renderer.rows();
@@ -107,15 +97,7 @@ public final class GameApplication extends ApplicationAdapter {
             } else if (arrival == null) {
                 session = new GameSession(columns, rows, tuning, mapAssets, renderer.collisions());
             } else {
-                session =
-                        new GameSession(
-                                columns,
-                                rows,
-                                tuning,
-                                mapAssets,
-                                renderer.collisions(),
-                                gameSession.inventory(),
-                                arrival);
+                session = new GameSession(columns, rows, tuning, mapAssets, renderer.collisions(), gameSession.inventory(), arrival);
             }
 
             if (gameSession != null) {
@@ -148,12 +130,10 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Advances and draws one desktop frame.
      *
-     * <p>Advances the transition or polls input and runs simulation, then follows the player and
-     * renders the world, HUD, diagnostics, and fade. Records phase durations in rolling timing
-     * windows and emits JFR events when enabled.
+     * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, HUD, diagnostics, and fade.
+     * Records phase durations in rolling timing windows and emits JFR events when enabled.
      *
-     * <p>Time: Frame cost follows simulation and rendering. Each timing append is amortized O(1)
-     * and O(n) worst case for n buffered samples.<br>
+     * <p>Time: Frame cost follows simulation and rendering. Each timing append is amortized O(1) and O(n) worst case for n buffered samples.<br>
      * Space: O(n) for timing window capacity, plus the simulation and render resources.
      */
     @Override
@@ -186,12 +166,7 @@ public final class GameApplication extends ApplicationAdapter {
 
         var player = gameSession.player();
         camera.follow(player.x(), player.y(), dt);
-        worldRenderer.render(
-                camera,
-                gameSession.mobs(),
-                gameSession.droppedItems(),
-                player,
-                gameSession.swordSwing());
+        worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems(), player, gameSession.swordSwing());
         inventoryHud.render(gameSession.inventory(), player);
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
@@ -213,29 +188,17 @@ public final class GameApplication extends ApplicationAdapter {
                         worldRenderer.mobDrawCalls());
             }
             if (showEnvironment) {
-                debugPopups.renderEnvironment(
-                        player.x(),
-                        player.y(),
-                        camera,
-                        worldRenderer.columns(),
-                        worldRenderer.rows(),
-                        showPerformance);
+                debugPopups.renderEnvironment(player.x(), player.y(), camera, worldRenderer.columns(), worldRenderer.rows(), showPerformance);
             }
             if (showTuning) {
-                debugPopups.renderTuning(
-                        tuning, selectedTuningIndex, showPerformance, showEnvironment);
+                debugPopups.renderTuning(tuning, selectedTuningIndex, showPerformance, showEnvironment);
             }
         }
         if (teleportFade.opacity() > 0f) {
             renderTeleportFade();
         }
         if (frameEvent != null) {
-            frameEvent.finishCallback(
-                    simulationStart,
-                    renderStart,
-                    renderEnd,
-                    worldRenderer.terrainDrawCalls(),
-                    showPerformance);
+            frameEvent.finishCallback(simulationStart, renderStart, renderEnd, worldRenderer.terrainDrawCalls(), showPerformance);
         }
     }
 
@@ -253,11 +216,10 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Handles gameplay and live tuning input before simulation.
      *
-     * <p>Scans inventory keys, uses the selected drop artwork's world footprint for terrain checks,
-     * and applies tuning controls when their panel is open.
+     * <p>Scans inventory keys, uses the selected drop artwork's world footprint for terrain checks, and applies tuning controls when their panel is
+     * open.
      *
-     * <p>Time: O(n) average and worst-case number-key checks for n slots, fixed at eight. Texture
-     * lookup and drop checks cost extra when requested.<br>
+     * <p>Time: O(n) average and worst-case number-key checks for n slots, fixed at eight. Texture lookup and drop checks cost extra when requested.
      * Space: O(1) input state, plus any drop-query scratch.
      */
     private void updateGameplayInput() {
@@ -268,8 +230,7 @@ public final class GameApplication extends ApplicationAdapter {
             if (item != null && item.droppable()) {
                 var texture = itemTextures.dropped(item);
                 float tileSize = worldRenderer.tileSize();
-                gameSession.dropSelectedItem(
-                        texture.getWidth() / tileSize, texture.getHeight() / tileSize);
+                gameSession.dropSelectedItem(texture.getWidth() / tileSize, texture.getHeight() / tileSize);
             }
         }
         if (showTuning) {
@@ -296,8 +257,7 @@ public final class GameApplication extends ApplicationAdapter {
 
     /** Toggles the performance, environment, and tuning panels on Shift-modified function keys. */
     private void updateDebugShortcuts() {
-        if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
-                || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) {
+        if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.F1)) {
                 showPerformance = !showPerformance;
             }
@@ -311,21 +271,16 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Wraps the selection through the settings list with modular arithmetic, applies an adjustment
-     * or reset, and immediately updates display settings when they change.
+     * Wraps the selection through the settings list with modular arithmetic, applies an adjustment or reset, and immediately updates display settings
+     * when they change.
      */
     private void updateTuningControls() {
-        int selectionDelta =
-                (Gdx.input.isKeyJustPressed(Input.Keys.PAGE_DOWN) ? 1 : 0)
-                        - (Gdx.input.isKeyJustPressed(Input.Keys.PAGE_UP) ? 1 : 0);
-        selectedTuningIndex =
-                Math.floorMod(selectedTuningIndex + selectionDelta, GameTuning.SETTINGS.size());
+        int selectionDelta = (Gdx.input.isKeyJustPressed(Input.Keys.PAGE_DOWN) ? 1 : 0) - (Gdx.input.isKeyJustPressed(Input.Keys.PAGE_UP) ? 1 : 0);
+        selectedTuningIndex = Math.floorMod(selectedTuningIndex + selectionDelta, GameTuning.SETTINGS.size());
         var setting = GameTuning.SETTINGS.get(selectedTuningIndex);
         int previousValue = tuning.get(setting);
 
-        int adjustment =
-                (Gdx.input.isKeyJustPressed(Input.Keys.EQUALS) ? 1 : 0)
-                        - (Gdx.input.isKeyJustPressed(Input.Keys.MINUS) ? 1 : 0);
+        int adjustment = (Gdx.input.isKeyJustPressed(Input.Keys.EQUALS) ? 1 : 0) - (Gdx.input.isKeyJustPressed(Input.Keys.MINUS) ? 1 : 0);
         if (Gdx.input.isKeyJustPressed(Input.Keys.BACKSPACE)) {
             tuning.reset(setting);
         } else if (adjustment != 0) {
@@ -343,8 +298,8 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Converts keyboard state to movement and attack input, advances the session with the worker
-     * pool, and starts a fade if movement entered a teleport tile.
+     * Converts keyboard state to movement and attack input, advances the session with the worker pool, and starts a fade if movement entered a
+     * teleport tile.
      */
     private void updateSimulation(float dt) {
         int dx = 0;
@@ -361,8 +316,7 @@ public final class GameApplication extends ApplicationAdapter {
         if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
             dy--;
         }
-        gameSession.update(
-                dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
+        gameSession.update(dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
         var teleport = gameSession.takeTeleport();
         if (teleport != null) {
             teleportFade.start(teleport, System.nanoTime());

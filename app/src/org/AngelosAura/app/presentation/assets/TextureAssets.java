@@ -29,8 +29,7 @@ public final class TextureAssets implements Disposable {
     /**
      * Initializes texture ownership and animation timing.
      *
-     * <p>Keeps separate frame and ownership lists so frames can reuse uploaded textures. Sums frame
-     * durations to obtain one loop period.
+     * <p>Keeps separate frame and ownership lists so frames can reuse uploaded textures. Sums frame durations to obtain one loop period.
      *
      * <p>Time: O(n) average and worst case for n playback entries.<br>
      * Space: O(1) extra state beyond the supplied lists.
@@ -45,11 +44,10 @@ public final class TextureAssets implements Disposable {
     /**
      * Loads a still image or embedded animation into GPU textures.
      *
-     * <p>Loads ordinary files as one texture. For Aseprite, decodes the frames, maps each to one
-     * upload, and builds playback order using those textures.
+     * <p>Loads ordinary files as one texture. For Aseprite, decodes the frames, maps each to one upload, and builds playback order using those
+     * textures.
      *
-     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n frames, plus decoding and
-     * uploads.<br>
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n frames, plus decoding and uploads.<br>
      * Space: O(n) for frame and ownership data, plus source and texture storage.
      */
     public static TextureAssets load(FileHandle file, boolean mipMaps) {
@@ -63,14 +61,8 @@ public final class TextureAssets implements Disposable {
             for (var frame : sprite.frames()) {
                 textures.put(frame, upload(frame.image(), mipMaps));
             }
-            var frames =
-                    sprite.playback().stream()
-                            .map(frame -> new Frame(textures.get(frame), frame.durationMillis()))
-                            .toList();
-            return new TextureAssets(
-                    textures.get(sprite.frames().getFirst()),
-                    frames,
-                    List.copyOf(textures.values()));
+            var frames = sprite.playback().stream().map(frame -> new Frame(textures.get(frame), frame.durationMillis())).toList();
+            return new TextureAssets(textures.get(sprite.frames().getFirst()), frames, List.copyOf(textures.values()));
         } catch (RuntimeException exception) {
             textures.values().forEach(Texture::dispose);
             throw exception;
@@ -80,11 +72,9 @@ public final class TextureAssets implements Disposable {
     /**
      * Loads the textures for an authored animation.
      *
-     * <p>Walks the ordered frame list and uses a path-keyed hash map so repeated frame images share
-     * a GPU texture.
+     * <p>Walks the ordered frame list and uses a path-keyed hash map so repeated frame images share a GPU texture.
      *
-     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n entries, plus each distinct
-     * image load.<br>
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n entries, plus each distinct image load.<br>
      * Space: O(n) for lookup, ownership, and playback entries, plus texture storage.
      */
     public static TextureAssets load(List<TextureFrame> animation) {
@@ -92,14 +82,9 @@ public final class TextureAssets implements Disposable {
         try {
             var frames =
                     animation.stream()
-                            .map(frame ->
-                                    new Frame(
-                                            textures.computeIfAbsent(
-                                                    frame.image(), TextureAssets::loadStill),
-                                            frame.durationMillis()))
+                            .map(frame -> new Frame(textures.computeIfAbsent(frame.image(), TextureAssets::loadStill), frame.durationMillis()))
                             .toList();
-            return new TextureAssets(
-                    frames.getFirst().texture(), frames, List.copyOf(textures.values()));
+            return new TextureAssets(frames.getFirst().texture(), frames, List.copyOf(textures.values()));
         } catch (RuntimeException exception) {
             textures.values().forEach(Texture::dispose);
             throw exception;
@@ -124,8 +109,7 @@ public final class TextureAssets implements Disposable {
     /**
      * Selects the texture for a given elapsed time.
      *
-     * <p>Wraps elapsed milliseconds into the loop period and linearly scans the frame durations
-     * until the offset falls within a frame.
+     * <p>Wraps elapsed milliseconds into the loop period and linearly scans the frame durations until the offset falls within a frame.
      *
      * <p>Time: O(n) average and worst-case bound for n frames. Still images take O(1).<br>
      * Space: O(1) for the remaining offset.
@@ -196,16 +180,14 @@ public final class TextureAssets implements Disposable {
         try {
             return AsepriteDecoder.decode(file.readBytes(), animate);
         } catch (IOException exception) {
-            throw new GdxRuntimeException(
-                    "Cannot decode " + file + ": " + exception.getMessage(), exception);
+            throw new GdxRuntimeException("Cannot decode " + file + ": " + exception.getMessage(), exception);
         }
     }
 
     /**
      * Uploads a decoded image as an RGBA texture.
      *
-     * <p>Visits each raster pixel, unpacks ARGB into RGBA bytes in a temporary direct buffer, and
-     * frees the pixmap after upload.
+     * <p>Visits each raster pixel, unpacks ARGB into RGBA bytes in a temporary direct buffer, and frees the pixmap after upload.
      *
      * <p>Time: O(n) average and worst-case CPU conversion for n pixels.<br>
      * Space: O(n) for the upload buffer and texture.

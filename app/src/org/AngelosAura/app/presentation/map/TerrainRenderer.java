@@ -11,10 +11,7 @@ import com.badlogic.gdx.maps.tiled.renderers.OrthogonalTiledMapRenderer;
 import java.util.List;
 import org.AngelosAura.app.presentation.map.MapRenderer.DepthLayer;
 
-/**
- * Renders orthogonal terrain in authoring order while allowing a batch to contain quads from
- * several textures.
- */
+/** Renders orthogonal terrain in authoring order while allowing a batch to contain quads from several textures. */
 final class TerrainRenderer extends OrthogonalTiledMapRenderer {
     private final TerrainBatch terrainBatch;
 
@@ -41,8 +38,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
      *
      * <p>Uses the indexed list of layer descriptors to select each map layer.
      *
-     * <p>Time: O(n) average and worst-case visits for n layers, plus their tile and image
-     * rendering.<br>
+     * <p>Time: O(n) average and worst-case visits for n layers, plus their tile and image rendering.<br>
      * Space: O(1) traversal state.
      */
     void renderDepthLayers(List<DepthLayer> layers, int from, int to) {
@@ -76,8 +72,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
     /**
      * Batches terrain quads from several textures in submission order.
      *
-     * <p>A fixed array tracks texture slots, and a reusable vertex array holds a quad while its U
-     * coordinates encode the selected slot.
+     * <p>A fixed array tracks texture slots, and a reusable vertex array holds a quad while its U coordinates encode the selected slot.
      *
      * <p>Time: O(1) average and worst-case slot search for the fixed table.<br>
      * Space: O(1) extra space for the slot and vertex arrays.
@@ -105,12 +100,10 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         /**
          * Submits a quad through the appropriate terrain texture slot.
          *
-         * <p>Searches the fixed texture array by identity and flushes when a new texture would
-         * exceed its limit. Encodes nonzero slots in the quad's U coordinates using the scratch
-         * vertex array.
+         * <p>Searches the fixed texture array by identity and flushes when a new texture would exceed its limit. Encodes nonzero slots in the quad's
+         * U coordinates using the scratch vertex array.
          *
-         * <p>Time: O(1) average and worst-case CPU work per terrain quad with eight slots,
-         * excluding flush work.<br>
+         * <p>Time: O(1) average and worst-case CPU work per terrain quad with eight slots, excluding flush work.<br>
          * Space: O(1) reusable scratch for one quad.
          */
         @Override
@@ -151,11 +144,9 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         /**
          * Binds terrain textures and submits the queued vertices.
          *
-         * <p>Iterates the active slots, binds extra textures to their units, and restores unit zero
-         * before delegating to SpriteBatch.
+         * <p>Iterates the active slots, binds extra textures to their units, and restores unit zero before delegating to SpriteBatch.
          *
-         * <p>Time: O(1) average and worst-case texture binding with the fixed slots, plus batch
-         * submission.<br>
+         * <p>Time: O(1) average and worst-case texture binding with the fixed slots, plus batch submission.<br>
          * Space: O(1) iteration state.
          */
         @Override
@@ -174,8 +165,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         protected void setupMatrices() {
             super.setupMatrices();
             if (drawingTerrain) {
-                terrainShader.setUniform1iv(
-                        "u_extraTextures[0]", EXTRA_TEXTURE_UNITS, 0, EXTRA_TEXTURE_UNITS.length);
+                terrainShader.setUniform1iv("u_extraTextures[0]", EXTRA_TEXTURE_UNITS, 0, EXTRA_TEXTURE_UNITS.length);
             }
         }
 
@@ -189,11 +179,10 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         /**
          * Creates the shader for sampling batched terrain textures.
          *
-         * <p>Generates a fixed series of sampler branches. The vertex shader recovers the encoded
-         * slot from U, and the fragment shader selects that texture.
+         * <p>Generates a fixed series of sampler branches. The vertex shader recovers the encoded slot from U, and the fragment shader selects that
+         * texture.
          *
-         * <p>Time: O(1) average and worst-case source construction with eight slots, excluding
-         * driver compilation.<br>
+         * <p>Time: O(1) average and worst-case source construction with eight slots, excluding driver compilation.<br>
          * Space: O(1) generated source for the fixed slots.
          */
         private static ShaderProgram createTerrainShader() {
@@ -205,9 +194,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
                             varying float v_slot;
                             uniform sampler2D u_texture;
                             """);
-            fragment.append("uniform sampler2D u_extraTextures[")
-                    .append(EXTRA_TEXTURE_UNITS.length)
-                    .append("];\nvoid main() {\n");
+            fragment.append("uniform sampler2D u_extraTextures[").append(EXTRA_TEXTURE_UNITS.length).append("];\nvoid main() {\n");
             // GL2 requires constant sampler array indices.
             for (int slot = TEXTURE_SLOTS - 1; slot > 0; slot--) {
                 fragment.append("    if (v_slot > ")

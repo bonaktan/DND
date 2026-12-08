@@ -9,10 +9,7 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob;
 
-/**
- * Turns directional input into velocity and collision-resolved movement, detecting map triggers
- * along the resulting path.
- */
+/** Turns directional input into velocity and collision-resolved movement, detecting map triggers along the resulting path. */
 public final class Player extends Mob {
     private final int columns;
     private final int rows;
@@ -39,21 +36,12 @@ public final class Player extends Mob {
     /**
      * Creates a player with map triggers along its movement path.
      *
-     * <p>On each resolved segment, a linear scan of the ordered trigger list chooses the smallest
-     * entry time. Equal entry times retain list order.
+     * <p>On each resolved segment, a linear scan of the ordered trigger list chooses the smallest entry time. Equal entry times retain list order.
      *
-     * <p>Time: O(1) to install the callback and O(n) average and worst-case scan time per segment
-     * for n triggers.<br>
+     * <p>Time: O(1) to install the callback and O(n) average and worst-case scan time per segment for n triggers.<br>
      * Space: O(1) extra space because the callback captures the existing list.
      */
-    public Player(
-            float x,
-            float y,
-            int columns,
-            int rows,
-            GameTuning tuning,
-            Stats stats,
-            List<MapTeleport> teleports) {
+    public Player(float x, float y, int columns, int rows, GameTuning tuning, Stats stats, List<MapTeleport> teleports) {
         super(x, y, stats);
         this.columns = columns;
         this.rows = rows;
@@ -108,11 +96,10 @@ public final class Player extends Mob {
     /**
      * Advances the player's position and velocity for the elapsed time.
      *
-     * <p>Normalizes input and integrates a constant-acceleration ramp followed by travel at the
-     * target velocity. Clamps the destination to the map and clears velocity on each blocked axis.
+     * <p>Normalizes input and integrates a constant-acceleration ramp followed by travel at the target velocity. Clamps the destination to the map
+     * and clears velocity on each blocked axis.
      *
-     * <p>Time: O(1) average and worst-case movement calculations, plus collision and trigger
-     * checks.<br>
+     * <p>Time: O(1) average and worst-case movement calculations, plus collision and trigger checks.<br>
      * Space: O(1) movement state, plus collision scratch.
      */
     @Override

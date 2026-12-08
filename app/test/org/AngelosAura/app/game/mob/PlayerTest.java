@@ -24,10 +24,7 @@ class PlayerTest {
 
         assertTrue(cardinal.x() > startX);
         assertEquals(startY, cardinal.y());
-        assertEquals(
-                cardinal.x() - startX,
-                Math.hypot(diagonal.x() - startX, diagonal.y() - startY),
-                0.00001);
+        assertEquals(cardinal.x() - startX, Math.hypot(diagonal.x() - startX, diagonal.y() - startY), 0.00001);
     }
 
     /** Checks the velocity ramp, full-speed travel, and coasting after release. */

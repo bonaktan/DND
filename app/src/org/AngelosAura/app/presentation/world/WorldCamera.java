@@ -17,11 +17,10 @@ import org.AngelosAura.app.GameTuning;
 /**
  * Maintains a smooth orthographic view of the player and map.
  *
- * <p>Tracks the follow center, target, and interpolation progress separately. The viewport
- * preserves aspect ratio, and optional pixel snapping changes only the submitted render position.
+ * <p>Tracks the follow center, target, and interpolation progress separately. The viewport preserves aspect ratio, and optional pixel snapping
+ * changes only the submitted render position.
  *
- * <p>Time: O(1) average and worst case per update for the fixed number of coordinates and settings.
- * <br>
+ * <p>Time: O(1) average and worst case per update for the fixed number of coordinates and settings. <br>
  * Space: O(1) for two center vectors and scalar state.
  */
 public final class WorldCamera {
@@ -43,11 +42,8 @@ public final class WorldCamera {
         this(targetX, targetY, mapColumns, mapRows, new GameTuning());
     }
 
-    /**
-     * Initializes the viewport and places the camera at the nearest allowed center to the target.
-     */
-    public WorldCamera(
-            float targetX, float targetY, int mapColumns, int mapRows, GameTuning tuning) {
+    /** Initializes the viewport and places the camera at the nearest allowed center to the target. */
+    public WorldCamera(float targetX, float targetY, int mapColumns, int mapRows, GameTuning tuning) {
         camera = new OrthographicCamera();
         this.mapColumns = mapColumns;
         this.mapRows = mapRows;
@@ -56,8 +52,7 @@ public final class WorldCamera {
         int padding = tuning.get(CAMERA_PADDING_PERCENT);
         followPosition =
                 new Vector2(
-                        boundedCenter(
-                                targetX + TILE_CENTER_OFFSET, viewColumns(), mapColumns, padding),
+                        boundedCenter(targetX + TILE_CENTER_OFFSET, viewColumns(), mapColumns, padding),
                         boundedCenter(targetY + TILE_CENTER_OFFSET, viewRows(), mapRows, padding));
         followTarget = new Vector2(followPosition);
     }
@@ -103,9 +98,8 @@ public final class WorldCamera {
     /**
      * Advances the camera toward its bounded follow target.
      *
-     * <p>Clamps each axis to the player's deadzone and the map bounds, then eases toward the result
-     * using the fraction of remaining distance. A stable goal and tuning produce a polynomial
-     * ease-out.
+     * <p>Clamps each axis to the player's deadzone and the map bounds, then eases toward the result using the fraction of remaining distance. A
+     * stable goal and tuning produce a polynomial ease-out.
      *
      * <p>Time: O(1) average and worst case for the fixed set of axis operations.<br>
      * Space: O(1) for follow state.
@@ -114,18 +108,8 @@ public final class WorldCamera {
         updateViewSize();
         int padding = tuning.get(CAMERA_PADDING_PERCENT);
         float halfDeadzone = tuning.get(CAMERA_DEADZONE_PERCENT) / (2f * PERCENT_PER_WHOLE);
-        float centerX =
-                boundedCenter(
-                        deadzoneCenter(centerX(), targetX, viewColumns() * halfDeadzone),
-                        viewColumns(),
-                        mapColumns,
-                        padding);
-        float centerY =
-                boundedCenter(
-                        deadzoneCenter(centerY(), targetY, viewRows() * halfDeadzone),
-                        viewRows(),
-                        mapRows,
-                        padding);
+        float centerX = boundedCenter(deadzoneCenter(centerX(), targetX, viewColumns() * halfDeadzone), viewColumns(), mapColumns, padding);
+        float centerY = boundedCenter(deadzoneCenter(centerY(), targetY, viewRows() * halfDeadzone), viewRows(), mapRows, padding);
         if (centerX != followTarget.x || centerY != followTarget.y) {
             followTarget.set(centerX, centerY);
             followProgress = 0f;
@@ -151,9 +135,7 @@ public final class WorldCamera {
         return camera;
     }
 
-    /**
-     * Copies the follow center into the render camera, optionally rounding to source-pixel steps.
-     */
+    /** Copies the follow center into the render camera, optionally rounding to source-pixel steps. */
     void positionForRender(int tileSize) {
         float x = centerX();
         float y = centerY();
@@ -164,15 +146,11 @@ public final class WorldCamera {
         camera.position.set(x, y, 0f);
     }
 
-    /**
-     * Preserves the screen aspect ratio by expanding whichever world dimension needs more space to
-     * meet both configured minimums.
-     */
+    /** Preserves the screen aspect ratio by expanding whichever world dimension needs more space to meet both configured minimums. */
     private void updateViewSize() {
         int minColumns = tuning.get(CAMERA_VIEW_COLUMNS);
         int minRows = tuning.get(CAMERA_VIEW_ROWS);
-        double aspectRatio =
-                screenAspectRatio > 0 ? screenAspectRatio : (double) minColumns / minRows;
+        double aspectRatio = screenAspectRatio > 0 ? screenAspectRatio : (double) minColumns / minRows;
         camera.viewportWidth = Math.max(minColumns, (float) (minRows * aspectRatio));
         camera.viewportHeight = Math.max(minRows, (float) (minColumns / aspectRatio));
     }
@@ -183,13 +161,9 @@ public final class WorldCamera {
         return Math.clamp(currentCenter, anchor - halfSize, anchor + halfSize);
     }
 
-    /**
-     * Clamps the center against one map axis using the configured edge padding, centering maps too
-     * small for distinct limits.
-     */
+    /** Clamps the center against one map axis using the configured edge padding, centering maps too small for distinct limits. */
     static float boundedCenter(float center, float viewSize, int mapSize, int paddingPercent) {
-        float inset =
-                Math.min(mapSize / 2f, viewSize * (0.5f - paddingPercent / PERCENT_PER_WHOLE));
+        float inset = Math.min(mapSize / 2f, viewSize * (0.5f - paddingPercent / PERCENT_PER_WHOLE));
         return Math.clamp(center, inset, mapSize - inset);
     }
 

@@ -5,8 +5,7 @@ import java.util.Arrays;
 /**
  * Stores item stacks in eight selectable inventory slots.
  *
- * <p>A fixed array converts a one-based slot number into an index. A shared marker represents empty
- * slots.
+ * <p>A fixed array converts a one-based slot number into an index. A shared marker represents empty slots.
  *
  * <p>Time: O(1) average and worst-case indexed access and selection.<br>
  * Space: O(n) for n slots, fixed at eight.
@@ -43,10 +42,7 @@ public class Inventory {
         return itemAt(selectedSlot());
     }
 
-    /**
-     * Reads a stack by its one-based array slot, translating the internal empty marker to {@code
-     * null}.
-     */
+    /** Reads a stack by its one-based array slot, translating the internal empty marker to {@code null}. */
     public Item itemAt(int slot) {
         Item item = items[slot - 1];
         return item == EMPTY_SLOT ? null : item;
@@ -62,8 +58,8 @@ public class Inventory {
     /**
      * Adds an item to the inventory or reports that it is full.
      *
-     * <p>Linear search checks for the same item instance and remembers the first empty slot. It
-     * increments a matching stack or fills the remembered slot.
+     * <p>Linear search checks for the same item instance and remembers the first empty slot. It increments a matching stack or fills the remembered
+     * slot.
      *
      * <p>Time: O(n) average and worst case for n slots, fixed at eight.<br>
      * Space: O(1) extra space for the first empty index.

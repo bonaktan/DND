@@ -50,11 +50,8 @@ final class GameAssetsTest {
         var textureDir = Files.createDirectories(root.resolve("textures/mobs"));
         Files.copy(shippedRoot.resolve("textures/mobs/cat.png"), textureDir.resolve("cat.png"));
         var mobs = Files.createDirectory(root.resolve("mobs"));
-        var raven =
-                Files.copy(
-                        shippedRoot.resolve("mobs/Raven Idle.ase"), mobs.resolve("Raven Idle.ase"));
-        Files.writeString(
-                mobs.resolve("player.json"), "{\"tileset\":\"mobs/Raven.tsx\",\"tileId\":0}");
+        var raven = Files.copy(shippedRoot.resolve("mobs/Raven Idle.ase"), mobs.resolve("Raven Idle.ase"));
+        Files.writeString(mobs.resolve("player.json"), "{\"tileset\":\"mobs/Raven.tsx\",\"tileId\":0}");
         Files.writeString(
                 mobs.resolve("Raven.tsx"),
                 """
@@ -73,10 +70,7 @@ final class GameAssetsTest {
         var assets = GameAssets.load(root);
         assertEquals(raven, assets.playerTexture());
         assertEquals(
-                List.of(
-                        new TextureFrame(textureDir.resolve("cat.png"), 70),
-                        new TextureFrame(raven, 125)),
-                assets.mobAnimations().get("player"));
+                List.of(new TextureFrame(textureDir.resolve("cat.png"), 70), new TextureFrame(raven, 125)), assets.mobAnimations().get("player"));
     }
 
     /** Checks that selecting a map applies its own cat and tuning settings. */
@@ -177,8 +171,7 @@ final class GameAssetsTest {
         assertTrue(exception.getMessage().contains("player.json: xp:"));
 
         Files.writeString(playerConfig, "{\"level\":0}");
-        var invalidLevel =
-                assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+        var invalidLevel = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
         assertTrue(invalidLevel.getMessage().contains("player.json: level:"));
     }
 
@@ -186,16 +179,13 @@ final class GameAssetsTest {
     @Test
     void unknownMapReportsAvailableIds() {
         Path root = Path.of(System.getProperty("dnd.assets"));
-        var exception =
-                assertThrows(
-                        IllegalArgumentException.class, () -> GameAssets.load(root, "<missing>"));
+        var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root, "<missing>"));
         assertTrue(exception.getMessage().contains("Unknown map '<missing>'"));
         String orderedMaps = "available maps: [village, testing, pacman, village2]";
         assertTrue(exception.getMessage().contains(orderedMaps));
 
         var assets = GameAssets.load(root).forMap("testing");
-        var runtimeException =
-                assertThrows(IllegalArgumentException.class, () -> assets.forMap("<missing>"));
+        var runtimeException = assertThrows(IllegalArgumentException.class, () -> assets.forMap("<missing>"));
         assertTrue(runtimeException.getMessage().contains(orderedMaps));
     }
 

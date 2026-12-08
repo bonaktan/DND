@@ -13,9 +13,7 @@ public abstract class Mob {
             this(health, xp, DEFAULT.level());
         }
 
-        /**
-         * Rejects negative health or experience and levels below one before creating the stat line.
-         */
+        /** Rejects negative health or experience and levels below one before creating the stat line. */
         public Stats {
             if (health < 0 || xp < 0) {
                 throw new IllegalArgumentException("Health and XP must be nonnegative");
@@ -125,11 +123,10 @@ public abstract class Mob {
     /**
      * Attempts to move the actor's origin to the requested destination.
      *
-     * <p>Delegates to the collision sweep when a footprint is installed and optionally reports each
-     * resolved segment. Returns whether the destination was reached.
+     * <p>Delegates to the collision sweep when a footprint is installed and optionally reports each resolved segment. Returns whether the destination
+     * was reached.
      *
-     * <p>Time: O(1) average and worst case with empty collision geometry, otherwise follows the
-     * sweep. Observer cost is separate.<br>
+     * <p>Time: O(1) average and worst case with empty collision geometry, otherwise follows the sweep. Observer cost is separate.<br>
      * Space: O(1) local state, plus sweep and observer scratch.
      */
     protected final boolean moveTo(float x, float y, Movement movement) {

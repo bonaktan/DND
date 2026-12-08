@@ -14,8 +14,7 @@ import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
  *
  * <p>A path-keyed hash map loads each artwork file on first use and owns the result until disposal.
  *
- * <p>Time: O(1) average and O(n) worst-case cache lookup or resize for n artwork paths, plus
- * loading on a miss.<br>
+ * <p>Time: O(1) average and O(n) worst-case cache lookup or resize for n artwork paths, plus loading on a miss.<br>
  * Space: O(n) cache entries, plus the loaded textures.
  */
 public final class ItemTextures implements Disposable {
@@ -25,8 +24,7 @@ public final class ItemTextures implements Disposable {
     /**
      * Snapshots the item artwork registry.
      *
-     * <p>Stores an immutable map by item ID so callers resolve both artwork variants from the same
-     * definition.
+     * <p>Stores an immutable map by item ID so callers resolve both artwork variants from the same definition.
      *
      * <p>Time: O(n) average and O(n^2) worst-case hash bound for n items.<br>
      * Space: O(n) for the snapshot.
@@ -64,16 +62,13 @@ public final class ItemTextures implements Disposable {
     /**
      * Loads a texture asset on first use and reuses it by path.
      *
-     * <p>Uses a hash map to share assets when several item definitions or renderers reference the
-     * same artwork path.
+     * <p>Uses a hash map to share assets when several item definitions or renderers reference the same artwork path.
      *
-     * <p>Time: O(1) average and O(n) worst-case hash lookup or resize for n cached paths, plus path
-     * hashing and loading on a miss.<br>
+     * <p>Time: O(1) average and O(n) worst-case hash lookup or resize for n cached paths, plus path hashing and loading on a miss.<br>
      * Space: O(n) entries for the cache, plus the owned textures.
      */
     private TextureAssets load(Path path) {
-        return textures.computeIfAbsent(
-                path, file -> TextureAssets.load(Gdx.files.absolute(file.toString()), false));
+        return textures.computeIfAbsent(path, file -> TextureAssets.load(Gdx.files.absolute(file.toString()), false));
     }
 
     /**
@@ -81,8 +76,7 @@ public final class ItemTextures implements Disposable {
      *
      * <p>Iterates the hash map values, disposes each asset and its textures, then clears the cache.
      *
-     * <p>Time: O(n) average and worst-case cache traversal for n table slots and entries, plus
-     * texture disposal.<br>
+     * <p>Time: O(n) average and worst-case cache traversal for n table slots and entries, plus texture disposal.<br>
      * Space: O(1) extra traversal space.
      */
     @Override

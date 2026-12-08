@@ -53,11 +53,9 @@ public final class InventoryHud implements Disposable {
     /**
      * Draws the player's inventory and stats.
      *
-     * <p>Walks the slots by index, highlights the selected one, and reuses the cached glyph layout
-     * until level or experience changes.
+     * <p>Walks the slots by index, highlights the selected one, and reuses the cached glyph layout until level or experience changes.
      *
-     * <p>Time: O(n) average and worst case for n slots, fixed at eight, plus texture selection and
-     * drawing.<br>
+     * <p>Time: O(n) average and worst case for n slots, fixed at eight, plus texture selection and drawing.<br>
      * Space: O(1) slot traversal state and a cached layout for the stats.
      */
     public void render(Inventory inventory, Mob player) {
@@ -71,9 +69,7 @@ public final class InventoryHud implements Disposable {
         int rowWidth = count * size;
         int startX = (width - rowWidth) / 2;
         int barY = size + HEALTH_BAR_GAP;
-        if (xpLayout.runs.isEmpty()
-                || displayedLevel != player.level()
-                || displayedXp != player.xp()) {
+        if (xpLayout.runs.isEmpty() || displayedLevel != player.level() || displayedXp != player.xp()) {
             displayedLevel = player.level();
             displayedXp = player.xp();
             xpLayout.setText(xpFont, "Lv. " + displayedLevel + "   XP " + displayedXp);
@@ -91,8 +87,7 @@ public final class InventoryHud implements Disposable {
                     batch.draw(itemTextures.inventory(item), x, 0, size, size);
                 }
             }
-            xpFont.draw(
-                    batch, xpLayout, startX + rowWidth - xpLayout.width, barY + xpLayout.height);
+            xpFont.draw(batch, xpLayout, startX + rowWidth - xpLayout.width, barY + xpLayout.height);
         } finally {
             batch.end();
         }
