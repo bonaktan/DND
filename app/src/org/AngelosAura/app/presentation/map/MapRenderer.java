@@ -5,17 +5,21 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.maps.ImageResolver;
-import com.badlogic.gdx.maps.ImageResolver.DirectImageResolver;
 import com.badlogic.gdx.maps.MapLayer;
+import com.badlogic.gdx.maps.MapLayers;
 import com.badlogic.gdx.maps.tiled.TiledMap;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTileSet;
 import com.badlogic.gdx.maps.tiled.TmxMapLoader;
 import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
+import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.utils.GdxRuntimeException;
+import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.ObjectMap;
 import com.badlogic.gdx.utils.XmlReader.Element;
 import java.nio.file.Path;
@@ -167,6 +171,8 @@ public final class MapRenderer implements Disposable {
     }
 
     static class RelativeTilesetMapLoader extends TmxMapLoader {
+        private final ObjectMap<Texture, TextureAssets> animations = new ObjectMap<>();
+
         RelativeTilesetMapLoader() {
             super(new AbsoluteFileHandleResolver());
         }
@@ -175,24 +181,108 @@ public final class MapRenderer implements Disposable {
         public TiledMap load(String fileName, Parameters parameters) {
             FileHandle mapFile = resolve(fileName);
             root = xml.parse(mapFile);
-            ObjectMap<String, Texture> textures = new ObjectMap<>();
+            ObjectMap<String, TextureAssets> textures = new ObjectMap<>();
             try {
                 for (FileHandle file : getDependencyFileHandles(mapFile)) {
                     if (!textures.containsKey(file.path())) {
-                        Texture texture = TextureAssets.load(file, parameters.generateMipMaps);
+                        var texture = TextureAssets.load(file, parameters.generateMipMaps);
                         textures.put(file.path(), texture);
                         texture.setFilter(parameters.textureMinFilter, parameters.textureMagFilter);
+                        if (texture.frames().size() > 1) {
+                            animations.put(texture.first(), texture);
+                        }
                     }
                 }
-                TiledMap map = loadTiledMap(mapFile, parameters, new DirectImageResolver(textures));
+                TiledMap map =
+                        loadTiledMap(
+                                mapFile,
+                                parameters,
+                                path -> new TextureRegion(textures.get(path).first()));
                 map.setOwnedResources(textures.values().toArray());
                 return map;
             } catch (RuntimeException exception) {
-                for (Texture texture : textures.values()) {
+                for (var texture : textures.values()) {
                     texture.dispose();
                 }
                 throw exception;
+            } finally {
+                animations.clear();
             }
+        }
+
+        @Override
+        public TiledMapTileSet loadTileSet(
+                Element element, FileHandle mapFile, ImageResolver imageResolver) {
+            var tiles = super.loadTileSet(element, mapFile, imageResolver);
+            if (animations.isEmpty()) {
+                return tiles;
+            }
+            // Tiled resolves explicit TSX animation frames before embedded animations replace
+            // tiles.
+            for (var tile : tiles) {
+                if (tile instanceof StaticTiledMapTile still) {
+                    var animation = animations.get(still.getTextureRegion().getTexture());
+                    if (animation != null) {
+                        tiles.putTile(tile.getId(), animate(still, animation));
+                    }
+                }
+            }
+            return tiles;
+        }
+
+        private static AnimatedTiledMapTile animate(
+                StaticTiledMapTile still, TextureAssets source) {
+            var intervals = new IntArray(source.frames().size());
+            var tiles = new Array<StaticTiledMapTile>(source.frames().size());
+            long duration = 0;
+            for (var frame : source.frames()) {
+                var region = new TextureRegion(still.getTextureRegion());
+                region.setTexture(frame.texture());
+                var tile = new StaticTiledMapTile(region);
+                tile.setOffsetX(still.getOffsetX());
+                tile.setOffsetY(still.getOffsetY());
+                tiles.add(tile);
+                intervals.add(frame.durationMillis());
+                duration += frame.durationMillis();
+            }
+            if (duration > Integer.MAX_VALUE) {
+                throw new GdxRuntimeException("Aseprite tile animation is too long");
+            }
+            var animated = new AnimatedTiledMapTile(intervals, tiles);
+            animated.setId(still.getId());
+            animated.setBlendMode(still.getBlendMode());
+            animated.getProperties().putAll(still.getProperties());
+            for (var object : still.getObjects()) {
+                animated.getObjects().add(object);
+            }
+            return animated;
+        }
+
+        @Override
+        protected void loadImageLayer(
+                TiledMap map,
+                MapLayers layers,
+                Element element,
+                FileHandle mapFile,
+                ImageResolver imageResolver) {
+            super.loadImageLayer(
+                    map,
+                    layers,
+                    element,
+                    mapFile,
+                    path -> {
+                        var still = imageResolver.getImage(path);
+                        var animation = animations.get(still.getTexture());
+                        if (animation == null) {
+                            return still;
+                        }
+                        return new TextureRegion(still) {
+                            @Override
+                            public Texture getTexture() {
+                                return animation.current();
+                            }
+                        };
+                    });
         }
 
         @Override

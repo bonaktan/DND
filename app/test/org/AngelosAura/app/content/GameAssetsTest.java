@@ -13,10 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -34,6 +36,43 @@ final class GameAssetsTest {
         var artwork = assets.items().get(assets.startingItem());
         assertEquals(root.resolve("textures/items/Necklace.ase"), artwork.inventory());
         assertEquals(root.resolve("textures/items/Necklace-Dropped.ase"), artwork.dropped());
+    }
+
+    @Test
+    void resolvesMobAnimationFramesInTsxOrder(@TempDir Path root) throws IOException {
+        var shippedRoot = Path.of(System.getProperty("dnd.assets"));
+        Files.copy(GameAssets.load(shippedRoot).map(), root.resolve("level.tmx"));
+        Files.writeString(root.resolve("game.json"), "{\"map\":\"level.tmx\"}");
+        var textureDir = Files.createDirectories(root.resolve("textures/mobs"));
+        Files.copy(shippedRoot.resolve("textures/mobs/cat.png"), textureDir.resolve("cat.png"));
+        var mobs = Files.createDirectory(root.resolve("mobs"));
+        var raven =
+                Files.copy(
+                        shippedRoot.resolve("mobs/Raven Idle.ase"), mobs.resolve("Raven Idle.ase"));
+        Files.writeString(
+                mobs.resolve("player.json"), "{\"tileset\":\"mobs/Raven.tsx\",\"tileId\":0}");
+        Files.writeString(
+                mobs.resolve("Raven.tsx"),
+                """
+                <tileset columns="0">
+                  <tile id="0">
+                    <image source="Raven Idle.ase"/>
+                    <animation>
+                      <frame tileid="1" duration="70"/>
+                      <frame tileid="0" duration="125"/>
+                    </animation>
+                  </tile>
+                  <tile id="1"><image source="../textures/mobs/cat.png"/></tile>
+                </tileset>
+                """);
+
+        var assets = GameAssets.load(root);
+        assertEquals(raven, assets.playerTexture());
+        assertEquals(
+                List.of(
+                        new TextureFrame(textureDir.resolve("cat.png"), 70),
+                        new TextureFrame(raven, 125)),
+                assets.mobAnimations().get("player"));
     }
 
     @Test

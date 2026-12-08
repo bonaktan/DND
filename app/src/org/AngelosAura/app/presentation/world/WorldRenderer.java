@@ -18,6 +18,7 @@ import org.AngelosAura.app.game.GameSession.DroppedItem;
 import org.AngelosAura.app.game.GameSession.SwordSwing;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.TileCollisions;
+import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
@@ -31,7 +32,7 @@ public final class WorldRenderer implements Disposable {
             Comparator.comparingDouble(Mob::y).reversed();
 
     private final MapRenderer mapRenderer;
-    private final Map<String, Texture> mobTextures;
+    private final Map<String, TextureAssets> mobTextures;
     private final ItemTextures itemTextures;
     private final ShapeRenderer healthBars;
     private final List<Mob> orderedMobs = new ArrayList<>();
@@ -39,24 +40,32 @@ public final class WorldRenderer implements Disposable {
     private int droppedItemDrawCalls;
     private int mobDrawCalls;
 
-    public WorldRenderer(Path mapPath, Map<String, Path> texturePaths, ItemTextures itemTextures) {
+    public WorldRenderer(
+            Path mapPath,
+            Map<String, Path> texturePaths,
+            Map<String, List<TextureFrame>> mobAnimations,
+            ItemTextures itemTextures) {
         this.itemTextures = itemTextures;
         mapRenderer = new MapRenderer(mapPath);
-        var loaded = new HashMap<Path, Texture>();
-        var byId = new HashMap<String, Texture>();
+        var loaded = new HashMap<Path, TextureAssets>();
+        var byId = new HashMap<String, TextureAssets>();
         try {
-            texturePaths.forEach((id, path) ->
-                    byId.put(
-                            id,
-                            loaded.computeIfAbsent(
-                                    path,
-                                    file ->
-                                            TextureAssets.load(
-                                                    Gdx.files.absolute(file.toString()), false))));
+            texturePaths.forEach((id, path) -> {
+                var frames = mobAnimations.getOrDefault(id, List.of());
+                var texture =
+                        frames.isEmpty()
+                                ? loaded.computeIfAbsent(
+                                        path,
+                                        file ->
+                                                TextureAssets.load(
+                                                        Gdx.files.absolute(file.toString()), false))
+                                : TextureAssets.load(frames);
+                byId.put(id, texture);
+            });
             mobTextures = Map.copyOf(byId);
             healthBars = new ShapeRenderer();
         } catch (RuntimeException exception) {
-            loaded.values().forEach(Texture::dispose);
+            Set.copyOf(byId.values()).forEach(TextureAssets::dispose);
             mapRenderer.dispose();
             throw exception;
         }
@@ -133,7 +142,7 @@ public final class WorldRenderer implements Disposable {
                 terrainDrawCalls += mapRenderer.renderDepthLayers(firstLayer, nextLayer);
                 batch.begin();
             }
-            Texture texture = mobTextures.get(mob.textureId());
+            Texture texture = mobTextures.get(mob.textureId()).current();
             if (mob instanceof Skeleton) {
                 // Use the first left-facing frame in the authored idle sheet.
                 float height = width * 1.4f;
@@ -221,6 +230,6 @@ public final class WorldRenderer implements Disposable {
     public void dispose() {
         healthBars.dispose();
         mapRenderer.dispose();
-        Set.copyOf(mobTextures.values()).forEach(Texture::dispose);
+        Set.copyOf(mobTextures.values()).forEach(TextureAssets::dispose);
     }
 }

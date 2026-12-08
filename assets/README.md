@@ -52,13 +52,15 @@ trunk's ground contact in pixels measured down from the top of the map,
 before any layer offset. The game draws the tree and mobs from back to front
 using that point for the tree and the bottom of each mob sprite for the mob.
 
-Map image sources and mob texture paths can point directly to `.ase` or
-`.aseprite` files. The game loads the first frame of RGB or grayscale sprites
-with flat, normal image layers. It composites visible layers using their cel
-and layer opacity.
+Map images and sprite textures can point directly to `.ase` or `.aseprite`
+files. The game loops multi-frame sprites automatically using the frame
+durations in the file. A tag spanning the entire timeline sets the playback
+direction, including ping-pong. The supported sprites use RGB or grayscale
+with flat, normal image layers.
 
-Use PNG exports for maps you edit in Tiled. The Village tileset already points
-to PNG exports alongside the original Aseprite files.
+A Tiled `<animation>` on a `.tsx` tile takes precedence over embedded sprite
+animation. The game uses the listed tile IDs and durations for map tiles and
+mobs configured with `tileset` and `tileId`.
 
 ## Items
 

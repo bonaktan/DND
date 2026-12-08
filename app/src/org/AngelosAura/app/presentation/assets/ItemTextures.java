@@ -11,18 +11,18 @@ import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
 
 public final class ItemTextures implements Disposable {
     private final Map<String, ItemArtwork> artwork;
-    private final Map<Path, Texture> textures = new HashMap<>();
+    private final Map<Path, TextureAssets> textures = new HashMap<>();
 
     public ItemTextures(Map<String, ItemArtwork> artwork) {
         this.artwork = Map.copyOf(artwork);
     }
 
     public Texture inventory(Item item) {
-        return load(artworkFor(item).inventory());
+        return load(artworkFor(item).inventory()).current();
     }
 
     public Texture dropped(Item item) {
-        return load(artworkFor(item).dropped());
+        return load(artworkFor(item).dropped()).current();
     }
 
     private ItemArtwork artworkFor(Item item) {
@@ -33,14 +33,14 @@ public final class ItemTextures implements Disposable {
         return definition;
     }
 
-    private Texture load(Path path) {
+    private TextureAssets load(Path path) {
         return textures.computeIfAbsent(
                 path, file -> TextureAssets.load(Gdx.files.absolute(file.toString()), false));
     }
 
     @Override
     public void dispose() {
-        textures.values().forEach(Texture::dispose);
+        textures.values().forEach(TextureAssets::dispose);
         textures.clear();
     }
 }

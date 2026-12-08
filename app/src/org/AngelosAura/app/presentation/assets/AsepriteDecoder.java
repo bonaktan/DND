@@ -9,7 +9,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.InflaterInputStream;
 
 final class AsepriteDecoder {
@@ -17,58 +19,127 @@ final class AsepriteDecoder {
     private static final int FRAME_HEADER_SIZE = 16;
     private static final int CHUNK_HEADER_SIZE = 6;
     private static final int MAX_PIXELS = 4096 * 4096;
+    private static final long MAX_ANIMATION_PIXELS = 4L * MAX_PIXELS;
 
     private record Layer(boolean visible, int type, int level, int blendMode, int opacity) {}
 
     private record Cel(int layer, ByteBuffer data) {}
 
+    private record CelImage(int type, ByteBuffer data) {}
+
+    record Frame(BufferedImage image, int durationMillis) {}
+
+    record Sprite(List<Frame> frames, int direction) {
+        List<Frame> playback() {
+            if (direction == 0 || frames.size() == 1) {
+                return frames;
+            }
+            var ordered = (direction & 1) == 0 ? frames : frames.reversed();
+            if (direction == 1) {
+                return ordered;
+            }
+            var loop = new ArrayList<>(ordered);
+            loop.addAll(ordered.subList(1, ordered.size() - 1).reversed());
+            return loop;
+        }
+    }
+
     private AsepriteDecoder() {}
 
     static BufferedImage decode(byte[] bytes) throws IOException {
+        return decode(bytes, false).frames().getFirst().image();
+    }
+
+    static Sprite decode(byte[] bytes, boolean animate) throws IOException {
         try {
-            return decode(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN));
+            return decode(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), animate);
         } catch (BufferUnderflowException exception) {
             throw new IOException("Truncated Aseprite data", exception);
         }
     }
 
-    private static BufferedImage decode(ByteBuffer file) throws IOException {
+    private static Sprite decode(ByteBuffer file, boolean animate) throws IOException {
         require(file.remaining() >= HEADER_SIZE, "Truncated Aseprite header");
         require(file.getInt() == file.limit() && word(file) == 0xA5E0, "Invalid Aseprite header");
-        require(word(file) > 0, "Aseprite image has no frames");
+        int frameCount = word(file);
+        require(frameCount > 0, "Aseprite image has no frames");
         int width = word(file);
         int height = word(file);
         int depth = word(file);
         boolean layerOpacityValid = (file.getInt() & 1) != 0;
+        int defaultDuration = Math.max(1, word(file));
         require(depth == 32 || depth == 16, "Aseprite texture must use RGB or grayscale");
-        pixelCount(width, height);
-
-        // shortcut: a Texture uses the first frame, add frame decoding when animations need it.
-        file.position(HEADER_SIZE);
-        ByteBuffer frame = block(file, FRAME_HEADER_SIZE);
-        require(word(frame) == 0xF1FA, "Invalid Aseprite frame header");
-        int chunkCount = word(frame);
-        frame.position(12);
-        int newChunkCount = frame.getInt();
-        if (chunkCount == 0xFFFF && newChunkCount != 0) {
-            chunkCount = newChunkCount;
-        }
+        int framePixels = pixelCount(width, height);
+        int framesToRead = animate ? frameCount : 1;
         require(
-                chunkCount >= 0 && chunkCount <= frame.remaining() / CHUNK_HEADER_SIZE,
-                "Invalid Aseprite chunk count");
+                (long) framePixels * framesToRead <= MAX_ANIMATION_PIXELS,
+                "Aseprite animation has too many pixels");
 
+        file.position(HEADER_SIZE);
         List<Layer> layers = new ArrayList<>();
-        List<Cel> cels = new ArrayList<>();
-        for (int i = 0; i < chunkCount; i++) {
-            ByteBuffer chunk = block(frame, CHUNK_HEADER_SIZE);
-            switch (word(chunk)) {
-                case 0x2004 -> layers.add(readLayer(chunk, layerOpacityValid));
-                case 0x2005 -> cels.add(new Cel(word(chunk), chunk));
-                default -> {}
+        List<Map<Integer, CelImage>> frameCels = new ArrayList<>();
+        var frames = new ArrayList<Frame>();
+        int direction = -1;
+        for (int i = 0; i < framesToRead; i++) {
+            ByteBuffer frame = block(file, FRAME_HEADER_SIZE);
+            require(word(frame) == 0xF1FA, "Invalid Aseprite frame header");
+            int chunkCount = word(frame);
+            int duration = word(frame);
+            frame.position(12);
+            int newChunkCount = frame.getInt();
+            if (chunkCount == 0xFFFF && newChunkCount != 0) {
+                chunkCount = newChunkCount;
+            }
+            require(
+                    chunkCount >= 0 && chunkCount <= frame.remaining() / CHUNK_HEADER_SIZE,
+                    "Invalid Aseprite chunk count");
+
+            List<Cel> cels = new ArrayList<>();
+            for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
+                ByteBuffer chunk = block(frame, CHUNK_HEADER_SIZE);
+                switch (word(chunk)) {
+                    case 0x2004 -> layers.add(readLayer(chunk, layerOpacityValid));
+                    case 0x2005 -> cels.add(new Cel(word(chunk), chunk));
+                    case 0x2018 -> {
+                        if (animate && direction == -1) {
+                            direction = timelineDirection(chunk, frameCount);
+                        }
+                    }
+                    default -> {}
+                }
+            }
+            var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+            composite(image, layers, cels, frameCels, depth / 8);
+            frames.add(new Frame(image, duration > 0 ? duration : defaultDuration));
+        }
+        return new Sprite(List.copyOf(frames), Math.max(0, direction));
+    }
+
+    private static int timelineDirection(ByteBuffer tags, int frameCount) throws IOException {
+        int count = word(tags);
+        skip(tags, 8);
+        for (int i = 0; i < count; i++) {
+            int from = word(tags);
+            int to = word(tags);
+            int direction = tags.get() & 0xff;
+            skip(tags, 12);
+            skip(tags, word(tags));
+            if (from == 0 && to == frameCount - 1) {
+                require(direction <= 3, "Invalid Aseprite animation direction");
+                return direction;
             }
         }
+        return -1;
+    }
 
-        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+    private static void composite(
+            BufferedImage image,
+            List<Layer> layers,
+            List<Cel> cels,
+            List<Map<Integer, CelImage>> frameCels,
+            int bytesPerPixel)
+            throws IOException {
+        var imageCels = new HashMap<Integer, CelImage>();
         var graphics = image.createGraphics();
         try {
             cels.sort(Comparator.comparingInt(Cel::layer));
@@ -89,15 +160,27 @@ final class AsepriteDecoder {
                 float opacity = (data.get() & 0xff) * layer.opacity() / (255f * 255f);
                 int type = word(data);
                 require(data.getShort() == 0, "Aseprite cel z-index is unsupported");
-                require(data.remaining() >= 5, "Truncated Aseprite cel");
-                data.position(data.position() + 5);
+                skip(data, 5);
+                CelImage source;
+                if (type == 1) {
+                    int sourceFrame = word(data);
+                    require(sourceFrame < frameCels.size(), "Invalid Aseprite linked cel frame");
+                    source = frameCels.get(sourceFrame).get(cel.layer());
+                    require(source != null, "Aseprite linked cel references a missing cel");
+                } else {
+                    // Retain the source bytes so linked cels can reuse them without retaining
+                    // images.
+                    source = new CelImage(type, data);
+                }
+                imageCels.put(cel.layer(), source);
                 graphics.setComposite(AlphaComposite.SrcOver.derive(opacity));
-                graphics.drawImage(readCel(data, type, depth / 8), x, y, null);
+                var pixels = source.data().duplicate().order(ByteOrder.LITTLE_ENDIAN);
+                graphics.drawImage(readCel(pixels, source.type(), bytesPerPixel), x, y, null);
             }
         } finally {
             graphics.dispose();
         }
-        return image;
+        frameCels.add(imageCels);
     }
 
     private static Layer readLayer(ByteBuffer data, boolean opacityValid) {
@@ -166,6 +249,13 @@ final class AsepriteDecoder {
 
     private static int word(ByteBuffer input) {
         return Short.toUnsignedInt(input.getShort());
+    }
+
+    private static void skip(ByteBuffer input, int size) {
+        if (input.remaining() < size) {
+            throw new BufferUnderflowException();
+        }
+        input.position(input.position() + size);
     }
 
     private static void require(boolean condition, String message) throws IOException {

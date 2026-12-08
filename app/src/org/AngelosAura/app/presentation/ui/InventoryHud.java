@@ -20,8 +20,8 @@ public final class InventoryHud implements Disposable {
     private static final int HEALTH_BAR_GAP = 6;
 
     private final ShapeRenderer healthBar;
-    private final Texture normal;
-    private final Texture selected;
+    private final TextureAssets normal;
+    private final TextureAssets selected;
     private final ItemTextures itemTextures;
     private final SpriteBatch batch;
     private final BitmapFont xpFont;
@@ -43,7 +43,7 @@ public final class InventoryHud implements Disposable {
         xpFont = new BitmapFont();
     }
 
-    private static Texture load(Path path) {
+    private static TextureAssets load(Path path) {
         return TextureAssets.load(Gdx.files.absolute(path.toString()), false);
     }
 
@@ -70,7 +70,7 @@ public final class InventoryHud implements Disposable {
         batch.begin();
         try {
             for (int slot = 1; slot <= count; slot++) {
-                Texture texture = slot == inventory.selectedSlot() ? selected : normal;
+                Texture texture = (slot == inventory.selectedSlot() ? selected : normal).current();
                 int x = startX + (slot - 1) * size;
                 batch.draw(texture, x, 0, size, size);
                 var item = inventory.itemAt(slot);

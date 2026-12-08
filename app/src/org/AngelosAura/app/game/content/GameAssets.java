@@ -36,7 +36,8 @@ public record GameAssets(
         Stats playerStats,
         Stats catStats,
         List<Hitbox> playerHitboxes,
-        List<Hitbox> catHitboxes) {
+        List<Hitbox> catHitboxes,
+        Map<String, List<TextureFrame>> mobAnimations) {
     public GameAssets(
             Path map,
             Path playerTexture,
@@ -60,7 +61,8 @@ public record GameAssets(
                 Stats.DEFAULT,
                 Stats.DEFAULT,
                 List.of(),
-                List.of());
+                List.of(),
+                Map.of());
     }
 
     public GameAssets {
@@ -69,6 +71,7 @@ public record GameAssets(
         baseTuning = Map.copyOf(baseTuning);
         playerHitboxes = List.copyOf(playerHitboxes);
         catHitboxes = List.copyOf(catHitboxes);
+        mobAnimations = Map.copyOf(mobAnimations);
     }
 
     public GameAssets forMap(String id) {
@@ -87,7 +90,8 @@ public record GameAssets(
                 playerStats,
                 catStats,
                 playerHitboxes,
-                catHitboxes);
+                catHitboxes,
+                mobAnimations);
     }
 
     public Path map() {
@@ -129,7 +133,15 @@ public record GameAssets(
 
     public record ItemArtwork(Path inventory, Path dropped, boolean droppable) {}
 
-    private record MobArtwork(Path texture, List<Hitbox> hitboxes) {}
+    public record TextureFrame(Path image, int durationMillis) {
+        public TextureFrame {
+            if (durationMillis <= 0) {
+                throw new IllegalArgumentException("Animation frame duration must be positive");
+            }
+        }
+    }
+
+    private record MobArtwork(Path texture, List<Hitbox> hitboxes, List<TextureFrame> animation) {}
 
     public static GameAssets load(Path assetsRoot) {
         return load(assetsRoot, null);
@@ -227,7 +239,8 @@ public record GameAssets(
                 player.mobStats(),
                 cat.mobStats(),
                 playerArtwork.hitboxes(),
-                catArtwork.hitboxes());
+                catArtwork.hitboxes(),
+                Map.of("player", playerArtwork.animation(), "cat", catArtwork.animation()));
     }
 
     private static MobArtwork loadMobArtwork(Path root, Config mob) {
@@ -236,7 +249,7 @@ public record GameAssets(
                 throw mob.invalid("tileId", "requires a tileset");
             }
             return new MobArtwork(
-                    mob.reference(root, "texture", "textures/mobs/cat.png"), List.of());
+                    mob.reference(root, "texture", "textures/mobs/cat.png"), List.of(), List.of());
         }
         if (mob.fields.containsKey("texture")) {
             throw mob.invalid("tileset", "choose either a tileset tile or a texture");
@@ -260,7 +273,10 @@ public record GameAssets(
                                     tilesetPath.getParent(),
                                     "tileset",
                                     image.getAttribute("source"));
-                    return new MobArtwork(texture, loadHitboxes(tile, image));
+                    return new MobArtwork(
+                            texture,
+                            loadHitboxes(tile, image),
+                            loadMobAnimation(root, mob, tilesetPath, tileset, tile));
                 }
             }
         } catch (RuntimeException exception) {
@@ -268,6 +284,38 @@ public record GameAssets(
                     mob.location + ": " + tilesetPath + ": " + exception.getMessage(), exception);
         }
         throw mob.invalid("tileId", "tile " + tileId + " is missing from " + tilesetPath);
+    }
+
+    private static List<TextureFrame> loadMobAnimation(
+            Path root,
+            Config mob,
+            Path tilesetPath,
+            XmlReader.Element tileset,
+            XmlReader.Element tile) {
+        var animation = tile.getChildByName("animation");
+        if (animation == null) {
+            return List.of();
+        }
+        var images = new HashMap<Integer, XmlReader.Element>();
+        for (var entry : tileset.getChildrenByName("tile")) {
+            images.put(entry.getIntAttribute("id"), entry.getChildByName("image"));
+        }
+        var frames = new ArrayList<TextureFrame>();
+        for (var frame : animation.getChildrenByName("frame")) {
+            int id = frame.getIntAttribute("tileid");
+            var image = images.get(id);
+            if (image == null) {
+                throw mob.invalid("tileset", "animation tile " + id + " has no image");
+            }
+            var path =
+                    mob.assetPath(
+                            root, tilesetPath.getParent(), "tileset", image.getAttribute("source"));
+            frames.add(new TextureFrame(path, frame.getIntAttribute("duration")));
+        }
+        if (frames.isEmpty()) {
+            throw mob.invalid("tileset", "animation has no frames");
+        }
+        return List.copyOf(frames);
     }
 
     private static List<Hitbox> loadHitboxes(XmlReader.Element tile, XmlReader.Element image) {

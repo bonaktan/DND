@@ -69,7 +69,12 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     private void openMap(GameAssets mapAssets, MapTeleport.Tile arrival) {
-        var renderer = new WorldRenderer(mapAssets.map(), mapAssets.mobTextures(), itemTextures);
+        var renderer =
+                new WorldRenderer(
+                        mapAssets.map(),
+                        mapAssets.mobTextures(),
+                        mapAssets.mobAnimations(),
+                        itemTextures);
         try {
             int columns = renderer.columns();
             int rows = renderer.rows();
