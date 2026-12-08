@@ -7,6 +7,8 @@ import com.badlogic.gdx.maps.tiled.TiledMap;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer.Cell;
 import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
+import com.badlogic.gdx.utils.IntArray;
+import com.badlogic.gdx.utils.LongMap;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -147,29 +149,32 @@ public final class TileCollisions {
     }
 
     boolean overlaps(float x, float y, float width, float height) {
-        for (var block : blocks) {
-            if (x > block.left - width
-                    && x < block.right
-                    && y > block.bottom - height
-                    && y < block.top) {
-                return true;
-            }
-        }
-        return false;
+        return pointCollisions.overlaps(x, y, width, height);
     }
 
     public static final class MobCollisions {
         public static final MobCollisions EMPTY = new MobCollisions(List.of());
 
         private final List<Block> blocks;
+        private final SpatialBuckets buckets;
 
         private MobCollisions(List<Block> blocks) {
             this.blocks = blocks;
+            buckets = new SpatialBuckets(blocks);
         }
 
         public boolean blocks(float x, float y) {
-            for (var block : blocks) {
-                if (x > block.left && x < block.right && y > block.bottom && y < block.top) {
+            return overlaps(x, y, 0f, 0f);
+        }
+
+        private boolean overlaps(float x, float y, float width, float height) {
+            var candidates = buckets.candidates(x, y, x + width, y + height);
+            for (int index = 0; index < candidates.size; index++) {
+                var block = blocks.get(candidates.get(index));
+                if (x > block.left - width
+                        && x < block.right
+                        && y > block.bottom - height
+                        && y < block.top) {
                     return true;
                 }
             }
@@ -186,7 +191,9 @@ public final class TileCollisions {
                 float stopY = targetY;
                 boolean blockX = false;
                 boolean blockY = false;
-                for (var block : blocks) {
+                var candidates = buckets.candidates(x, y, targetX, targetY);
+                for (int index = 0; index < candidates.size; index++) {
+                    var block = blocks.get(candidates.get(index));
                     if ((dx == 0d && (x <= block.left || x >= block.right))
                             || (dy == 0d && (y <= block.bottom || y >= block.top))) {
                         continue;
@@ -236,6 +243,106 @@ public final class TileCollisions {
                 targetY = stopY;
             }
             return new Position(x, y);
+        }
+    }
+
+    private static final class SpatialBuckets {
+        private static final int BUCKET_SIZE = 4;
+        private static final int MAX_BUCKETS_PER_BLOCK = 64;
+        private static final IntArray EMPTY = new IntArray(0);
+        private static final ThreadLocal<IntArray> MERGED = ThreadLocal.withInitial(IntArray::new);
+
+        private final LongMap<IntArray> byBucket = new LongMap<>();
+        private final IntArray all;
+
+        private SpatialBuckets(List<Block> blocks) {
+            all = new IntArray(blocks.size());
+            for (int index = 0; index < blocks.size(); index++) {
+                all.add(index);
+            }
+            for (int index = 0; index < blocks.size(); index++) {
+                var block = blocks.get(index);
+                var range = BucketRange.between(block.left, block.bottom, block.right, block.top);
+                if (range == null || !range.fits(MAX_BUCKETS_PER_BLOCK)) {
+                    // Keep very large authored rectangles from filling the grid.
+                    byBucket.clear();
+                    return;
+                }
+                for (long y = range.bottom; y <= range.top; y++) {
+                    for (long x = range.left; x <= range.right; x++) {
+                        long key = key(x, y);
+                        var bucket = byBucket.get(key);
+                        if (bucket == null) {
+                            bucket = new IntArray();
+                            byBucket.put(key, bucket);
+                        }
+                        bucket.add(index);
+                    }
+                }
+            }
+        }
+
+        private IntArray candidates(float x, float y, float endX, float endY) {
+            if (byBucket.isEmpty()) {
+                return all;
+            }
+            var range = BucketRange.between(x, y, endX, endY);
+            if (range == null || !range.fits(all.size)) {
+                return all;
+            }
+            if (range.left == range.right && range.bottom == range.top) {
+                return byBucket.get(key(range.left, range.bottom), EMPTY);
+            }
+
+            var merged = MERGED.get();
+            merged.clear();
+            for (long row = range.bottom; row <= range.top; row++) {
+                for (long column = range.left; column <= range.right; column++) {
+                    var bucket = byBucket.get(key(column, row));
+                    if (bucket != null) {
+                        merged.addAll(bucket);
+                    }
+                }
+            }
+            // A rectangle can occupy several buckets. Keep its original order for contact ties.
+            merged.sort();
+            int unique = 0;
+            for (int read = 0; read < merged.size; read++) {
+                int index = merged.get(read);
+                if (unique == 0 || index != merged.get(unique - 1)) {
+                    merged.set(unique++, index);
+                }
+            }
+            merged.truncate(unique);
+            return merged;
+        }
+
+        private static long key(long x, long y) {
+            return (x << 32) | (y & 0xFFFF_FFFFL);
+        }
+
+        private record BucketRange(int left, int bottom, int right, int top) {
+            static BucketRange between(float x, float y, float endX, float endY) {
+                if (!Float.isFinite(x)
+                        || !Float.isFinite(y)
+                        || !Float.isFinite(endX)
+                        || !Float.isFinite(endY)) {
+                    return null;
+                }
+                return new BucketRange(
+                        bucket(Math.min(x, endX)), bucket(Math.min(y, endY)),
+                        bucket(Math.max(x, endX)), bucket(Math.max(y, endY)));
+            }
+
+            private static int bucket(float coordinate) {
+                return (int) Math.floor((double) coordinate / BUCKET_SIZE);
+            }
+
+            boolean fits(int limit) {
+                long columns = (long) right - left + 1;
+                long rows = (long) top - bottom + 1;
+                return columns <= limit && rows <= limit && columns * rows <= limit;
+            }
         }
     }
 }

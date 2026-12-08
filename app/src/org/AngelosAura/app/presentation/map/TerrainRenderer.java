@@ -8,6 +8,8 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.maps.tiled.TiledMap;
 import com.badlogic.gdx.maps.tiled.renderers.OrthogonalTiledMapRenderer;
+import java.util.List;
+import org.AngelosAura.app.presentation.map.MapRenderer.DepthLayer;
 
 final class TerrainRenderer extends OrthogonalTiledMapRenderer {
     private final TerrainBatch terrainBatch;
@@ -25,6 +27,17 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
     @Override
     public SpriteBatch getBatch() {
         return terrainBatch;
+    }
+
+    void renderDepthLayers(List<DepthLayer> layers, int from, int to) {
+        beginRender();
+        try {
+            for (int index = from; index < to; index++) {
+                renderMapLayer(map.getLayers().get(layers.get(index).index()));
+            }
+        } finally {
+            endRender();
+        }
     }
 
     @Override

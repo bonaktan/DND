@@ -143,7 +143,13 @@ final class GameAssetsTest {
                 assertThrows(
                         IllegalArgumentException.class, () -> GameAssets.load(root, "<missing>"));
         assertTrue(exception.getMessage().contains("Unknown map '<missing>'"));
-        assertTrue(exception.getMessage().contains("available maps:"));
+        String orderedMaps = "available maps: [village, testing, pacman, village2]";
+        assertTrue(exception.getMessage().contains(orderedMaps));
+
+        var assets = GameAssets.load(root).forMap("testing");
+        var runtimeException =
+                assertThrows(IllegalArgumentException.class, () -> assets.forMap("<missing>"));
+        assertTrue(runtimeException.getMessage().contains(orderedMaps));
     }
 
     @Test

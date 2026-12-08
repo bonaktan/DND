@@ -7,9 +7,13 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.maps.ImageResolver;
 import com.badlogic.gdx.maps.ImageResolver.DirectImageResolver;
+import com.badlogic.gdx.maps.MapLayer;
 import com.badlogic.gdx.maps.tiled.TiledMap;
+import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTileSet;
 import com.badlogic.gdx.maps.tiled.TmxMapLoader;
+import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ObjectMap;
@@ -22,7 +26,12 @@ import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 
 public final class MapRenderer implements Disposable {
-    public record DepthLayer(int index, float y) {}
+    public record DepthLayer(int index, float y, Rectangle bounds) {
+        boolean visibleIn(Rectangle view) {
+            return bounds == null
+                    || (bounds.width > 0f && bounds.height > 0f && bounds.overlaps(view));
+        }
+    }
 
     private final TiledMap map;
     private final TerrainRenderer renderer;
@@ -31,6 +40,7 @@ public final class MapRenderer implements Disposable {
     private final int tileSize;
     private final int[] backgroundLayers;
     private final List<DepthLayer> depthLayers;
+    private final List<DepthLayer> visibleDepthLayers = new ArrayList<>();
 
     public MapRenderer(Path mapPath) {
         map = new RelativeTilesetMapLoader().load(mapPath.toString());
@@ -74,12 +84,20 @@ public final class MapRenderer implements Disposable {
         renderer.render(backgroundLayers);
     }
 
-    public List<DepthLayer> depthLayers() {
-        return depthLayers;
+    public List<DepthLayer> visibleDepthLayers() {
+        visibleDepthLayers.clear();
+        var view = renderer.getViewBounds();
+        for (var layer : depthLayers) {
+            if (map.getLayers().get(layer.index()).isVisible() && layer.visibleIn(view)) {
+                visibleDepthLayers.add(layer);
+            }
+        }
+        return visibleDepthLayers;
     }
 
-    public void render(DepthLayer layer) {
-        renderer.render(new int[] {layer.index()});
+    public int renderDepthLayers(int from, int to) {
+        renderer.renderDepthLayers(visibleDepthLayers, from, to);
+        return renderer.getBatch().renderCalls;
     }
 
     static List<DepthLayer> findDepthLayers(TiledMap map) {
@@ -92,11 +110,50 @@ public final class MapRenderer implements Disposable {
             Integer depthY = layer.getProperties().get("depthY", Integer.class);
             if (depthY != null) {
                 float y = (mapHeight - depthY - layer.getRenderOffsetY()) / tileWidth;
-                layers.add(new DepthLayer(index, y));
+                layers.add(new DepthLayer(index, y, depthBounds(layer, tileWidth)));
             }
         }
         layers.sort(Comparator.comparingDouble(DepthLayer::y).reversed());
         return List.copyOf(layers);
+    }
+
+    private static Rectangle depthBounds(MapLayer layer, float tileSize) {
+        // Let libGDX handle layers whose visual bounds can change with the frame or camera.
+        if (!(layer instanceof TiledMapTileLayer tiles)
+                || layer.getParallaxX() != 1f
+                || layer.getParallaxY() != 1f) {
+            return null;
+        }
+        Rectangle bounds = null;
+        for (int row = 0; row < tiles.getHeight(); row++) {
+            for (int column = 0; column < tiles.getWidth(); column++) {
+                var cell = tiles.getCell(column, row);
+                if (cell == null || cell.getTile() == null) {
+                    continue;
+                }
+                var tile = cell.getTile();
+                if (tile instanceof AnimatedTiledMapTile) {
+                    return null;
+                }
+                var region = tile.getTextureRegion();
+                float x =
+                        (column * tiles.getTileWidth()
+                                        + layer.getRenderOffsetX()
+                                        + tile.getOffsetX())
+                                / tileSize;
+                float y =
+                        (row * tiles.getTileHeight() - layer.getRenderOffsetY() + tile.getOffsetY())
+                                / tileSize;
+                if (bounds == null) {
+                    bounds = new Rectangle(x, y, 0f, 0f);
+                }
+                bounds.merge(x, y);
+                bounds.merge(
+                        x + region.getRegionWidth() / tileSize,
+                        y + region.getRegionHeight() / tileSize);
+            }
+        }
+        return bounds == null ? new Rectangle() : bounds;
     }
 
     public SpriteBatch batch() {

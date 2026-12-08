@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -63,7 +64,7 @@ public record GameAssets(
     }
 
     public GameAssets {
-        maps = Map.copyOf(maps);
+        maps = Collections.unmodifiableMap(new LinkedHashMap<>(maps));
         items = Map.copyOf(items);
         baseTuning = Map.copyOf(baseTuning);
         playerHitboxes = List.copyOf(playerHitboxes);

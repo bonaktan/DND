@@ -27,11 +27,14 @@ import org.AngelosAura.app.presentation.ui.HealthBar;
 public final class WorldRenderer implements Disposable {
     private static final float HEALTH_BAR_HEIGHT_PIXELS = 4f;
     private static final float HEALTH_BAR_GAP_PIXELS = 2f;
+    private static final Comparator<Mob> BACK_TO_FRONT =
+            Comparator.comparingDouble(Mob::y).reversed();
 
     private final MapRenderer mapRenderer;
     private final Map<String, Texture> mobTextures;
     private final ItemTextures itemTextures;
     private final ShapeRenderer healthBars;
+    private final List<Mob> orderedMobs = new ArrayList<>();
     private int terrainDrawCalls;
     private int droppedItemDrawCalls;
     private int mobDrawCalls;
@@ -109,9 +112,12 @@ public final class WorldRenderer implements Disposable {
             droppedItemDrawCalls = batch.renderCalls;
         }
         float width = Mob.SPRITE_WIDTH_PIXELS / tileSize;
-        var orderedMobs = new ArrayList<>(mobs);
-        orderedMobs.sort(Comparator.comparingDouble(Mob::y).reversed());
-        var depthLayers = mapRenderer.depthLayers();
+        orderedMobs.clear();
+        for (Mob mob : mobs) {
+            orderedMobs.add(mob);
+        }
+        orderedMobs.sort(BACK_TO_FRONT);
+        var depthLayers = mapRenderer.visibleDepthLayers();
         int nextLayer = 0;
         mobDrawCalls = 0;
         batch.begin();
@@ -119,11 +125,12 @@ public final class WorldRenderer implements Disposable {
             if (nextLayer < depthLayers.size() && depthLayers.get(nextLayer).y() >= mob.y()) {
                 batch.end();
                 mobDrawCalls += batch.renderCalls;
-                do {
-                    mapRenderer.render(depthLayers.get(nextLayer++));
-                    terrainDrawCalls += batch.renderCalls;
-                } while (nextLayer < depthLayers.size()
-                        && depthLayers.get(nextLayer).y() >= mob.y());
+                int firstLayer = nextLayer++;
+                while (nextLayer < depthLayers.size()
+                        && depthLayers.get(nextLayer).y() >= mob.y()) {
+                    nextLayer++;
+                }
+                terrainDrawCalls += mapRenderer.renderDepthLayers(firstLayer, nextLayer);
                 batch.begin();
             }
             Texture texture = mobTextures.get(mob.textureId());
@@ -153,9 +160,8 @@ public final class WorldRenderer implements Disposable {
         }
         batch.end();
         mobDrawCalls += batch.renderCalls;
-        while (nextLayer < depthLayers.size()) {
-            mapRenderer.render(depthLayers.get(nextLayer++));
-            terrainDrawCalls += batch.renderCalls;
+        if (nextLayer < depthLayers.size()) {
+            terrainDrawCalls += mapRenderer.renderDepthLayers(nextLayer, depthLayers.size());
         }
 
         float barHeight = HEALTH_BAR_HEIGHT_PIXELS / tileSize;

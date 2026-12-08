@@ -3,6 +3,7 @@ package org.AngelosAura.app.presentation.map;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -16,6 +17,7 @@ import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer.Cell;
 import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
 import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
+import com.badlogic.gdx.math.Rectangle;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -57,6 +59,44 @@ class MapCollisionTest {
             }
             assertEquals(16, cells);
         }
+    }
+
+    @Test
+    void depthLayerRemainsVisibleWhenOffsetArtOverhangsItsTile() {
+        int tileSize = 24;
+        var map = new TiledMap();
+        map.getProperties().put("height", 4);
+        map.getProperties().put("tilewidth", tileSize);
+        map.getProperties().put("tileheight", tileSize);
+        var layer = new TiledMapTileLayer(4, 4, tileSize, tileSize);
+        layer.getProperties().put("depthY", 2 * tileSize);
+        layer.setOffsetX(12f);
+        layer.setOffsetY(6f);
+        var tile =
+                new StaticTiledMapTile(
+                        new TextureRegion() {
+                            @Override
+                            public int getRegionWidth() {
+                                return 2 * tileSize;
+                            }
+
+                            @Override
+                            public int getRegionHeight() {
+                                return 3 * tileSize;
+                            }
+                        });
+        tile.setOffsetX(6f);
+        tile.setOffsetY(12f);
+        layer.setCell(1, 1, new Cell().setTile(tile));
+        map.getLayers().add(layer);
+
+        var depth = MapRenderer.findDepthLayers(map).getFirst();
+        assertTrue(depth.visibleIn(new Rectangle(3.5f, 4f, 0.125f, 0.125f)));
+        assertFalse(depth.visibleIn(new Rectangle(3.5f, 0f, 0.125f, 0.125f)));
+
+        layer.setParallaxX(0.5f);
+        var parallaxDepth = MapRenderer.findDepthLayers(map).getFirst();
+        assertTrue(parallaxDepth.visibleIn(new Rectangle(3.5f, 0f, 0.125f, 0.125f)));
     }
 
     @Test

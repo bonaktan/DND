@@ -26,6 +26,8 @@ public final class InventoryHud implements Disposable {
     private final SpriteBatch batch;
     private final BitmapFont xpFont;
     private final GlyphLayout xpLayout = new GlyphLayout();
+    private int displayedLevel;
+    private int displayedXp;
 
     public InventoryHud(Path textures, ItemTextures itemTextures) {
         this.itemTextures = itemTextures;
@@ -56,7 +58,13 @@ public final class InventoryHud implements Disposable {
         int rowWidth = count * size;
         int startX = (width - rowWidth) / 2;
         int barY = size + HEALTH_BAR_GAP;
-        xpLayout.setText(xpFont, "Lv. " + player.level() + "   XP " + player.xp());
+        if (xpLayout.runs.isEmpty()
+                || displayedLevel != player.level()
+                || displayedXp != player.xp()) {
+            displayedLevel = player.level();
+            displayedXp = player.xp();
+            xpLayout.setText(xpFont, "Lv. " + displayedLevel + "   XP " + displayedXp);
+        }
 
         batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         batch.begin();
