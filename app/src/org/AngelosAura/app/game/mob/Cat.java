@@ -2,30 +2,46 @@ package org.AngelosAura.app.game.mob;
 
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 
-/** Wanders between randomly chosen map tiles and picks a new destination after hitting terrain. */
+/**
+ * Follows an authored patrol or wanders between random map tiles along collision-checked routes.
+ *
+ * <p>Stores one route at a time and uses a tile graph to plan detours.
+ *
+ * <p>Time: O(1) average and worst case per steering segment, plus collision queries and route planning.<br>
+ * Space: O(n + p) average and worst-case upper bound for n map tiles and p patrol checkpoints, including the search.
+ */
 public final class Cat extends Mob {
     public static final int DEFAULT_SPAWN_AREA_SIZE = 15;
 
     private final int columns;
     private final int rows;
     private final GameTuning tuning;
-    private int waypointX;
-    private int waypointY;
-    private boolean needsWaypoint;
+    private final List<Waypoint> patrol;
+    private int nextCheckpoint = 1;
+    private MobCollisions routeCollisions;
+    private List<Waypoint> route;
+    private int nextStep;
 
-    /** Creates a cat at the chosen spawn with the supplied map bounds, tuning, and stats. */
-    private Cat(int x, int y, int columns, int rows, GameTuning tuning, Stats stats) {
+    /**
+     * Creates a cat at the chosen spawn with the supplied footprint.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case beyond the supplied immutable patrol and footprint.
+     */
+    private Cat(int x, int y, int columns, int rows, GameTuning tuning, Stats stats, MobCollisions collisions, List<Waypoint> patrol) {
         super(x, y, stats);
         this.columns = columns;
         this.rows = rows;
         this.tuning = tuning;
-        waypointX = x;
-        waypointY = y;
+        this.patrol = patrol;
+        place(collisions, x, y);
     }
 
     /** Spawns a cat near the player using the default spawn area. */
@@ -68,7 +84,7 @@ public final class Cat extends Mob {
             int x = left + (int) (spawnTile % spawnColumns);
             int y = bottom + (int) (spawnTile / spawnColumns);
             if ((tileCount == 1 || spawnTile != playerTile) && !collisions.blocks(x, y)) {
-                return new Cat(x, y, columns, rows, tuning, stats);
+                return new Cat(x, y, columns, rows, tuning, stats, collisions, List.of());
             }
             spawnTile = (spawnTile + 1) % tileCount;
         }
@@ -76,13 +92,59 @@ public final class Cat extends Mob {
     }
 
     /**
-     * Advances the cat along its randomly chosen waypoints.
+     * Spawns a cat at the first checkpoint of an ordered, repeating patrol.
      *
-     * <p>Uses a scalar distance budget and one waypoint. On arrival it chooses another tile and spends the remaining budget. A blocked move defers
-     * the next choice until the following step.
+     * <p>Copies the checkpoints and checks that consecutive origins, including the return to the first, are distinct and that the cat fits at each.
      *
-     * <p>Time: O(n) average and worst-case steering work for n attempted segments, plus collision queries.<br>
-     * Space: O(1) steering state, plus collision scratch.
+     * <p>Time: O(p) average and worst-case work for p checkpoints, plus p collision queries.<br>
+     * Space: O(p) average and worst case for the immutable patrol, plus collision scratch.
+     */
+    public static Cat spawnPatrolling(List<Waypoint> checkpoints, int columns, int rows, GameTuning tuning, Stats stats, MobCollisions collisions) {
+        var patrol = List.copyOf(checkpoints);
+        if (patrol.size() < 2) {
+            throw new IllegalArgumentException("A cat patrol needs at least two checkpoints");
+        }
+        var previous = patrol.getLast();
+        for (var point : patrol) {
+            if (point.equals(previous)
+                    || point.x() < 0
+                    || point.x() >= columns
+                    || point.y() < 0
+                    || point.y() >= rows
+                    || collisions.blocks(point.x(), point.y())) {
+                throw new IllegalArgumentException("Invalid cat patrol checkpoint " + point);
+            }
+            previous = point;
+        }
+        var spawn = patrol.getFirst();
+        return new Cat(spawn.x(), spawn.y(), columns, rows, tuning, stats, collisions, patrol);
+    }
+
+    /**
+     * Returns a read-only view of the cat's unvisited waypoints in traversal order.
+     *
+     * <p>The view starts at the current route cursor and remains stable after the cat advances or replaces its route.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case for the view.
+     */
+    @Override
+    public List<Waypoint> plannedRoute() {
+        if (route == null || routeCollisions != movementCollisions()) {
+            return List.of();
+        }
+        return Collections.unmodifiableList(route.subList(nextStep, route.size()));
+    }
+
+    /**
+     * Advances the cat along successive segments toward its next destination.
+     *
+     * <p>Patrols cycle through checkpoints in order and advance only on arrival. Wanderers choose a random waypoint and allow a reachable fallback.
+     * Both behaviors reuse the remaining distance after turns and arrivals. An unexpected collision discards the route and defers replanning until
+     * the next step. An unreachable destination leaves the cat idle until its collision geometry changes.
+     *
+     * <p>Time: O(s) average and worst-case steering work for s attempted segments, plus collision queries and planning.<br>
+     * Space: O(1) average and worst-case steering state, plus the route and collision scratch.
      */
     @Override
     protected void onSimulationStep(float seconds) {
@@ -90,27 +152,46 @@ public final class Cat extends Mob {
         if (tileCount == 1) {
             return;
         }
+        if (routeCollisions != movementCollisions()) {
+            routeCollisions = movementCollisions();
+            route = null;
+        }
         float remainingDistance = tuning.get(CAT_SPEED) * seconds;
         while (remainingDistance > 0f) {
-            if (needsWaypoint || (x() == waypointX && y() == waypointY)) {
-                long currentTile = (long) (int) y() * columns + (int) x();
-                long nextTile = randomOtherTile(tileCount, currentTile);
-                waypointX = (int) (nextTile % columns);
-                waypointY = (int) (nextTile / columns);
-                needsWaypoint = false;
+            if (route == null) {
+                if (patrol.isEmpty()) {
+                    long currentTile = (long) (int) y() * columns + (int) x();
+                    long nextTile = randomOtherTile(tileCount, currentTile);
+                    route = findRoute(columns, rows, new Waypoint((int) (nextTile % columns), (int) (nextTile / columns)), true);
+                } else {
+                    route = findRoute(columns, rows, patrol.get(nextCheckpoint), false);
+                }
+                nextStep = 0;
+            }
+            if (route.isEmpty()) {
+                return;
             }
 
-            float dx = waypointX - x();
-            float dy = waypointY - y();
+            var waypoint = route.get(nextStep);
+            float dx = waypoint.x() - x();
+            float dy = waypoint.y() - y();
             float distance = (float) Math.hypot(dx, dy);
             if (remainingDistance < distance) {
                 float fraction = remainingDistance / distance;
-                needsWaypoint = !moveTo(x() + dx * fraction, y() + dy * fraction);
+                if (!moveTo(x() + dx * fraction, y() + dy * fraction)) {
+                    route = null;
+                }
                 return;
             }
-            if (!moveTo(waypointX, waypointY)) {
-                needsWaypoint = true;
+            if (!moveTo(waypoint.x(), waypoint.y())) {
+                route = null;
                 return;
+            }
+            if (++nextStep == route.size()) {
+                route = null;
+                if (!patrol.isEmpty()) {
+                    nextCheckpoint = (nextCheckpoint + 1) % patrol.size();
+                }
             }
             remainingDistance -= distance;
         }

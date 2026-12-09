@@ -11,11 +11,43 @@ import org.AngelosAura.app.game.Mob;
 
 /** Turns directional input into velocity and collision-resolved movement, detecting map triggers along the resulting path. */
 public final class Player extends Mob {
+    /** Names the player's directional artwork and pairs each walk with the idle pose facing the same way. */
+    public enum Animation {
+        IDLE("player"),
+        IDLE_LEFT("player.idleLeft"),
+        IDLE_RIGHT("player.idleRight"),
+        IDLE_BACK("player.idleBack"),
+        WALK_LEFT("player.walkLeft", IDLE_LEFT),
+        WALK_RIGHT("player.walkRight", IDLE_RIGHT),
+        WALK_BACK("player.walkBack", IDLE_BACK),
+        WALK_FRONT("player.walkFront", IDLE);
+
+        private final String textureId;
+        private final Animation idle;
+
+        /** Associates an idle pose with its artwork key. */
+        Animation(String textureId) {
+            this(textureId, null);
+        }
+
+        /** Associates a walk with its artwork key and matching idle pose. */
+        Animation(String textureId, Animation idle) {
+            this.textureId = textureId;
+            this.idle = idle;
+        }
+
+        /** Returns the key used to look up this animation's artwork. */
+        public String textureId() {
+            return textureId;
+        }
+    }
+
     private final int columns;
     private final int rows;
     private final GameTuning tuning;
     private final Movement teleportCheck;
     private MapTeleport enteredTeleport;
+    private Animation facing = Animation.WALK_FRONT;
     private int inputX;
     private int inputY;
     private int pendingMoveX;
@@ -71,7 +103,7 @@ public final class Player extends Mob {
         return teleport;
     }
 
-    /** Clears velocity, latched input, and pending teleport state after placement. */
+    /** Clears movement and pending teleport state after placement while preserving facing. */
     public void resetMovement() {
         inputX = 0;
         inputY = 0;
@@ -82,7 +114,19 @@ public final class Player extends Mob {
         enteredTeleport = null;
     }
 
-    /** Records held input and preserves a short movement press until the next simulation step. */
+    /** Copies the last facing direction when entering a different map session. */
+    public void carryFacingFrom(Player previous) {
+        facing = previous.facing;
+    }
+
+    /**
+     * Records held input, updates facing, and preserves a short press for the next simulation step.
+     *
+     * <p>The stronger input axis determines facing, with horizontal winning ties. Releasing input retains the previous direction.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) for the last direction and input state.
+     */
     public void setMovementInput(int dx, int dy) {
         inputX = dx;
         inputY = dy;
@@ -90,7 +134,17 @@ public final class Player extends Mob {
         if (dx != 0 || dy != 0) {
             pendingMoveX = dx;
             pendingMoveY = dy;
+            if (Math.abs((long) dx) >= Math.abs((long) dy)) {
+                facing = dx < 0 ? Animation.WALK_LEFT : Animation.WALK_RIGHT;
+            } else {
+                facing = dy > 0 ? Animation.WALK_BACK : Animation.WALK_FRONT;
+            }
         }
+    }
+
+    /** Selects the walk or idle animation in the player's last facing direction. */
+    public Animation animation() {
+        return inputX == 0 && inputY == 0 ? facing.idle : facing;
     }
 
     /**

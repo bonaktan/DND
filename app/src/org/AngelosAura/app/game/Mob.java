@@ -1,8 +1,40 @@
 package org.AngelosAura.app.game;
 
-/** Provides shared health, positioning, and collision-aware movement for simulated actors. */
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.PriorityQueue;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * Provides shared health, positioning, movement, and route planning for simulated actors.
+ *
+ * <p>Stores the actor's origin and collision footprint. Route planning builds a temporary tile search using that footprint.
+ *
+ * <p>Time: O(1) average and worst case for state access. See the movement and route methods for their bounds.<br>
+ * Space: O(1) average and worst case per actor, plus the shared footprint and temporary route search.
+ */
 public abstract class Mob {
     public static final float SPRITE_WIDTH_PIXELS = 32f;
+
+    private static final double DIAGONAL_DISTANCE = Math.sqrt(2);
+
+    /**
+     * Identifies an integer sprite origin in a route.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    public record Waypoint(int x, int y) {}
+
+    /**
+     * Holds a queued tile index and its current path distance.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    private record Visit(int tile, double distance) {}
 
     /** Holds an actor's configured maximum health, experience, and level. */
     public record Stats(int health, int xp, int level) {
@@ -93,6 +125,18 @@ public abstract class Mob {
         return y;
     }
 
+    /**
+     * Returns a read-only list of remaining planned waypoints, excluding the current origin.
+     *
+     * <p>The default has no active route. Subclasses that follow routes can expose their remaining waypoints here.
+     *
+     * <p>Time: O(1) average and worst case for the default.<br>
+     * Space: O(1) average and worst case for the default.
+     */
+    public List<Waypoint> plannedRoute() {
+        return List.of();
+    }
+
     /** Advances this actor's behavior by one simulation step. */
     public final void simulateStep(float seconds) {
         onSimulationStep(seconds);
@@ -108,11 +152,112 @@ public abstract class Mob {
         void segment(float startX, float startY, float endX, float endY);
     }
 
-    /** Sets the collision shape and origin after the session has chosen a placement. */
-    final void place(TileCollisions.MobCollisions collisions, float x, float y) {
+    /**
+     * Sets the collision shape and origin for a chosen placement.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    protected final void place(TileCollisions.MobCollisions collisions, float x, float y) {
         this.collisions = collisions;
         this.x = x;
         this.y = y;
+    }
+
+    /**
+     * Returns the footprint used to resolve this actor's movement.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    protected final TileCollisions.MobCollisions movementCollisions() {
+        return collisions;
+    }
+
+    /**
+     * Finds a collision-free route from the actor's current origin to an in-bounds waypoint.
+     *
+     * <p>A clear straight segment is already shortest. Otherwise Dijkstra's algorithm visits tile origins in increasing distance order using a
+     * min-heap. Edges go to the eight neighboring origins and cost their Euclidean length. Each edge must pass the same footprint sweep as movement,
+     * including diagonals. A fractional start connects to the corners of its enclosing grid cell that it can reach directly. Distances and
+     * predecessors are indexed by flattened tile coordinates. The returned route excludes the start. If the target is unreachable and random fallback
+     * is enabled, reservoir sampling picks uniformly from the reachable tiles other than the start. The route is empty when no destination is found
+     * or the mob is already at the target.
+     *
+     * <p>Time: O(n log n) average and worst-case search bound for n map tiles, with O(n) collision queries. A direct route needs just one query.<br>
+     * Space: O(n) average and worst-case search bound, plus collision-query scratch.
+     */
+    protected final List<Waypoint> findRoute(int columns, int rows, Waypoint target, boolean allowRandomFallback) {
+        if (target.x() < 0 || target.x() >= columns || target.y() < 0 || target.y() >= rows) {
+            throw new IllegalArgumentException("Target waypoint is outside the map");
+        }
+        float startX = x;
+        float startY = y;
+        if (target.x() == startX && target.y() == startY) {
+            return List.of();
+        }
+        if (collisions.clearPath(startX, startY, target.x(), target.y())) {
+            return List.of(target);
+        }
+
+        int tileCount = Math.multiplyExact(columns, rows);
+        var distances = new double[tileCount];
+        Arrays.fill(distances, Double.POSITIVE_INFINITY);
+        var previous = new int[tileCount];
+        var frontier = new PriorityQueue<>(Comparator.comparingDouble(Visit::distance));
+        for (int y = Math.max(0, (int) Math.floor(startY)); y <= Math.min(rows - 1, (int) Math.ceil(startY)); y++) {
+            for (int x = Math.max(0, (int) Math.floor(startX)); x <= Math.min(columns - 1, (int) Math.ceil(startX)); x++) {
+                if (collisions.clearPath(startX, startY, x, y)) {
+                    int tile = y * columns + x;
+                    double distance = Math.hypot(x - (double) startX, y - (double) startY);
+                    distances[tile] = distance;
+                    previous[tile] = -1;
+                    frontier.add(new Visit(tile, distance));
+                }
+            }
+        }
+
+        int destination = -1;
+        int reachable = 0;
+        var random = ThreadLocalRandom.current();
+        while (!frontier.isEmpty()) {
+            var visit = frontier.remove();
+            if (visit.distance() != distances[visit.tile()]) {
+                continue;
+            }
+            int x = visit.tile() % columns;
+            int y = visit.tile() / columns;
+            if (x != startX || y != startY) {
+                if (x == target.x() && y == target.y()) {
+                    destination = visit.tile();
+                    break;
+                }
+                if (allowRandomFallback && random.nextInt(++reachable) == 0) {
+                    destination = visit.tile();
+                }
+            }
+            for (int nextY = Math.max(0, y - 1); nextY <= Math.min(rows - 1, y + 1); nextY++) {
+                for (int nextX = Math.max(0, x - 1); nextX <= Math.min(columns - 1, x + 1); nextX++) {
+                    int next = nextY * columns + nextX;
+                    double distance = visit.distance() + (nextX != x && nextY != y ? DIAGONAL_DISTANCE : 1);
+                    if (distance < distances[next] && collisions.clearPath(x, y, nextX, nextY)) {
+                        distances[next] = distance;
+                        previous[next] = visit.tile();
+                        frontier.add(new Visit(next, distance));
+                    }
+                }
+            }
+        }
+
+        var path = new ArrayList<Waypoint>();
+        for (int tile = destination; tile != -1; tile = previous[tile]) {
+            int x = tile % columns;
+            int y = tile / columns;
+            if (x != startX || y != startY) {
+                path.add(new Waypoint(x, y));
+            }
+        }
+        return path.reversed();
     }
 
     /** Attempts to reach the requested origin without observing intermediate segments. */

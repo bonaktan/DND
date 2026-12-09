@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<tileset version="1.10" tiledversion="1.12.2" name="House" tilewidth="24" tileheight="24" tilecount="12" columns="0">
+<tileset version="1.10" tiledversion="1.12.2" name="House" tilewidth="96" tileheight="72" tilecount="16" columns="0">
  <grid orientation="orthogonal" width="1" height="1"/>
  <tile id="0">
   <image source="drive-download-20261207T033226Z-1-001/Architecture/house1.ase" width="24" height="24"/>
@@ -70,5 +70,17 @@
    <object id="3" x="0" y="-0.181818" width="15.2727" height="7.63636"/>
    <object id="4" x="15.8182" y="0.181818" width="1.81818" height="4.18182"/>
   </objectgroup>
+ </tile>
+ <tile id="37">
+  <image source="drive-download-20261207T033226Z-1-001/Architecture/a1.ase" width="96" height="72"/>
+ </tile>
+ <tile id="38">
+  <image source="drive-download-20261207T033226Z-1-001/Architecture/a2.ase" width="96" height="72"/>
+ </tile>
+ <tile id="39">
+  <image source="drive-download-20261207T033226Z-1-001/Architecture/a3.ase" width="96" height="72"/>
+ </tile>
+ <tile id="40">
+  <image source="drive-download-20261207T033226Z-1-001/Architecture/a4.ase" width="96" height="72"/>
  </tile>
 </tileset>

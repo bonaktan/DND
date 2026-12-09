@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<tileset version="1.10" tiledversion="1.12.2" name="Large Tree" tilewidth="24" tileheight="24" tilecount="16" columns="0">
+<tileset version="1.10" tiledversion="1.12.2" name="Large Tree" tilewidth="24" tileheight="24" tilecount="30" columns="0">
  <grid orientation="orthogonal" width="1" height="1"/>
  <tile id="0">
   <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/lt1.ase" width="24" height="24"/>
@@ -57,5 +57,47 @@
  </tile>
  <tile id="15">
   <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/lt16.ase" width="24" height="24"/>
+ </tile>
+ <tile id="28">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt1.ase" width="24" height="24"/>
+ </tile>
+ <tile id="29">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt2.ase" width="24" height="24"/>
+ </tile>
+ <tile id="30">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt3.ase" width="24" height="24"/>
+ </tile>
+ <tile id="31">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt4.ase" width="24" height="24"/>
+ </tile>
+ <tile id="32">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt5.ase" width="24" height="24"/>
+ </tile>
+ <tile id="33">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt6.ase" width="24" height="24"/>
+ </tile>
+ <tile id="34">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt7.ase" width="24" height="24"/>
+ </tile>
+ <tile id="35">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt8.ase" width="24" height="24"/>
+ </tile>
+ <tile id="36">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt9.ase" width="24" height="24"/>
+ </tile>
+ <tile id="37">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt10.ase" width="24" height="24"/>
+ </tile>
+ <tile id="42">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt11.ase" width="24" height="24"/>
+ </tile>
+ <tile id="43">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt12.ase" width="24" height="24"/>
+ </tile>
+ <tile id="44">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt13.ase" width="24" height="24"/>
+ </tile>
+ <tile id="45">
+  <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt14.ase" width="24" height="24"/>
  </tile>
 </tileset>

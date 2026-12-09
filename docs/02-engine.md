@@ -13,7 +13,7 @@ DND runs a variable-timestep Java simulation and renders authored tile maps thro
 | [Linked list](#linked-lists) | libGDX JSON siblings and the map registry's insertion order | Follow links in authored order. |
 | [Tree](#trees) | Parsed JSON document | Traverse parent–child relationships. |
 | [Hash table](#hash-tables) | Map and item registries, visited map sessions, texture caches, collision grid | Find a definition, resource, or bucket by key. |
-| [Graph](#graphs) | Planned dungeon navigation | Model legal connections between tiles. |
+| [Graph](#graphs) | Shared mob routing | Generate legal connections between tile origins as needed. |
 
 ### Arrays
 
@@ -45,7 +45,7 @@ The runtime looks up visited sessions by map ID, and asset loaders index definit
 
 ### Graphs
 
-A navigation graph would treat walkable tiles as vertices and legal moves between them as edges. The current game resolves each movement segment against terrain. The cat attempts to move directly toward a random waypoint and the skeleton pursues the player directly. Dungeon navigation and shortest-path search belong to the gameplay design. For a future unit-cost grid, breadth-first search could use a FIFO frontier and generate neighboring tiles from coordinates. It would take O(`V + E`) time for `V` reachable vertices and `E` traversed edges and O(`V`) extra space for the frontier and visited state. [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java) · [Skeleton](../app/src/org/AngelosAura/app/game/mob/Skeleton.java) · [Core gameplay](01-core-gameplay.md)
+Mob routing uses an implicit graph. Integer sprite origins are vertices, and collision-free moves between neighboring origins are weighted edges. The search generates edges as it visits each origin and stores distances and predecessors in arrays indexed by `y * columns + x`. A min-heap orders candidate origins by distance from the start. [Mob pathfinding](#mob-pathfinding) · [Mob](../app/src/org/AngelosAura/app/game/Mob.java)
 
 ## Code and state ownership
 
@@ -56,13 +56,13 @@ A navigation graph would treat walkable tiles as vertices and legal moves betwee
 | `game.content`, `GameTuning` | Asset paths, map and item registries, authored settings, live overrides | Validate authored definitions and provide runtime settings. |
 | `presentation` | TMX map, camera, textures, shaders, vertex batches, HUD | Convert world state into screen output and manage graphics resources. |
 
-The session receives map dimensions, tuning, and collision geometry extracted from loaded tile layers. Player movement is constrained by the map boundary and authored collision rectangles. Dungeon generation, shortest-path search, enemy prioritization, and persistent saves remain gameplay requirements. [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java) · [Core gameplay](01-core-gameplay.md)
+The session receives map dimensions, tuning, and collision geometry extracted from loaded tile layers. Player movement is constrained by the map boundary and authored collision rectangles. Mob subclasses can use the same collision geometry to plan routes. Dungeon generation, enemy prioritization, and persistent saves remain gameplay requirements. [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java) · [Core gameplay](01-core-gameplay.md)
 
 ## Startup and frame order
 
 1. `Main` accepts an optional `--map <id>`. It resolves assets from the `dnd.assets` JVM property or the installed `assets/` directory alongside `lib/` and `bin/`, then loads `GameAssets` and creates `GameTuning`. The shipped configuration starts on `village2`.
 2. `DesktopWindow` opens fullscreen with separately configured VSync and foreground FPS cap. VSync defaults to on and the cap defaults to 60 FPS. F11 posts a mode change to the application and remembers windowed dimensions. Wayland uses GLFW monitor calls for the switch.
-3. `GameApplication.create` opens the selected TMX and sets up the initial session, camera, and HUD. The player starts at the integer map center or the nearest open tile. The session grants the configured starting item and the Guard Sword when defined, and spawns the cat and skeleton according to map settings and terrain.
+3. `GameApplication.create` opens the selected TMX and sets up the initial session, camera, and HUD. The player starts at the integer map center or the nearest open tile. The session grants the configured starting item and the Guard Sword when defined, then spawns the map's configured cats and any authored skeleton.
 4. Each frame processes debug, inventory, and drop input before simulation when gameplay is active. The camera follows the updated player. The world renderer draws background, drops, depth-ordered scenery and actors, and mob health bars. The runtime draws the HUD, records timings, then draws any open debug panels and transition overlay.
 5. The application shuts down its worker pool and disposes the world renderer, HUD, transition overlay, shared item textures, and any allocated debug panels. [Main](../app/src/org/AngelosAura/app/Main.java) · [DesktopWindow](../app/src/org/AngelosAura/app/runtime/DesktopWindow.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
 
@@ -101,13 +101,21 @@ The vector ramp retains momentum during a turn or reversal. Velocity integration
 
 The broad phase groups rectangle IDs into four-tile buckets. A multi-bucket query sorts and deduplicates gathered IDs in thread-local scratch space. Oversized rectangles or queries fall back to the full rectangle list. The narrow phase intersects the segment's X and Y entry and exit intervals and chooses the earliest contact. This stops a long step from tunneling through terrain. A blocked axis stops at contact while the remaining movement can slide along the wall. The narrow phase takes O(`c`) time for `c` candidates and runs at most twice per move. [TileCollisions](../app/src/org/AngelosAura/app/game/TileCollisions.java)
 
-### Cat spawn and waypoint sampling
+### Mob pathfinding
 
-The spawn region is a rectangle around the player's integer tile, with each dimension capped by the map and the origin clamped so the rectangle stays inside it. A rectangle of width `w` maps a local tile to `index = y * w + x`. Remainder and integer division recover X and Y. Index arithmetic uses `long`.
+`Mob.findRoute` plans from the mob's current position to an in-bounds waypoint using that mob's collision footprint. A clear straight segment returns the destination immediately. Otherwise, Dijkstra's algorithm expands up to eight neighbors per origin. Cardinal moves cost one tile and diagonals cost √2 tiles. The same terrain sweep used for movement must clear the whole segment, including diagonals. A fractional start seeds the search with any corners of its enclosing grid cell that it can reach directly. [Mob](../app/src/org/AngelosAura/app/game/Mob.java) · [TileCollisions](../app/src/org/AngelosAura/app/game/TileCollisions.java)
+
+The search pops the lowest distance from the heap, skips superseded entries, and updates a neighbor's distance and predecessor when it finds a shorter route. Once the destination is selected, following the predecessors backward yields the route, which is returned in traversal order without the start. If the target is unreachable, a caller can enable reservoir sampling to choose a uniformly random reachable alternative. With fallback disabled, the route is empty. For `n` map tiles, search work is O(`n log n`) time and O(`n`) space, with O(`n`) collision queries whose cost depends on the terrain index. [Mob](../app/src/org/AngelosAura/app/game/Mob.java)
+
+### Cat spawning, wandering, and patrols
+
+The wandering cat's spawn region is a rectangle around the player's integer tile, with each dimension capped by the map and the origin clamped so the rectangle stays inside it. A rectangle of width `w` maps a local tile to `index = y * w + x`. Remainder and integer division recover X and Y. Index arithmetic uses `long`.
 
 Given `n > 1` tiles and an excluded index `e`, draw a uniform integer `r` from `[0, n - 2]` and use `r` if `r < e`, otherwise `r + 1`. This maps each draw to an allowed index in constant time and space. Spawning excludes the player tile when alternatives exist. A cyclic scan from the random index checks up to O(`n`) tiles for a collision-free origin. The cat spawns only if it finds one.
 
-For wandering, the cat uses the same random index mapping across the map and excludes the integer tile at its current position. It approaches one waypoint at a time with a distance budget of `speed × stepSeconds`. On arrival it can spend the rest of its budget on another waypoint. If terrain blocks the move, it chooses again next update. A cat on a one-tile map stays in place. [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java)
+A wandering cat uses the same random index mapping across the map and allows a reachable fallback when planning. When cat spawning is enabled, a nonempty `catPatrols` list spawns a cat at the first checkpoint of each loop. Each patrol cat plans to its next checkpoint with fallback disabled, advances the checkpoint cursor on arrival, and wraps to the first checkpoint after the last. Pacman defines three such loops. [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java) · [Pacman patrols](../assets/map/pacman.json) · [Asset formats](../assets/README.md)
+
+Both behaviors keep a route cursor and spend `speed × stepSeconds` distance per update. A cat can use any remaining budget on the next segment or destination. An unexpected collision discards the route and the next update replans. When planning returns an empty route for an unreachable destination, the cat stays in place until its collision footprint changes. [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java)
 
 ### Teleports and map sessions
 
@@ -137,7 +145,7 @@ Number keys 1–8 select a slot. Q drops a stack only if its definition permits 
 
 An insertion-ordered `LinkedHashMap` indexes map definitions by ID and preserves authored order in available-map errors. Startup validates every registered map entry and the configured default ID before looking up the requested map. The legacy single-map configuration is represented as the `village` entry. The selected map can disable cat spawning or override the cat's speed and spawn area.
 
-Item definitions are keyed by filename stem, with inventory and dropped texture paths and a drop permission. Startup validates the optional starting-item ID. Per-map config files can declare a skeleton and teleport triggers. The loader checks destination IDs and source, arrival, and skeleton tile coordinates against the relevant maps. At runtime, `GameTuning.get` checks live overrides in an `EnumMap` before the current map's authored and built-in values. Reset removes the override. [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [GameTuning](../app/src/org/AngelosAura/app/GameTuning.java) · [Asset formats](../assets/README.md)
+Item definitions are keyed by filename stem, with inventory and dropped texture paths and a drop permission. Startup validates the optional starting-item ID. Per-map config files can declare a skeleton, teleport triggers, and ordered cat patrol loops. The loader checks destination IDs and verifies that source, arrival, skeleton, and patrol tiles fall within their maps. When patrol cats spawn, the session checks that their footprints fit at every checkpoint. At runtime, `GameTuning.get` checks live overrides in an `EnumMap` before the current map's authored and built-in values. Reset removes the override. [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [GameTuning](../app/src/org/AngelosAura/app/GameTuning.java) · [Asset formats](../assets/README.md)
 
 ### TMX, tilesets, and texture ownership
 
@@ -186,8 +194,10 @@ The background pass draws layers without `depthY`, followed by drops. At map loa
 
 Shift+F1 opens performance diagnostics, Shift+F2 opens environment diagnostics, and Shift+F3 opens live tuning. In the tuning panel, Page Up and Page Down wrap through the list. Minus and equals adjust the setting, and Backspace removes its override so the current authored or built-in value applies. FPS cap and VSync changes take effect immediately. The performance panel refreshes its statistics and text layout at most four times per second while timing collection continues every frame.
 
+Shift+F4 toggles the **Mob paths** inset. After simulation, it reads each mob's remaining waypoints through `plannedRoute()` and draws the route from the mob's live position. Green marks the current position and orange marks the leg's destination. For a patrol cat, that destination is its next checkpoint. [DebugPopups](../app/src/org/AngelosAura/app/runtime/DebugPopups.java) · [Cat](../app/src/org/AngelosAura/app/game/mob/Cat.java)
+
 Render time measures CPU elapsed time around camera follow, world drawing, and the HUD. The simulation timer also covers gameplay input and waiting for worker tasks, or transition processing on a fade frame. The displayed world draw-call counters are batch submissions for terrain, drops, and mobs. Timing collection, debug panels, and the fade overlay run after the measured render section. [TimingWindow](../app/src/org/AngelosAura/app/runtime/TimingWindow.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [DebugPopups](../app/src/org/AngelosAura/app/runtime/DebugPopups.java)
 
 The [Village frame pacing investigation](03-frame-pacing.md) compares callback intervals with terrain submission, simulation, and buffer swap timings and explains how to capture these intervals with Java Flight Recorder.
 
-Run `./run test` from the repository root with JDK 25. JUnit covers frame-duration capping, worker synchronization, inventory drops, combat, hitboxes and collision sweeps, teleports, depth ordering, camera behavior, configuration validation, Aseprite decoding and playback, and timing-window statistics. The terrain shader and fullscreen behavior can be exercised through the desktop launcher. [Test sources](../app/test/org/AngelosAura/app) · [Build and launch commands](../README.md#build)
+Run `./run test` from the repository root with JDK 25. Routing tests check a shortest detour, unreachable destinations, and a full patrol loop for each cat on the actual Pacman map. JUnit also covers frame-duration capping, worker synchronization, inventory drops, combat, hitboxes and collision sweeps, teleports, depth ordering, camera behavior, configuration validation, Aseprite decoding and playback, and timing-window statistics. The terrain shader and fullscreen behavior can be exercised through the desktop launcher. [Test sources](../app/test/org/AngelosAura/app) · [Build and launch commands](../README.md#build)

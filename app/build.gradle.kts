@@ -81,12 +81,22 @@ sourceSets {
 
 val gameAssets = rootProject.layout.projectDirectory.dir("assets")
 
+// Normalize timestamps before the installer copies assets, since imported directories can predate the Unix epoch.
+val packagedAssets = tasks.register<Zip>("packageAssets") {
+    from(gameAssets) {
+        exclude("**/*.tiled-session")
+    }
+    destinationDirectory = layout.buildDirectory.dir("packaged-assets")
+    archiveFileName = "assets.zip"
+    isPreserveFileTimestamps = false
+    entryCompression = ZipEntryCompression.STORED
+}
+
 distributions {
     main {
         contents {
-            from(gameAssets) {
+            from(zipTree(packagedAssets.flatMap { it.archiveFile })) {
                 into("assets")
-                exclude("**/*.tiled-session")
             }
         }
     }

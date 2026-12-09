@@ -19,6 +19,7 @@ import org.AngelosAura.app.game.GameSession.SwordSwing;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
+import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
@@ -34,7 +35,8 @@ public final class WorldRenderer implements Disposable {
     private final MapRenderer mapRenderer;
     private final Map<String, TextureAssets> mobTextures;
     private final ItemTextures itemTextures;
-    private final ShapeRenderer healthBars;
+    private final ShapeRenderer shapes;
+    private final Minimap minimap = new Minimap();
     private final List<Mob> orderedMobs = new ArrayList<>();
     private int terrainDrawCalls;
     private int droppedItemDrawCalls;
@@ -63,7 +65,7 @@ public final class WorldRenderer implements Disposable {
                 byId.put(id, texture);
             });
             mobTextures = Map.copyOf(byId);
-            healthBars = new ShapeRenderer();
+            shapes = new ShapeRenderer();
         } catch (RuntimeException exception) {
             Set.copyOf(byId.values()).forEach(TextureAssets::dispose);
             mapRenderer.dispose();
@@ -95,7 +97,7 @@ public final class WorldRenderer implements Disposable {
      * Renders the current world state in visual depth order.
      *
      * <p>Draws the background and drops, stable-sorts a reusable mob array by descending Y, then merges it with the preordered visible scenery list.
-     * This allows scenery and actors to occlude each other.
+     * This allows scenery and actors to occlude each other. For the player, uses the directional walk or idle artwork when available.
      *
      * <p>Time: O(n) average and worst-case merge and traversal for n mobs, drops, and scenery layers. The mob sort is typically linearithmic on
      * unordered input, with O(n^2) a bound for average and worst-case sorting. Drawing and texture selection cost extra.<br>
@@ -146,7 +148,11 @@ public final class WorldRenderer implements Disposable {
                 terrainDrawCalls += mapRenderer.renderDepthLayers(firstLayer, nextLayer);
                 batch.begin();
             }
-            Texture texture = mobTextures.get(mob.textureId()).current();
+            var artwork = mobTextures.get(mob.textureId());
+            if (mob instanceof Player player) {
+                artwork = mobTextures.getOrDefault(player.animation().textureId(), artwork);
+            }
+            Texture texture = artwork.current();
             if (mob instanceof Skeleton) {
                 // Use the first left-facing frame in the authored idle sheet.
                 float height = width * 1.4f;
@@ -179,14 +185,24 @@ public final class WorldRenderer implements Disposable {
 
         float barHeight = HEALTH_BAR_HEIGHT_PIXELS / tileSize;
         float barOffset = (HEALTH_BAR_HEIGHT_PIXELS + HEALTH_BAR_GAP_PIXELS) / tileSize;
-        healthBars.setProjectionMatrix(view.combined);
-        healthBars.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setProjectionMatrix(view.combined);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
             if (mob instanceof Skeleton || (mob != controlledPlayer && mob.health() < mob.maxHealth())) {
-                HealthBar.draw(healthBars, mob, mob.x(), mob.y() - barOffset, width, barHeight);
+                HealthBar.draw(shapes, mob, mob.x(), mob.y() - barOffset, width, barHeight);
             }
         }
-        healthBars.end();
+        shapes.end();
+    }
+
+    /**
+     * Draws the minimap over the world and returns its occupied height from the top of the screen.
+     *
+     * <p>Time: O(n) average and worst case for n mobs and visited map layers and cells, plus drawing.<br>
+     * Space: O(1) local state, plus map renderer scratch space.
+     */
+    public int renderMinimap(WorldCamera camera, List<Mob> mobs, Mob player) {
+        return minimap.render(mapRenderer, shapes, camera, mobs, player);
     }
 
     /**
@@ -250,7 +266,8 @@ public final class WorldRenderer implements Disposable {
      */
     @Override
     public void dispose() {
-        healthBars.dispose();
+        minimap.dispose();
+        shapes.dispose();
         mapRenderer.dispose();
         Set.copyOf(mobTextures.values()).forEach(TextureAssets::dispose);
     }

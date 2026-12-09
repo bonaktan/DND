@@ -209,6 +209,26 @@ public final class TileCollisions {
         }
 
         /**
+         * Tests whether a straight segment between two sprite origins clears terrain for this footprint.
+         *
+         * <p>Checks the starting origin and uses the movement sweep. A contact that clips motion before the endpoint prevents the sweep from reaching
+         * it.
+         *
+         * <p>Time: O(1) average with bounded bucket occupancy and O(n^2) worst case for n indexed rectangles.<br>
+         * Space: O(n) worst case for reusable bucket scratch and O(1) local state.
+         */
+        public boolean clearPath(float x, float y, float targetX, float targetY) {
+            if (blocks.isEmpty()) {
+                return true;
+            }
+            if (blocks(x, y)) {
+                return false;
+            }
+            var end = move(x, y, targetX, targetY, null);
+            return end.x() == targetX && end.y() == targetY;
+        }
+
+        /**
          * Tests whether a rectangle overlaps terrain in this footprint's coordinate space.
          *
          * <p>The broad phase returns candidate IDs. The narrow phase follows those IDs into the block list and stops at the first exact overlap.

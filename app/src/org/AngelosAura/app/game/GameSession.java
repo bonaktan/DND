@@ -10,6 +10,7 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.TileCollisions.Hitbox;
 import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
@@ -44,7 +45,7 @@ public final class GameSession {
     private final List<DroppedItem> droppedItems = new ArrayList<>();
     private final List<DroppedItem> droppedItemView = Collections.unmodifiableList(droppedItems);
     private boolean independentMobsOnly = true;
-    private MapTeleport.Tile entryTile;
+    private PlayerSpawn entryPosition;
     private Skeleton skeleton;
     private MapTeleport.Tile skeletonStart;
     private float skeletonCooldown;
@@ -72,10 +73,15 @@ public final class GameSession {
                 List.of(),
                 List.of(),
                 new Inventory(),
-                new MapTeleport.Tile(columns / 2, rows / 2));
+                new PlayerSpawn(columns / 2, rows / 2));
     }
 
-    /** Builds the core session and places the player at the arrival tile or the nearest available origin. */
+    /**
+     * Builds the core session and places the player at the entry position or nearest available origin.
+     *
+     * <p>Time: O(1) placement queries at an open origin and O(n) in the worst case for n map tiles, plus collision setup.<br>
+     * Space: O(1) for the entry position, plus session and collision state.
+     */
     private GameSession(
             int columns,
             int rows,
@@ -85,12 +91,12 @@ public final class GameSession {
             List<Hitbox> playerHitboxes,
             List<MapTeleport> teleports,
             Inventory inventory,
-            MapTeleport.Tile arrival) {
+            PlayerSpawn arrival) {
         this.columns = columns;
         this.rows = rows;
         this.collisions = collisions;
         this.inventory = inventory;
-        entryTile = arrival;
+        entryPosition = arrival;
         playerCollisions = collisions.forMob(playerHitboxes);
         player = new Player(arrival.x(), arrival.y(), columns, rows, tuning, playerStats, teleports);
         addIndependentMob(player, playerCollisions);
@@ -101,20 +107,30 @@ public final class GameSession {
         this(columns, rows, tuning, assets, TileCollisions.EMPTY);
     }
 
-    /** Starts a new inventory and spawns the player at the map center, subject to collision placement. */
+    /**
+     * Starts a new inventory and places the player at the configured spawn or the map center.
+     *
+     * <p>Delegates to collision-aware session initialization with the chosen tile.
+     *
+     * <p>Time: O(1) average and O(n) worst case to look up the spawn among n registered maps, plus session initialization.<br>
+     * Space: O(1) average and worst case to select the tile, plus session state.
+     */
     public GameSession(int columns, int rows, GameTuning tuning, GameAssets assets, TileCollisions collisions) {
-        this(columns, rows, tuning, assets, collisions, null, new MapTeleport.Tile(columns / 2, rows / 2));
+        this(
+                columns,
+                rows,
+                tuning,
+                assets,
+                collisions,
+                null,
+                Objects.requireNonNullElse(assets.playerSpawn(), new PlayerSpawn(columns / 2, rows / 2)));
     }
 
     /**
-     * Starts the selected map with a fresh or carried inventory.
+     * Starts a session with an explicit teleport arrival and a fresh or carried inventory.
      *
-     * <p>Places the player, grants starting items when the inventory is fresh, and registers the map's configured mobs. Placement searches for an
-     * open origin if the requested spawn is blocked.
-     *
-     * <p>Time: Typically O(1) placement queries on open spawns. Worst case O(n) collision queries for n map tiles plus placement index construction.
-     * <br>
-     * Space: O(1) spawn search state, plus the session collections and collision indexes.
+     * <p>Time: O(1) average and worst case to convert the arrival tile, plus session initialization.<br>
+     * Space: O(1) average and worst case for the entry position, plus session state.
      */
     public GameSession(
             int columns,
@@ -124,6 +140,21 @@ public final class GameSession {
             TileCollisions collisions,
             Inventory carriedInventory,
             MapTeleport.Tile arrival) {
+        this(columns, rows, tuning, assets, collisions, carriedInventory, new PlayerSpawn(arrival.x(), arrival.y()));
+    }
+
+    /**
+     * Starts the selected map with a fresh or carried inventory.
+     *
+     * <p>Places the player, grants starting items when the inventory is fresh, and registers the map's configured mobs. Each patrol starts at its
+     * first checkpoint. Other placements search for an open origin if needed.
+     *
+     * <p>Time: O(p + c^2) average and worst-case patrol setup for p checkpoints and c cats, plus collision queries and index construction. Open spawn
+     * searches typically use O(1) queries and take O(n) in the worst case for n map tiles.<br>
+     * Space: O(p + c) average and worst case for patrols and cats, plus the other session state and collision indexes.
+     */
+    private GameSession(
+            int columns, int rows, GameTuning tuning, GameAssets assets, TileCollisions collisions, Inventory carriedInventory, PlayerSpawn arrival) {
         this(
                 columns,
                 rows,
@@ -144,11 +175,25 @@ public final class GameSession {
         }
         if (assets.spawnCat()) {
             var catCollisions = collisions.forMob(assets.catHitboxes());
-            var cat =
-                    Cat.spawnNearPlayer(
-                            (int) player.x(), (int) player.y(), columns, rows, tuning, assets.catSpawnAreaSize(), assets.catStats(), catCollisions);
-            if (cat != null) {
-                addIndependentMob(cat, catCollisions);
+            var patrols = assets.catPatrols();
+            if (patrols.isEmpty()) {
+                var cat =
+                        Cat.spawnNearPlayer(
+                                (int) player.x(),
+                                (int) player.y(),
+                                columns,
+                                rows,
+                                tuning,
+                                assets.catSpawnAreaSize(),
+                                assets.catStats(),
+                                catCollisions);
+                if (cat != null) {
+                    addIndependentMob(cat, catCollisions);
+                }
+            } else {
+                for (var patrol : patrols) {
+                    addIndependentMob(Cat.spawnPatrolling(patrol, columns, rows, tuning, assets.catStats(), catCollisions), catCollisions);
+                }
             }
         }
         var spawn = assets.skeletonSpawn();
@@ -170,25 +215,38 @@ public final class GameSession {
     }
 
     /**
-     * Places the player at a map arrival and records the respawn tile.
+     * Uses the teleport arrival tile as the player's entry position.
+     *
+     * <p>Time: O(1) average and worst case to convert the arrival tile, plus placement.<br>
+     * Space: O(1) average and worst case for the position, plus collision scratch.
+     */
+    public void arriveAt(MapTeleport.Tile tile) {
+        arriveAt(new PlayerSpawn(tile.x(), tile.y()));
+    }
+
+    /**
+     * Places the player at a map entry and records the respawn position.
      *
      * <p>Uses collision-aware placement and clears carried movement and attack state. A blocked arrival searches the grid for the nearest open tile.
      *
      * <p>Time: Typically O(1) collision queries at an open arrival and O(n) worst case for n map tiles.<br>
      * Space: O(1) for placement state, plus collision scratch.
      */
-    public void arriveAt(MapTeleport.Tile tile) {
-        entryTile = tile;
-        placeMob(player, playerCollisions, tile.x(), tile.y());
+    private void arriveAt(PlayerSpawn position) {
+        entryPosition = position;
+        placeMob(player, playerCollisions, position.x(), position.y());
         player.resetMovement();
         attackPending = false;
         swordCooldown = 0f;
         swingingSword = null;
     }
 
-    /** Preserves the player's remaining health across a map transition, capped to the new maximum. */
-    public void carryPlayerHealthFrom(GameSession previous) {
+    /** Preserves the player's facing and remaining health across a map transition. */
+    public void carryPlayerStateFrom(GameSession previous) {
         player.carryHealthFrom(previous.player);
+        player.carryFacingFrom(previous.player);
+        facingX = previous.facingX;
+        facingY = previous.facingY;
     }
 
     /** Returns the inventory carried by the player. */
@@ -417,7 +475,7 @@ public final class GameSession {
             player.takeDamage(15);
             if (player.health() == 0) {
                 player.restoreHealth();
-                arriveAt(entryTile);
+                arriveAt(entryPosition);
                 skeleton.restoreHealth();
                 placeMob(skeleton, collisions.forMob(List.of()), skeletonStart.x(), skeletonStart.y());
             }

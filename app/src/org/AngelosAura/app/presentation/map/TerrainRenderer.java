@@ -7,13 +7,27 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.maps.tiled.TiledMap;
+import com.badlogic.gdx.maps.tiled.TiledMapTile;
+import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.renderers.OrthogonalTiledMapRenderer;
+import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
+import com.badlogic.gdx.math.Rectangle;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import org.AngelosAura.app.presentation.map.MapRenderer.DepthLayer;
 
-/** Renders orthogonal terrain in authoring order while allowing a batch to contain quads from several textures. */
+/**
+ * Renders orthogonal terrain without culling artwork that extends outside its tile cell.
+ *
+ * <p>Caches each layer's artwork extents by identity and batches quads from several textures.
+ *
+ * <p>Time: O(n) average and worst case per layer for n candidate cells, plus the first scan of each layer's cells and animation frames.<br>
+ * Space: O(l) for l cached layers and O(1) for quad scratch state.
+ */
 final class TerrainRenderer extends OrthogonalTiledMapRenderer {
     private final TerrainBatch terrainBatch;
+    private final Map<TiledMapTileLayer, Rectangle> artworkBounds = new IdentityHashMap<>();
 
     /** Creates an orthogonal renderer with an owned multi-texture batch. */
     TerrainRenderer(TiledMap map, float unitScale) {
@@ -31,6 +45,115 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
     @Override
     public SpriteBatch getBatch() {
         return terrainBatch;
+    }
+
+    /**
+     * Draws cells whose artwork may overlap the camera, in descending row and ascending column order.
+     *
+     * <p>Converts the view into layer-local coordinates, expanding the candidate cell range by the overhang on the opposite side of each edge.
+     * Parallax and layer offsets are applied to the original view position.
+     *
+     * <p>Time: O(n) average and worst case for n candidate cells after the cached bounds are available.<br>
+     * Space: O(1) traversal state beyond the layer bounds cache.
+     */
+    @Override
+    public void renderTileLayer(TiledMapTileLayer layer) {
+        var bounds = artworkBounds.computeIfAbsent(layer, TerrainRenderer::measureArtwork);
+        float cellWidth = layer.getTileWidth() * unitScale;
+        float cellHeight = layer.getTileHeight() * unitScale;
+        float originX = layer.getRenderOffsetX() * unitScale - viewBounds.x * (layer.getParallaxX() - 1f);
+        float originY = -layer.getRenderOffsetY() * unitScale - viewBounds.y * (layer.getParallaxY() - 1f);
+        int firstColumn = firstCell(viewBounds.x - originX, cellWidth, (bounds.x + bounds.width) * unitScale, layer.getWidth());
+        int firstRow = firstCell(viewBounds.y - originY, cellHeight, (bounds.y + bounds.height) * unitScale, layer.getHeight());
+        int endColumn = endCell(viewBounds.x + viewBounds.width - originX, cellWidth, bounds.x * unitScale, layer.getWidth());
+        int endRow = endCell(viewBounds.y + viewBounds.height - originY, cellHeight, bounds.y * unitScale, layer.getHeight());
+        float color = getTileLayerColor(layer, batch.getColor());
+        for (int row = endRow - 1; row >= firstRow; row--) {
+            for (int column = firstColumn; column < endColumn; column++) {
+                var cell = layer.getCell(column, row);
+                if (cell != null && cell.getTile() != null) {
+                    drawCell(cell, originX + column * cellWidth, originY + row * cellHeight, color);
+                }
+            }
+        }
+    }
+
+    /**
+     * Measures the union of a layer's tile artwork relative to cell origins, including every animation frame.
+     *
+     * <p>Time: O(n + f) average and worst case for n cells and f animation frame visits.<br>
+     * Space: O(1) for the accumulated bounds.
+     */
+    static Rectangle measureArtwork(TiledMapTileLayer layer) {
+        var bounds = new Rectangle(0f, 0f, layer.getTileWidth(), layer.getTileHeight());
+        for (int row = 0; row < layer.getHeight(); row++) {
+            for (int column = 0; column < layer.getWidth(); column++) {
+                var cell = layer.getCell(column, row);
+                if (cell == null || cell.getTile() == null) {
+                    continue;
+                }
+                if (cell.getTile() instanceof AnimatedTiledMapTile animation) {
+                    for (var frame : animation.getFrameTiles()) {
+                        includeArtwork(bounds, frame);
+                    }
+                } else {
+                    includeArtwork(bounds, cell.getTile());
+                }
+            }
+        }
+        return bounds;
+    }
+
+    /** Adds a tile frame's offset artwork rectangle to the bounds in O(1) time and space. */
+    private static void includeArtwork(Rectangle bounds, TiledMapTile tile) {
+        var region = tile.getTextureRegion();
+        float x = tile.getOffsetX();
+        float y = tile.getOffsetY();
+        bounds.merge(x, y);
+        bounds.merge(x + region.getRegionWidth(), y + region.getRegionHeight());
+    }
+
+    /** Returns the first cell whose maximum artwork edge can overlap the view in O(1) time and space. */
+    static int firstCell(float viewStart, float size, float artworkEnd, int count) {
+        return Math.clamp((int) Math.floor((viewStart + size - artworkEnd) / size), 0, count);
+    }
+
+    /** Returns the exclusive cell limit whose minimum artwork edge can overlap the view in O(1) time and space. */
+    static int endCell(float viewEnd, float size, float artworkStart, int count) {
+        return Math.clamp((int) Math.ceil((viewEnd - artworkStart) / size), 0, count);
+    }
+
+    /**
+     * Draws a visible tile frame with its authored offsets, flips, and rotation.
+     *
+     * <p>Uses the renderer's reusable vertex array in bottom-left, top-left, top-right, bottom-right order.
+     *
+     * <p>Time: O(1) average and worst case for four vertices, plus batching.<br>
+     * Space: O(1) for the reused quad.
+     */
+    private void drawCell(TiledMapTileLayer.Cell cell, float x, float y, float color) {
+        var tile = cell.getTile();
+        var region = tile.getTextureRegion();
+        float left = x + tile.getOffsetX() * unitScale;
+        float bottom = y + tile.getOffsetY() * unitScale;
+        float right = left + region.getRegionWidth() * unitScale;
+        float top = bottom + region.getRegionHeight() * unitScale;
+        if (right <= viewBounds.x || left >= viewBounds.x + viewBounds.width || top <= viewBounds.y || bottom >= viewBounds.y + viewBounds.height) {
+            return;
+        }
+
+        for (int corner = 0; corner < 4; corner++) {
+            int uvCorner = (corner + cell.getRotation()) % 4;
+            boolean uvRight = (uvCorner >= 2) ^ cell.getFlipHorizontally();
+            boolean uvTop = (uvCorner == 1 || uvCorner == 2) ^ cell.getFlipVertically();
+            int vertex = corner * 5;
+            vertices[vertex] = corner < 2 ? left : right;
+            vertices[vertex + 1] = corner == 1 || corner == 2 ? top : bottom;
+            vertices[vertex + 2] = color;
+            vertices[vertex + 3] = uvRight ? region.getU2() : region.getU();
+            vertices[vertex + 4] = uvTop ? region.getV() : region.getV2();
+        }
+        batch.draw(region.getTexture(), vertices, 0, NUM_VERTICES);
     }
 
     /**

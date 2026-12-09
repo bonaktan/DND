@@ -25,6 +25,14 @@ tile's image and its unrotated rectangles from the Tile Collision Editor.
 A mob with no rectangles uses a one-tile collision box. See
 [player.json](mobs/player.json) for the Raven tileset example.
 
+On the player's base tile, the optional integer properties `player.walkLeft`,
+`player.walkRight`, `player.walkBack`, `player.walkFront`, `player.idleLeft`,
+`player.idleRight`, and `player.idleBack` point to image tile IDs in the same
+tileset. Back corresponds to moving up and front corresponds to moving down.
+Variants play their embedded animations. The base tile supplies front-facing
+idle artwork and collision rectangles, and serves as the fallback for omitted
+variants.
+
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `tmx` path. Set `startMap` to the default ID. The shipped default is
 `village2`. The skeleton encounter and door to Pacman are on the original
@@ -32,9 +40,22 @@ Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `--map village` to the installed launcher.
 Older files with a single top-level `map` path still load as `village`.
 
+Set `playerSpawn` on a map entry to a position such as `{ "x": 8.25, "y": 17.5 }`
+for direct starts. Coordinates accept whole or fractional tile units and start at
+`(0, 0)` in the bottom-left. If the spawn is omitted, the game starts from the
+map center. If the position is obstructed, the game uses the nearest tile where
+the player fits.
+
 Each map can set `spawnCat` to `false`, or override the cat's movement speed
 with `catSpeed` and spawn area side length with `catSpawnAreaSize`. Maps that
 omit these fields spawn a cat using the defaults from `mobs/cat.json`.
+
+A map config can define `catPatrols`, an array of ordered checkpoint arrays.
+Each patrol spawns one cat at its first `{ "x": ..., "y": ... }` checkpoint
+and repeats from the start after its last checkpoint. Supply at least two
+walkable checkpoints, with each consecutive pair distinct and connected by
+walkable terrain. A nonempty patrol list replaces the default wandering cat
+when `spawnCat` is enabled. See [pacman.json](map/pacman.json).
 
 To make terrain solid, add unrotated rectangles to the tile definition in
 Tiled's Tile Collision Editor, then place the tile on a map layer. The
@@ -49,7 +70,7 @@ JSON file under `assets/`. Its `teleports` array lists a walkable source tile
 The player activates a trigger when the center of their anchor tile enters
 it. A player who arrives inside a trigger can walk off and back on to activate
 it. If the arrival is obstructed, the game uses the nearest tile where the
-player fits. Inventory and current health carry between maps. Drops and mobs
+player fits. Inventory, current health, and facing carry between maps. Drops and mobs
 belong to the map where they appeared.
 
 The door at `(35, 12)` in [the Village map](map/TheVillage.tmx) leads to
