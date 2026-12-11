@@ -43,16 +43,16 @@
  <tile id="13">
   <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/lt14.ase" width="24" height="24"/>
   <objectgroup draworder="index" id="2">
-   <object id="1" x="9.27273" y="11.2727" width="10.3636" height="8.54545"/>
-   <object id="2" x="0" y="-0.545455" width="25.2727" height="24.1818"/>
-   <object id="3" x="2.54545" y="0.181818" width="23.6364" height="22.9091"/>
-   <object id="4" x="-1.27273" y="38.9091"/>
+   <object id="7" x="8.375" y="0.125" width="16.25" height="9.875"/>
+   <object id="8" x="12.375" y="10.125" width="11.5" height="2"/>
   </objectgroup>
  </tile>
  <tile id="14">
   <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/lt15.ase" width="24" height="24"/>
   <objectgroup draworder="index" id="2">
-   <object id="1" x="-0.545455" y="-0.363636" width="20" height="23.0909"/>
+   <object id="2" x="0" y="0" width="14.875" height="5"/>
+   <object id="3" x="0" y="5.125" width="10.875" height="5.125"/>
+   <object id="4" x="0.25" y="9.875" width="10.125" height="1.25"/>
   </objectgroup>
  </tile>
  <tile id="15">
@@ -93,9 +93,16 @@
  </tile>
  <tile id="43">
   <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt12.ase" width="24" height="24"/>
+  <objectgroup draworder="index" id="2">
+   <object id="1" x="14.125" y="3.625" width="11" height="4.5"/>
+   <object id="2" x="17" y="8.375" width="7.5" height="6.5"/>
+  </objectgroup>
  </tile>
  <tile id="44">
   <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt13.ase" width="24" height="24"/>
+  <objectgroup draworder="index" id="2">
+   <object id="1" x="-0.25" y="3.75" width="7.625" height="13.625"/>
+  </objectgroup>
  </tile>
  <tile id="45">
   <image source="../drive-download-20261207T033226Z-1-001/Plants and Trees/pt14.ase" width="24" height="24"/>

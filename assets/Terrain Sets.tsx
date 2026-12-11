@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<tileset version="1.10" tiledversion="1.12.2" name="Terrain Sets" tilewidth="24" tileheight="24" tilecount="78" columns="0">
+<tileset version="1.10" tiledversion="1.12.2" name="Terrain Sets" tilewidth="24" tileheight="24" tilecount="77" columns="0">
  <grid orientation="orthogonal" width="1" height="1"/>
  <tile id="0">
   <image source="drive-download-20261207T033226Z-1-001/Terrain Sets/water1.ase" width="24" height="24"/>
@@ -138,6 +138,9 @@
  </tile>
  <tile id="21">
   <image source="drive-download-20261207T033226Z-1-001/Terrain Sets/cliff6.ase" width="24" height="24"/>
+  <objectgroup draworder="index" id="3">
+   <object id="2" x="-0.125" y="2.75" width="24" height="1.75"/>
+  </objectgroup>
  </tile>
  <tile id="22">
   <image source="drive-download-20261207T033226Z-1-001/Terrain Sets/cliff7.ase" width="24" height="24"/>
@@ -345,8 +348,5 @@
  </tile>
  <tile id="97">
   <image source="drive-download-20261207T033226Z-1-001/Terrain Sets/water16.ase" width="24" height="24"/>
- </tile>
- <tile id="98">
-  <image source="drive-download-20261207T033226Z-1-001/Terrain Sets/cliff8.ase" width="24" height="24"/>
  </tile>
 </tileset>
