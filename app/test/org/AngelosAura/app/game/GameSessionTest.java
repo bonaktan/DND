@@ -30,7 +30,7 @@ class GameSessionTest {
     /** Checks the player's initial item and configured mob spawn. */
     @Test
     void initializesConfiguredInventoryAndMobs() {
-        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
+        var assets = combatAssets();
         var session = new GameSession(100, 100, new GameTuning(), assets);
 
         assertEquals(assets.startingItem(), session.inventory().selectedItem().id());
@@ -46,7 +46,7 @@ class GameSessionTest {
     /** Verifies that a sword swing hits skeletons in circular reach across different facing directions. */
     @Test
     void swordHitsAllSkeletonsInReachRegardlessOfFacing() {
-        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
+        var assets = combatAssets();
         var session = new GameSession(100, 100, new GameTuning(), assets);
         var skeleton = session.mobs().getLast();
         var spawn = assets.skeletonSpawn().tile();
@@ -81,7 +81,7 @@ class GameSessionTest {
     /** Checks skeleton damage, player state carryover, and health restoration on defeat. */
     @Test
     void skeletonDealsDamageAndDefeatRestoresThePlayerAtTheMapEntry() {
-        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
+        var assets = combatAssets();
         var session = new GameSession(100, 100, new GameTuning(), assets);
         var player = session.player();
         var skeleton = session.mobs().getLast();
@@ -180,9 +180,9 @@ class GameSessionTest {
     /** Verifies that movement uses a live speed change without recreating the session. */
     @Test
     void aRunningSessionUsesTheAdjustedPlayerSpeed() {
-        var tuning = new GameTuning();
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 8));
         var tuned = new GameSession(100, 100, tuning);
-        var baseline = new GameSession(100, 100);
+        var baseline = new GameSession(100, 100, new GameTuning(Map.of(PLAYER_SPEED, 8)));
         tuned.update(1, 0, 0.25f);
         baseline.update(1, 0, 0.25f);
         assertEquals(baseline.player().x(), tuned.player().x());
@@ -208,9 +208,9 @@ class GameSessionTest {
     /** Checks that a cat uses the current speed and continues moving when it reaches a waypoint with time remaining. */
     @Test
     void catUsesLiveSpeedAndSpendsRemainingFrameTimeAfterTurning() {
-        var tuning = new GameTuning();
+        var tuning = new GameTuning(Map.of(CAT_SPEED, 4));
         var session = new GameSession(2, 1, tuning);
-        var cat = Cat.spawnNearPlayer(1, 0, 2, 1, tuning);
+        var cat = Cat.spawnNearPlayer(1, 0, 2, 1, tuning, 2);
         session.addMob(cat);
         float step = 1f / 60f;
         assertEquals(0f, cat.x());
@@ -396,8 +396,49 @@ class GameSessionTest {
 
         session.update(0, 0, 0.12f);
         session.update(0, 0, 2f);
+        session.update(0, 0, 5f);
         session.update(0, 0, 0.005f);
 
-        assertEquals(List.of(0.12f, 0.25f, 0.005f), durations);
+        assertEquals(4, durations.size());
+        assertEquals(0.12f, durations.getFirst());
+        assertEquals(0.005f, durations.getLast());
+        float cappedDuration = durations.get(1);
+        assertTrue(cappedDuration > 0f && cappedDuration < 2f);
+        assertEquals(cappedDuration, durations.get(2));
+    }
+
+    /**
+     * Supplies a map with a starting item, sword, cat patrol, and skeleton for session tests.
+     *
+     * <p>Time: O(1) average and worst case for the fixed registries.<br>
+     * Space: O(1) for the fixed registries.
+     */
+    private static GameAssets combatAssets() {
+        var unused = Path.of("unused");
+        var map =
+                new GameAssets.MapDefinition(
+                        unused,
+                        true,
+                        1,
+                        Map.of(),
+                        List.of(),
+                        new GameAssets.SkeletonSpawn(new MapTeleport.Tile(20, 20), unused),
+                        List.of(List.of(new Mob.Waypoint(5, 5), new Mob.Waypoint(6, 5))),
+                        null);
+        var artwork = new GameAssets.ItemArtwork(unused, unused, true);
+        return new GameAssets(
+                "arena",
+                Map.of("arena", map),
+                unused,
+                unused,
+                Map.of("sample", artwork, "guard-sword", artwork),
+                "sample",
+                Map.of(),
+                Mob.Stats.DEFAULT,
+                Mob.Stats.DEFAULT,
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of());
     }
 }

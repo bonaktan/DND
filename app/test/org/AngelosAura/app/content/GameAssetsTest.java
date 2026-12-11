@@ -4,7 +4,6 @@ import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,8 +14,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 import org.junit.jupiter.api.Test;
@@ -24,40 +25,42 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Verifies startup validation, map selection, asset references, and authored tuning. */
 final class GameAssetsTest {
-    /** Verifies that the shipped asset definitions can be loaded through the startup path. */
+    /** Checks that startup resolves both artwork references and the drop permission from item configuration. */
     @Test
-    void shippedAssetsPassStartupValidation() {
-        assertDoesNotThrow(() -> GameAssets.load(Path.of(System.getProperty("dnd.assets"))));
-    }
+    void resolvesBothTexturesForTheConfiguredStartingItem(@TempDir Path root) throws IOException {
+        writeMap(root.resolve("level.tmx"));
+        copyTexture(root);
+        Path dropped = copyImage("Oak-Door.png", root.resolve("dropped.png"));
+        Files.writeString(root.resolve("game.json"), "{\"map\":\"level.tmx\"}");
+        Path mobs = Files.createDirectory(root.resolve("mobs"));
+        Files.writeString(mobs.resolve("player.json"), "{\"startingItem\":\"sample\"}");
+        Path items = Files.createDirectories(root.resolve("data/items"));
+        Files.writeString(
+                items.resolve("sample.json"),
+                """
+                {"inventoryTexture":"textures/mobs/cat.png","droppedTexture":"dropped.png","droppable":true}
+                """);
 
-    /** Checks that the configured starter item resolves both inventory and dropped artwork. */
-    @Test
-    void resolvesBothTexturesForTheConfiguredStartingItem() {
-        Path root = Path.of(System.getProperty("dnd.assets")).toAbsolutePath().normalize();
         var assets = GameAssets.load(root);
-        assertEquals("necklace", assets.startingItem());
-        var artwork = assets.items().get(assets.startingItem());
-        assertEquals(root.resolve("textures/items/Necklace.ase"), artwork.inventory());
-        assertEquals(root.resolve("textures/items/Necklace-Dropped.ase"), artwork.dropped());
+        assertEquals("sample", assets.startingItem());
+        assertEquals(new GameAssets.ItemArtwork(root.resolve("textures/mobs/cat.png"), dropped, true), assets.items().get("sample"));
     }
 
     /** Verifies that TSX animation references preserve frame order and timing. */
     @Test
     void resolvesMobAnimationFramesInTsxOrder(@TempDir Path root) throws IOException {
-        var shippedRoot = Path.of(System.getProperty("dnd.assets"));
-        Files.copy(GameAssets.load(shippedRoot).map(), root.resolve("level.tmx"));
+        writeMap(root.resolve("level.tmx"));
         Files.writeString(root.resolve("game.json"), "{\"map\":\"level.tmx\"}");
-        var textureDir = Files.createDirectories(root.resolve("textures/mobs"));
-        Files.copy(shippedRoot.resolve("textures/mobs/cat.png"), textureDir.resolve("cat.png"));
+        var cat = copyTexture(root);
         var mobs = Files.createDirectory(root.resolve("mobs"));
-        var raven = Files.copy(shippedRoot.resolve("mobs/Raven Idle.ase"), mobs.resolve("Raven Idle.ase"));
-        Files.writeString(mobs.resolve("player.json"), "{\"tileset\":\"mobs/Raven.tsx\",\"tileId\":0}");
+        var sprite = copyImage("Grass-Block.ase", mobs.resolve("player.ase"));
+        Files.writeString(mobs.resolve("player.json"), "{\"tileset\":\"mobs/player.tsx\",\"tileId\":0}");
         Files.writeString(
-                mobs.resolve("Raven.tsx"),
+                mobs.resolve("player.tsx"),
                 """
                 <tileset columns="0">
                   <tile id="0">
-                    <image source="Raven Idle.ase"/>
+                    <image source="player.ase"/>
                     <animation>
                       <frame tileid="1" duration="70"/>
                       <frame tileid="0" duration="125"/>
@@ -68,9 +71,8 @@ final class GameAssetsTest {
                 """);
 
         var assets = GameAssets.load(root);
-        assertEquals(raven, assets.playerTexture());
-        assertEquals(
-                List.of(new TextureFrame(textureDir.resolve("cat.png"), 70), new TextureFrame(raven, 125)), assets.mobAnimations().get("player"));
+        assertEquals(sprite, assets.playerTexture());
+        assertEquals(List.of(new TextureFrame(cat, 70), new TextureFrame(sprite, 125)), assets.mobAnimations().get("player"));
     }
 
     /**
@@ -81,13 +83,9 @@ final class GameAssetsTest {
      */
     @Test
     void selectedMapAppliesItsOwnOverrides(@TempDir Path root) throws IOException {
-        Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
-        Path sourceMap = GameAssets.load(shippedRoot).map();
-        Path baseMap = Files.copy(sourceMap, root.resolve("base.tmx"));
-        Path alternateMap = Files.copy(sourceMap, root.resolve("alternate.tmx"));
-        Path texturePath = Path.of("textures/mobs/cat.png");
-        Files.createDirectories(root.resolve(texturePath).getParent());
-        Path texture = Files.copy(shippedRoot.resolve(texturePath), root.resolve(texturePath));
+        Path baseMap = writeMap(root.resolve("base.tmx"));
+        Path alternateMap = writeMap(root.resolve("alternate.tmx"));
+        Path texture = copyTexture(root);
 
         int baseSpeed = 6;
         int alternateSpeed = 9;
@@ -121,7 +119,7 @@ final class GameAssetsTest {
         assertEquals(baseSpeed, base.tuning().get(CAT_SPEED));
         var defaultTuning = new GameTuning(base.tuning());
         assertEquals(RENDER_FPS.defaultValue(), defaultTuning.get(RENDER_FPS));
-        assertEquals(1, defaultTuning.get(RENDER_VSYNC));
+        assertEquals(RENDER_VSYNC.defaultValue(), defaultTuning.get(RENDER_VSYNC));
         assertEquals(alternateMap, alternate.map());
         assertFalse(alternate.spawnCat());
         assertEquals(alternateSpeed, alternate.tuning().get(CAT_SPEED));
@@ -133,11 +131,8 @@ final class GameAssetsTest {
     /** Verifies that the authored software frame cap and vertical sync can be set independently. */
     @Test
     void loadsSoftwareCapAndVsyncIndependently(@TempDir Path root) throws IOException {
-        Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
-        Files.copy(GameAssets.load(shippedRoot).map(), root.resolve("level.tmx"));
-        Path cat = Path.of("textures/mobs/cat.png");
-        Files.createDirectories(root.resolve(cat).getParent());
-        Files.copy(shippedRoot.resolve(cat), root.resolve(cat));
+        writeMap(root.resolve("level.tmx"));
+        copyTexture(root);
         Files.writeString(
                 root.resolve("game.json"),
                 """
@@ -155,11 +150,8 @@ final class GameAssetsTest {
     /** Checks that the session uses the configured stats when spawning its player and cat. */
     @Test
     void spawnsMobsWithTheirConfiguredStats(@TempDir Path root) throws IOException {
-        Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
-        Path texture = Path.of("textures/mobs/cat.png");
-        Files.createDirectories(root.resolve(texture).getParent());
-        Files.copy(shippedRoot.resolve(texture), root.resolve(texture));
-        Files.copy(GameAssets.load(shippedRoot).map(), root.resolve("level.tmx"));
+        copyTexture(root);
+        writeMap(root.resolve("level.tmx"));
         Files.writeString(root.resolve("game.json"), "{\"map\":\"level.tmx\"}");
         Path mobs = Files.createDirectory(root.resolve("mobs"));
         var playerConfig = mobs.resolve("player.json");
@@ -186,16 +178,51 @@ final class GameAssetsTest {
 
     /** Verifies that an invalid selection reports the available map IDs. */
     @Test
-    void unknownMapReportsAvailableIds() {
-        Path root = Path.of(System.getProperty("dnd.assets"));
+    void unknownMapReportsAvailableIds(@TempDir Path root) throws IOException {
+        writeMap(root.resolve("level.tmx"));
+        copyTexture(root);
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {"startMap":"second","maps":{"second":{"tmx":"level.tmx"},"first":{"tmx":"level.tmx"}}}
+                """);
         var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root, "<missing>"));
         assertTrue(exception.getMessage().contains("Unknown map '<missing>'"));
-        String orderedMaps = "available maps: [village, testing, pacman, village2]";
+        String orderedMaps = "available maps: [second, first]";
         assertTrue(exception.getMessage().contains(orderedMaps));
 
-        var assets = GameAssets.load(root).forMap("testing");
+        var assets = GameAssets.load(root).forMap("first");
         var runtimeException = assertThrows(IllegalArgumentException.class, () -> assets.forMap("<missing>"));
         assertTrue(runtimeException.getMessage().contains(orderedMaps));
+    }
+
+    /**
+     * Checks that teleport configuration resolves the destination and rejects an arrival outside its bounds.
+     *
+     * <p>Time: O(n) average and worst case for n characters in the fixed fixture files.<br>
+     * Space: O(n) for parsed configuration and map metadata.
+     */
+    @Test
+    void resolvesTeleportAndRejectsAnOutOfBoundsArrival(@TempDir Path root) throws IOException {
+        writeMap(root.resolve("source.tmx"));
+        writeMap(root.resolve("target.tmx"));
+        copyTexture(root);
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {"startMap":"source","maps":{"source":{"tmx":"source.tmx","config":"source.json"},"target":{"tmx":"target.tmx"}}}
+                """);
+        var config = root.resolve("source.json");
+        String teleport =
+                """
+                {"teleports":[{"x":5,"y":5,"targetMap":"target","targetX":%d,"targetY":3}]}
+                """;
+        Files.writeString(config, teleport.formatted(2));
+        var assets = GameAssets.load(root);
+        assertEquals(List.of(new MapTeleport(new MapTeleport.Tile(5, 5), "target", new MapTeleport.Tile(2, 3))), assets.teleports());
+
+        Files.writeString(config, teleport.formatted(32));
+        assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
     }
 
     /** Checks that an invalid map-specific setting reports the map and field. */
@@ -204,10 +231,10 @@ final class GameAssetsTest {
         Files.writeString(
                 root.resolve("game.json"),
                 """
-                {"maps":{"village":{"tmx":"map/TheVillage.tmx","catSpeed":0}}}
+                {"maps":{"test":{"tmx":"level.tmx","catSpeed":0}}}
                 """);
         var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
-        assertTrue(exception.getMessage().contains("game.json: maps.village: catSpeed:"));
+        assertTrue(exception.getMessage().contains("game.json: maps.test: catSpeed:"));
     }
 
     /** Verifies that resetting a live override reveals the authored value. */
@@ -235,5 +262,28 @@ final class GameAssetsTest {
 
         var exception = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
         assertTrue(exception.getMessage().contains(file + ": speed:"));
+    }
+
+    /** Writes only the map dimensions required by coordinate validation. */
+    private static Path writeMap(Path path) throws IOException {
+        return Files.writeString(path, "<map width=\"32\" height=\"24\"/>");
+    }
+
+    /** Installs an existing image fixture at the default mob texture path. */
+    private static Path copyTexture(Path root) throws IOException {
+        return copyImage("Grass-Block.png", Files.createDirectories(root.resolve("textures/mobs")).resolve("cat.png"));
+    }
+
+    /**
+     * Copies existing fixture bytes into the isolated test directory.
+     *
+     * <p>Time: O(n) average and worst case for n bytes.<br>
+     * Space: O(1) for the copy buffer relative to the input size.
+     */
+    private static Path copyImage(String name, Path path) throws IOException {
+        try (var input = GameAssetsTest.class.getResourceAsStream("/aseprite/" + name)) {
+            Files.copy(Objects.requireNonNull(input, name), path);
+            return path;
+        }
     }
 }

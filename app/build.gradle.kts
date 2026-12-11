@@ -12,7 +12,7 @@ plugins {
     id("com.diffplug.spotless") version "8.12.0"
 }
 
-version = "0.2.1-alpha.1"
+version = "0.2.2-alpha.1"
 
 tasks.register("printVersion") {
     val applicationVersion = project.version.toString()
@@ -44,7 +44,6 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    systemProperty("dnd.assets", rootProject.layout.projectDirectory.dir("assets").asFile.absolutePath)
 }
 
 tasks.withType<JavaCompile>().configureEach {

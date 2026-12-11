@@ -8,7 +8,9 @@
 
 ## Testing
 
-- Test behavior and invariants. Avoid hard-coding expected results that depend on tunable constants, such as camera padding.
+- Test code behavior and invariants. The test suite must pass without the production `assets/` directory.
+- Use test-owned configuration, in-memory geometry, and existing fixtures in `app/test/resources/` as inputs. Keep expected results independent of editable content such as map layouts, item names, sprite frame counts, and frame timings.
+- Set tuning explicitly when a scenario requires particular values, or derive expectations from the active settings. For example, a camera test should exercise its edge-clamping behavior across padding settings.
 
 ## Java documentation
 

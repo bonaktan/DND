@@ -13,6 +13,7 @@ import com.badlogic.gdx.maps.tiled.TiledMapTileLayer.Cell;
 import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob.Waypoint;
 import org.AngelosAura.app.game.content.GameAssets;
@@ -106,7 +107,8 @@ final class MobPathfindingTest {
         var map = new TiledMap();
         map.getProperties().put("tilewidth", tileSize);
         map.getLayers().add(layer);
-        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "testing");
+        var unused = Path.of("unused");
+        var assets = new GameAssets(unused, unused, unused, false, 1, Map.of(), null, Map.of());
         return new GameSession(5, rows, tuning, assets, TileCollisions.from(map));
     }
 }

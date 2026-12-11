@@ -6,11 +6,40 @@ import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Verifies acceleration, deceleration, direction normalization, and motion at map bounds. */
 class PlayerTest {
+    /**
+     * Checks that movement selects the facing animation and release preserves that facing while idle.
+     *
+     * <p>Exercises cardinal input and the horizontal tie-break for equal diagonal input.
+     *
+     * <p>Time: O(1) average and worst case per input pair.<br>
+     * Space: O(1) per input pair.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "-1, 0, WALK_LEFT, IDLE_LEFT",
+        "1, 0, WALK_RIGHT, IDLE_RIGHT",
+        "0, 1, WALK_BACK, IDLE_BACK",
+        "0, -1, WALK_FRONT, IDLE",
+        "-1, 1, WALK_LEFT, IDLE_LEFT"
+    })
+    void selectsWalkAndIdleAnimationsForMovementInput(int dx, int dy, Player.Animation walk, Player.Animation idle) {
+        var player = new Player(1, 1, 3, 3, new GameTuning());
+
+        assertEquals(Player.Animation.IDLE, player.animation());
+        player.setMovementInput(dx, dy);
+        assertEquals(walk, player.animation());
+        player.setMovementInput(0, 0);
+        assertEquals(idle, player.animation());
+    }
+
     /** Checks that diagonal normalization keeps travel distance equal to cardinal movement. */
     @Test
     void diagonalAndCardinalMovementCoverTheSameDistance() {
@@ -74,8 +103,9 @@ class PlayerTest {
     /** Checks that motion stops at a map limit and can resume inward from rest. */
     @Test
     void clampsMovementToTheMapEdges() {
-        var player = new Player(2, 1, 4, 3, new GameTuning());
-        var fromRest = new Player(15, 10, 30, 20, new GameTuning());
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 60));
+        var player = new Player(2, 1, 4, 3, tuning);
+        var fromRest = new Player(15, 10, 30, 20, tuning);
         float restX = fromRest.x();
         float restY = fromRest.y();
 

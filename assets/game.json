@@ -1,16 +1,6 @@
 {
   "startMap": "village2",
   "maps": {
-    "village": {
-      "tmx": "map/TheVillage.tmx",
-      "playerSpawn": { "x": 50, "y": 50 },
-      "config": "map/village.json"
-    },
-    "testing": {
-      "tmx": "map/TestingMap.tmx",
-      "playerSpawn": { "x": 15, "y": 10 },
-      "spawnCat": false
-    },
     "pacman": {
       "tmx": "map/pacman.tmx",
       "playerSpawn": { "x": 25, "y": 14 },

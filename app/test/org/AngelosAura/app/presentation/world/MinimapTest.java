@@ -1,9 +1,11 @@
 package org.AngelosAura.app.presentation.world;
 
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_COLUMNS;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_ROWS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.junit.jupiter.api.Test;
 
@@ -12,7 +14,7 @@ class MinimapTest {
     /** Checks that the circular view follows the shorter span of the main view through resizing and tuning. */
     @Test
     void doublesTheShorterSpanAndCentersOnThePlayerInTheInterior() {
-        var tuning = new GameTuning();
+        var tuning = new GameTuning(Map.of(CAMERA_VIEW_COLUMNS, 40, CAMERA_VIEW_ROWS, 25));
         int mapSize = 500;
         float playerX = 220f;
         float playerY = 225f;
@@ -39,7 +41,8 @@ class MinimapTest {
     void fitsSmallMapAndKeepsCornerMarkerVisible() {
         int columns = 10;
         int rows = 20;
-        var mainView = new WorldCamera(0f, 0f, columns, rows);
+        var tuning = new GameTuning(Map.of(CAMERA_VIEW_COLUMNS, 40, CAMERA_VIEW_ROWS, 25));
+        var mainView = new WorldCamera(0f, 0f, columns, rows, tuning);
         var minimap = new Minimap();
         var view = minimap.updateView(mainView, columns - 1, 0f, columns, rows);
         float radius = view.viewportWidth / 2f;

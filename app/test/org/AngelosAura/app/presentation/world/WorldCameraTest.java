@@ -9,6 +9,7 @@ import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_ROWS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +18,7 @@ class WorldCameraTest {
     /** Checks that live pixel snapping changes the render center while preserving the smoothed follow center. */
     @Test
     void canTogglePixelSnappingOnARunningCamera() {
-        var tuning = new GameTuning();
+        var tuning = new GameTuning(Map.of(CAMERA_PIXEL_SNAP, 0));
         var camera = new WorldCamera(100.01f, 100.02f, 200, 200, tuning);
         int tileSize = 32;
 
@@ -59,7 +60,7 @@ class WorldCameraTest {
     /** Checks that live minimum-view settings take effect without a resize event. */
     @Test
     void appliesNewMinimumsWithoutResizingTheScreen() {
-        GameTuning tuning = new GameTuning();
+        var tuning = new GameTuning(Map.of(CAMERA_VIEW_COLUMNS, 40, CAMERA_VIEW_ROWS, 25));
         int minColumns = tuning.get(CAMERA_VIEW_COLUMNS);
         int minRows = tuning.get(CAMERA_VIEW_ROWS);
         WorldCamera camera = new WorldCamera(0f, 0f, 100, 100, tuning);
@@ -90,7 +91,7 @@ class WorldCameraTest {
     /** Checks that following only shifts far enough to bring the target to the deadzone edge. */
     @Test
     void pansOnlyToTheDeadzoneEdgeAndHoldsWhenTheTargetReturns() {
-        var tuning = new GameTuning();
+        var tuning = new GameTuning(Map.of(CAMERA_DEADZONE_PERCENT, 10, CAMERA_FOLLOW_MILLIS, 750));
         var camera = new WorldCamera(100f, 100f, 200, 200, tuning);
         float startX = camera.centerX();
         float startY = camera.centerY();
@@ -117,7 +118,7 @@ class WorldCameraTest {
     /** Verifies that a target returning to the deadzone halts an in-progress pan. */
     @Test
     void stopsAnInProgressPanWhenTheTargetReentersTheDeadzone() {
-        var tuning = new GameTuning();
+        var tuning = new GameTuning(Map.of(CAMERA_DEADZONE_PERCENT, 10, CAMERA_FOLLOW_MILLIS, 750));
         var camera = new WorldCamera(100f, 100f, 200, 200, tuning);
         float startX = camera.centerX();
         float deadzoneWidth = camera.viewColumns() * tuning.get(CAMERA_DEADZONE_PERCENT) / 100f;
