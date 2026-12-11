@@ -19,10 +19,11 @@ public final class DesktopWindow {
     private int windowedWidth;
     private int windowedHeight;
 
-    /** Opens fullscreen on the primary display with the configured frame cap and vertical sync. */
+    /** Opens fullscreen on the primary display with a stencil buffer for circular HUD clipping. */
     public void open(ApplicationListener listener, GameTuning tuning) {
         var config = new Lwjgl3ApplicationConfiguration();
         config.setTitle("DND - Alpha");
+        config.setStencilBits(8);
         config.setFullscreenMode(Lwjgl3ApplicationConfiguration.getDisplayMode());
         config.setForegroundFPS(tuning.get(RENDER_FPS));
         config.useVsync(tuning.get(RENDER_VSYNC) != 0);

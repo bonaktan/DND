@@ -1,11 +1,11 @@
 package org.AngelosAura.app.presentation.ui;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Disposable;
 import java.nio.file.Path;
 import org.AngelosAura.app.game.Inventory;
@@ -13,36 +13,50 @@ import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 
-/** Draws the player's selected slot, items, health, level, and experience in screen coordinates. */
+/**
+ * Draws the player's inventory and stats in screen coordinates.
+ *
+ * <p>The inventory sits along the bottom and the stats panel uses authored sprite coordinates at the top left.
+ *
+ * <p>Time: O(n + d) average and worst case per render for n slots and d stat digits, plus item texture loads.<br>
+ * Space: O(d) for the reusable stat layout, plus owned textures and drawing resources.
+ */
 public final class InventoryHud implements Disposable {
     private static final int MAX_SLOT_SIZE = 64;
-    private static final int HEALTH_BAR_WIDTH = 160;
-    private static final int HEALTH_BAR_HEIGHT = 10;
-    private static final int HEALTH_BAR_GAP = 6;
+    private static final int MAX_PANEL_SCALE = 2;
+    // Source bounds of the red fill in the stats panel's second frame.
+    private static final int HEALTH_X = 53;
+    private static final int HEALTH_Y = 11;
+    private static final int HEALTH_WIDTH = 64;
+    private static final int HEALTH_HEIGHT = 10;
 
-    private final ShapeRenderer healthBar;
     private final TextureAssets normal;
     private final TextureAssets selected;
+    private final TextureAssets stats;
     private final ItemTextures itemTextures;
     private final SpriteBatch batch;
-    private final BitmapFont xpFont;
-    private final GlyphLayout xpLayout = new GlyphLayout();
-    private int displayedLevel;
-    private int displayedXp;
+    private final BitmapFont statsFont;
+    private final GlyphLayout statLayout = new GlyphLayout();
 
-    /** Loads slot artwork, creates HUD drawing resources, and accepts the shared item cache. */
-    public InventoryHud(Path textures, ItemTextures itemTextures) {
+    /** Loads the authored UI sprites and creates drawing resources for the HUD. */
+    public InventoryHud(Path ui, ItemTextures itemTextures) {
         this.itemTextures = itemTextures;
-        normal = load(textures.resolve("ui/Inventory.ase"));
+        normal = load(ui.resolve("Tool Bar Default.ase"));
         try {
-            selected = load(textures.resolve("ui/Inventory-Selected.ase"));
+            selected = load(ui.resolve("Tool Bar Selectedt.ase"));
+            try {
+                stats = load(ui.resolve("HP,Stm,XP.ase"));
+            } catch (RuntimeException exception) {
+                selected.dispose();
+                throw exception;
+            }
         } catch (RuntimeException exception) {
             normal.dispose();
             throw exception;
         }
         batch = new SpriteBatch();
-        healthBar = new ShapeRenderer();
-        xpFont = new BitmapFont();
+        statsFont = new BitmapFont();
+        statsFont.setColor(Color.BLACK);
     }
 
     /** Loads a HUD texture from an absolute asset path without mipmaps. */
@@ -53,10 +67,10 @@ public final class InventoryHud implements Disposable {
     /**
      * Draws the player's inventory and stats.
      *
-     * <p>Walks the slots by index, highlights the selected one, and reuses the cached glyph layout until level or experience changes.
+     * <p>Walks the slots by index, highlights the selected one, and draws the stats in the space above the inventory.
      *
-     * <p>Time: O(n) average and worst case for n slots, fixed at eight, plus texture selection and drawing.<br>
-     * Space: O(1) slot traversal state and a cached layout for the stats.
+     * <p>Time: O(n + d) average and worst case for n slots and d stat digits, plus item texture loads.<br>
+     * Space: O(d) for the stat layout and O(1) slot traversal state.
      */
     public void render(Inventory inventory, Mob player) {
         int width = Gdx.graphics.getWidth();
@@ -68,13 +82,6 @@ public final class InventoryHud implements Disposable {
         }
         int rowWidth = count * size;
         int startX = (width - rowWidth) / 2;
-        int barY = size + HEALTH_BAR_GAP;
-        if (xpLayout.runs.isEmpty() || displayedLevel != player.level() || displayedXp != player.xp()) {
-            displayedLevel = player.level();
-            displayedXp = player.xp();
-            xpLayout.setText(xpFont, "Lv. " + displayedLevel + "   XP " + displayedXp);
-        }
-
         batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         batch.begin();
         try {
@@ -87,28 +94,73 @@ public final class InventoryHud implements Disposable {
                     batch.draw(itemTextures.inventory(item), x, 0, size, size);
                 }
             }
-            xpFont.draw(batch, xpLayout, startX + rowWidth - xpLayout.width, barY + xpLayout.height);
+            drawStats(player, width, height, size);
         } finally {
             batch.end();
         }
-
-        float barWidth = Math.min(HEALTH_BAR_WIDTH, rowWidth - xpLayout.width - HEALTH_BAR_GAP);
-        int barHeight = Math.min(HEALTH_BAR_HEIGHT, height - barY);
-        if (barHeight <= 0 || barWidth <= 0) {
-            return;
-        }
-        healthBar.setProjectionMatrix(batch.getProjectionMatrix());
-        healthBar.begin(ShapeRenderer.ShapeType.Filled);
-        HealthBar.draw(healthBar, player, startX, barY, barWidth, barHeight);
-        healthBar.end();
     }
 
-    /** Releases the HUD's owned fonts, renderers, and slot textures. */
+    /**
+     * Anchors the stats panel and clips the authored health fill to the player's health fraction.
+     *
+     * <p>Uses the first frame as the base and draws only the visible portion of the red fill from the second frame.
+     *
+     * <p>Time: O(d) average and worst case for d stat digits.<br>
+     * Space: O(d) for the reused stat layout.
+     */
+    private void drawStats(Mob player, int width, int height, int slotSize) {
+        Texture panel = stats.first();
+        float scale = Math.min(MAX_PANEL_SCALE, Math.min((float) width / panel.getWidth(), (float) (height - slotSize) / panel.getHeight()));
+        if (scale <= 0f) {
+            return;
+        }
+        batch.draw(panel, 0, height - panel.getHeight() * scale, panel.getWidth() * scale, panel.getHeight() * scale);
+        int fill = player.maxHealth() == 0 ? 0 : Math.round(HEALTH_WIDTH * ((float) player.health() / player.maxHealth()));
+        if (fill > 0) {
+            batch.draw(
+                    stats.frames().get(1).texture(),
+                    HEALTH_X * scale,
+                    height - (HEALTH_Y + HEALTH_HEIGHT) * scale,
+                    fill * scale,
+                    HEALTH_HEIGHT * scale,
+                    HEALTH_X,
+                    HEALTH_Y,
+                    fill,
+                    HEALTH_HEIGHT,
+                    false,
+                    false);
+        }
+        drawStat(player.level(), 20 * scale, height - 27 * scale, 24 * scale, scale);
+        drawStat(player.xp(), 74 * scale, height - 47 * scale, 48 * scale, scale);
+    }
+
+    /**
+     * Centers a stat value in its assigned space on the sprite.
+     *
+     * <p>Measures the glyphs and compresses wide values horizontally to keep them inside the artwork.
+     *
+     * <p>Time: O(d) average and worst case for d digits.<br>
+     * Space: O(d) for the string and reused glyph layout.
+     */
+    private void drawStat(int value, float centerX, float top, float maxWidth, float panelScale) {
+        var fontData = statsFont.getData();
+        float fontScale = 0.8f * panelScale;
+        fontData.setScale(fontScale);
+        String text = Integer.toString(value);
+        statLayout.setText(statsFont, text);
+        if (statLayout.width > maxWidth) {
+            fontData.setScale(fontScale * maxWidth / statLayout.width, fontScale);
+            statLayout.setText(statsFont, text);
+        }
+        statsFont.draw(batch, statLayout, centerX - statLayout.width / 2, top);
+    }
+
+    /** Releases the HUD's owned font, batch, and textures. */
     @Override
     public void dispose() {
-        xpFont.dispose();
-        healthBar.dispose();
+        statsFont.dispose();
         batch.dispose();
+        stats.dispose();
         selected.dispose();
         normal.dispose();
     }

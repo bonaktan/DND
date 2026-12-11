@@ -78,7 +78,7 @@ class GameSessionTest {
         assertTrue(session.player().health() > 0);
     }
 
-    /** Checks that the skeleton damages the player and that defeat restores health at the map entry. */
+    /** Checks skeleton damage, player state carryover, and health restoration on defeat. */
     @Test
     void skeletonDealsDamageAndDefeatRestoresThePlayerAtTheMapEntry() {
         var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")), "village");
@@ -97,8 +97,9 @@ class GameSessionTest {
         assertTrue(player.health() < player.maxHealth());
 
         var otherMap = new GameSession(100, 100);
-        otherMap.carryPlayerHealthFrom(session);
+        otherMap.carryPlayerStateFrom(session);
         assertEquals(player.health(), otherMap.player().health());
+        assertEquals(Player.Animation.IDLE_RIGHT, assertInstanceOf(Player.class, otherMap.player()).animation());
 
         for (int i = 0; i < 40 && player.health() < player.maxHealth(); i++) {
             session.update(0, 0, 0.25f);

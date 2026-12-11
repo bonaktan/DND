@@ -55,6 +55,7 @@ public final class GameApplication extends ApplicationAdapter {
     private boolean showPerformance;
     private boolean showEnvironment;
     private boolean showTuning;
+    private boolean showMobPaths;
     private int selectedTuningIndex;
 
     /** Captures the desktop window, initial asset selection, live settings, and root asset path. */
@@ -69,7 +70,7 @@ public final class GameApplication extends ApplicationAdapter {
     @Override
     public void create() {
         itemTextures = new ItemTextures(assets.items());
-        inventoryHud = new InventoryHud(assetsRoot.resolve("textures"), itemTextures);
+        inventoryHud = new InventoryHud(assetsRoot.resolve("UI"), itemTextures);
         openMap(assets, null);
         fadeOverlay = new ShapeRenderer();
         fadeOverlay.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, 1, 1));
@@ -80,8 +81,8 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Opens the requested map and restores or creates its simulation session.
      *
-     * <p>Uses a hash map to preserve visited sessions by map ID. Updates arrival, inventory or health carryover, tuning, and camera before swapping
-     * the renderer and releasing the previous one.
+     * <p>Uses a hash map to preserve visited sessions by map ID. Updates arrival, player carryover, tuning, and camera before swapping the renderer
+     * and releasing the previous one.
      *
      * <p>Time: O(1) average and O(n) worst-case session lookup or resize for n visited maps, plus map loading and placement.<br>
      * Space: O(n) retained session entries, plus the session state and renderer resources.
@@ -101,7 +102,7 @@ public final class GameApplication extends ApplicationAdapter {
             }
 
             if (gameSession != null) {
-                session.carryPlayerHealthFrom(gameSession);
+                session.carryPlayerStateFrom(gameSession);
             }
             tuning.setAuthoredValues(mapAssets.tuning());
             var player = session.player();
@@ -130,8 +131,8 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Advances and draws one desktop frame.
      *
-     * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, HUD, diagnostics, and fade.
-     * Records phase durations in rolling timing windows and emits JFR events when enabled.
+     * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, minimap, HUD, diagnostics, and
+     * fade. Records phase durations in rolling timing windows and emits JFR events when enabled.
      *
      * <p>Time: Frame cost follows simulation and rendering. Each timing append is amortized O(1) and O(n) worst case for n buffered samples.<br>
      * Space: O(n) for timing window capacity, plus the simulation and render resources.
@@ -167,13 +168,14 @@ public final class GameApplication extends ApplicationAdapter {
         var player = gameSession.player();
         camera.follow(player.x(), player.y(), dt);
         worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems(), player, gameSession.swordSwing());
+        int minimapHeight = worldRenderer.renderMinimap(camera, gameSession.mobs(), player);
         inventoryHud.render(gameSession.inventory(), player);
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
         simulationTimes.record(renderStart, renderStart - simulationStart);
         renderTimes.record(renderEnd, renderEnd - renderStart);
 
-        if (showPerformance || showEnvironment || showTuning) {
+        if (showPerformance || showEnvironment || showTuning || showMobPaths) {
             if (debugPopups == null) {
                 debugPopups = new DebugPopups();
             }
@@ -192,6 +194,9 @@ public final class GameApplication extends ApplicationAdapter {
             }
             if (showTuning) {
                 debugPopups.renderTuning(tuning, selectedTuningIndex, showPerformance, showEnvironment);
+            }
+            if (showMobPaths) {
+                debugPopups.renderMobPaths(gameSession.mobs(), worldRenderer.columns(), worldRenderer.rows(), minimapHeight);
             }
         }
         if (teleportFade.opacity() > 0f) {
@@ -255,7 +260,12 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
-    /** Toggles the performance, environment, and tuning panels on Shift-modified function keys. */
+    /**
+     * Toggles the debug panels on Shift-modified function keys.
+     *
+     * <p>Time: O(1) average and worst case for the fixed set of shortcuts.<br>
+     * Space: O(1) average and worst case.
+     */
     private void updateDebugShortcuts() {
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.F1)) {
@@ -266,6 +276,9 @@ public final class GameApplication extends ApplicationAdapter {
             }
             if (Gdx.input.isKeyJustPressed(Input.Keys.F3)) {
                 showTuning = !showTuning;
+            }
+            if (Gdx.input.isKeyJustPressed(Input.Keys.F4)) {
+                showMobPaths = !showMobPaths;
             }
         }
     }

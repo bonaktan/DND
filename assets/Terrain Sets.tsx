@@ -138,6 +138,9 @@
  </tile>
  <tile id="21">
   <image source="drive-download-20261207T033226Z-1-001/Terrain Sets/cliff6.ase" width="24" height="24"/>
+  <objectgroup draworder="index" id="3">
+   <object id="2" x="-0.125" y="2.75" width="24" height="1.75"/>
+  </objectgroup>
  </tile>
  <tile id="22">
   <image source="drive-download-20261207T033226Z-1-001/Terrain Sets/cliff7.ase" width="24" height="24"/>

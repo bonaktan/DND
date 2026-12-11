@@ -73,7 +73,12 @@ final class GameAssetsTest {
                 List.of(new TextureFrame(textureDir.resolve("cat.png"), 70), new TextureFrame(raven, 125)), assets.mobAnimations().get("player"));
     }
 
-    /** Checks that selecting a map applies its own cat and tuning settings. */
+    /**
+     * Checks that selecting a map applies its own cat settings, tuning, and fractional player start.
+     *
+     * <p>Time: O(1) average and worst case for the assertions, plus file reads and session setup.<br>
+     * Space: O(1) average and worst case for assertion state, plus loaded assets and session data.
+     */
     @Test
     void selectedMapAppliesItsOwnOverrides(@TempDir Path root) throws IOException {
         Path shippedRoot = Path.of(System.getProperty("dnd.assets"));
@@ -97,6 +102,7 @@ final class GameAssetsTest {
                     "base": {"tmx": "base.tmx"},
                     "alternate": {
                       "tmx": "alternate.tmx",
+                      "playerSpawn": {"x": 8.25, "y": 17.5},
                       "spawnCat": false,
                       "catSpeed": %d
                     }
@@ -119,6 +125,9 @@ final class GameAssetsTest {
         assertEquals(alternateMap, alternate.map());
         assertFalse(alternate.spawnCat());
         assertEquals(alternateSpeed, alternate.tuning().get(CAT_SPEED));
+        var session = new GameSession(100, 100, new GameTuning(alternate.tuning()), alternate);
+        assertEquals(8.25f, session.player().x());
+        assertEquals(17.5f, session.player().y());
     }
 
     /** Verifies that the authored software frame cap and vertical sync can be set independently. */

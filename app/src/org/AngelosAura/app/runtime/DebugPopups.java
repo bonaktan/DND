@@ -8,10 +8,19 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Disposable;
+import java.util.List;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 
-/** Draws runtime diagnostics and the live-tuning controls using reusable text and glyph layouts. */
+/**
+ * Draws runtime diagnostics, mob routes, and live-tuning controls.
+ *
+ * <p>Reuses the text, glyph layouts, and renderers across panels.
+ *
+ * <p>Time: Follows the cost of each enabled panel.<br>
+ * Space: Follows the size of the displayed text and the fixed renderer buffers.
+ */
 final class DebugPopups implements Disposable {
     private static final int SCREEN_MARGIN = 12;
     private static final int PANEL_GAP = 8;
@@ -21,6 +30,12 @@ final class DebugPopups implements Disposable {
     private static final long PERFORMANCE_REFRESH_NANOS = 250_000_000L;
     private static final int ENVIRONMENT_PANEL_HEIGHT = 82;
     private static final Color PANEL_COLOR = new Color(0.07f, 0.08f, 0.11f, 1f);
+    private static final int PATH_PANEL_WIDTH = 240;
+    private static final int PATH_PANEL_HEIGHT = 220;
+    private static final Color PATH_MAP_COLOR = new Color(0.16f, 0.18f, 0.23f, 1f);
+    private static final Color PATH_LINE_COLOR = new Color(0.65f, 0.82f, 1f, 1f);
+    private static final Color PATH_START_COLOR = new Color(0.42f, 0.94f, 0.63f, 1f);
+    private static final Color PATH_GOAL_COLOR = new Color(1f, 0.68f, 0.32f, 1f);
     private static final int HUNDREDTHS_PER_MILLISECOND = 100;
     private static final int NANOS_PER_HUNDREDTH_OF_MILLISECOND = 10_000;
 
@@ -112,6 +127,74 @@ final class DebugPopups implements Disposable {
     }
 
     /**
+     * Draws each mob's remaining route on a map inset below the minimap.
+     *
+     * <p>Scales the map uniformly into the panel and draws from each mob's live position through its remaining waypoints.
+     *
+     * <p>Time: O(m + w) average and worst-case draw work for m mobs and w remaining waypoints.<br>
+     * Space: O(1) average and worst-case local state, plus route views and renderer buffers.
+     */
+    void renderMobPaths(List<Mob> mobs, int columns, int rows, int topOffset) {
+        int width = Gdx.graphics.getWidth();
+        int height = Gdx.graphics.getHeight();
+        int panelWidth = Math.min(PATH_PANEL_WIDTH, width - 2 * SCREEN_MARGIN);
+        int panelHeight = Math.min(PATH_PANEL_HEIGHT, height - 2 * SCREEN_MARGIN - topOffset);
+        float labelBand = font.getLineHeight() + PANEL_PADDING;
+        float mapAreaWidth = panelWidth - 2 * PANEL_PADDING;
+        float mapAreaHeight = panelHeight - 2 * labelBand;
+        if (mapAreaWidth <= 0 || mapAreaHeight <= 0) {
+            return;
+        }
+        float panelLeft = width - SCREEN_MARGIN - panelWidth;
+        float panelBottom = height - SCREEN_MARGIN - topOffset - panelHeight;
+        float scale = Math.min(mapAreaWidth / columns, mapAreaHeight / rows);
+        float mapWidth = columns * scale;
+        float mapHeight = rows * scale;
+        float mapLeft = panelLeft + (panelWidth - mapWidth) / 2f;
+        float mapBottom = panelBottom + (panelHeight - mapHeight) / 2f;
+        // Center each waypoint marker in its tile while keeping world Y upward.
+        float originX = mapLeft + scale / 2f;
+        float originY = mapBottom + scale / 2f;
+
+        setScreenProjection(width, height);
+        background.begin(ShapeRenderer.ShapeType.Filled);
+        background.setColor(PANEL_COLOR);
+        background.rect(panelLeft, panelBottom, panelWidth, panelHeight);
+        background.setColor(PATH_MAP_COLOR);
+        background.rect(mapLeft, mapBottom, mapWidth, mapHeight);
+        boolean hasRoutes = false;
+        for (var mob : mobs) {
+            var route = mob.plannedRoute();
+            if (route.isEmpty()) {
+                continue;
+            }
+            hasRoutes = true;
+            float startX = originX + mob.x() * scale;
+            float startY = originY + mob.y() * scale;
+            float x = startX;
+            float y = startY;
+            background.setColor(PATH_LINE_COLOR);
+            for (var waypoint : route) {
+                float nextX = originX + waypoint.x() * scale;
+                float nextY = originY + waypoint.y() * scale;
+                background.rectLine(x, y, nextX, nextY, 1.5f);
+                x = nextX;
+                y = nextY;
+            }
+            background.setColor(PATH_GOAL_COLOR);
+            background.circle(x, y, 3f, 12);
+            background.setColor(PATH_START_COLOR);
+            background.circle(startX, startY, 3f, 12);
+        }
+        background.end();
+
+        batch.begin();
+        font.draw(batch, "Mob paths", panelLeft + PANEL_PADDING, panelBottom + panelHeight - PANEL_PADDING);
+        font.draw(batch, hasRoutes ? "Green: mob   Orange: goal" : "No active routes", panelLeft + PANEL_PADDING, panelBottom + font.getLineHeight());
+        batch.end();
+    }
+
+    /**
      * Converts the panel text into a drawable glyph layout.
      *
      * <p>Reuses the layout and text builder for the current panel before drawing it.
@@ -137,9 +220,7 @@ final class DebugPopups implements Disposable {
         int height = Gdx.graphics.getHeight();
         int panelTop = height - SCREEN_MARGIN - topOffset;
         float panelWidth = Math.max(MIN_PANEL_WIDTH, (float) Math.ceil(panelLayout.width) + 2 * PANEL_PADDING);
-        HdpiUtils.glViewport(0, 0, width, height);
-        batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
-        background.setProjectionMatrix(batch.getProjectionMatrix());
+        setScreenProjection(width, height);
 
         background.begin(ShapeRenderer.ShapeType.Filled);
         background.setColor(PANEL_COLOR);
@@ -149,6 +230,18 @@ final class DebugPopups implements Disposable {
         batch.begin();
         font.draw(batch, panelLayout, SCREEN_MARGIN + PANEL_PADDING, panelTop - PANEL_PADDING);
         batch.end();
+    }
+
+    /**
+     * Sets both panel renderers to the same screen-space projection.
+     *
+     * <p>Time: O(1) average and worst case for the fixed-size matrix.<br>
+     * Space: O(1) average and worst case.
+     */
+    private void setScreenProjection(int width, int height) {
+        HdpiUtils.glViewport(0, 0, width, height);
+        batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+        background.setProjectionMatrix(batch.getProjectionMatrix());
     }
 
     /** Appends the average and tail percentiles for one timing category. */

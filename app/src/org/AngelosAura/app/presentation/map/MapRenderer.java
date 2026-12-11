@@ -120,6 +120,20 @@ public final class MapRenderer implements Disposable {
     }
 
     /**
+     * Composites the visible background and depth-sorted scenery layers for the minimap.
+     *
+     * <p>Time: O(n) average and worst case for n visited layers and cells, plus drawing.<br>
+     * Space: O(d) for the reused list of d visible depth layers.
+     */
+    public void renderTerrain(OrthographicCamera camera) {
+        render(camera);
+        int count = visibleDepthLayers().size();
+        if (count > 0) {
+            renderDepthLayers(0, count);
+        }
+    }
+
+    /**
      * Finds visible scenery in depth order.
      *
      * <p>Scans the preordered layer list, tests authored visibility and view bounds, then appends visible entries to a reusable growable array.

@@ -5,6 +5,7 @@ import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,6 +21,7 @@ import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
 import com.badlogic.gdx.math.Rectangle;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
@@ -36,30 +38,67 @@ class MapCollisionTest {
     private static final Path ASSETS = Path.of(System.getProperty("dnd.assets"));
     private static final float STEP = 0.25f;
 
-    /** Checks that scenery shares the authored trunk depth and sorts from far to near. */
+    /**
+     * Checks that each shipped map starts the player on its authored tile without a collision adjustment.
+     *
+     * <p>Time: O(n) average and worst case for n placement assertions, plus map loading and session setup.<br>
+     * Space: O(1) average and worst case for assertion state, plus asset and session data.
+     */
     @Test
-    void villageTreesShareOneDepthPerTrunkAndSortFromBackToFront() {
+    void shippedMapsStartAtTheirAuthoredPlayerSpawns() {
+        var assets = GameAssets.load(ASSETS);
+        for (var id : assets.maps().keySet()) {
+            var selected = assets.forMap(id);
+            var spawn = selected.playerSpawn();
+            assertNotNull(spawn, id);
+            var map = new GeometryMapLoader().load(selected.map());
+            var session =
+                    new GameSession(
+                            map.getProperties().get("width", Integer.class),
+                            map.getProperties().get("height", Integer.class),
+                            new GameTuning(selected.tuning()),
+                            selected,
+                            TileCollisions.from(map));
+            assertEquals(spawn.x(), session.player().x(), id);
+            assertEquals(spawn.y(), session.player().y(), id);
+        }
+    }
+
+    /**
+     * Checks that Village2 draws each tagged scenery layer at its authored depth, from far to near.
+     *
+     * <p>Tracks the authored layer indices in a hash set and converts each returned world depth back to Tiled pixels.
+     *
+     * <p>Time: O(n) average and O(n^2) worst-case bound for n layer checks, plus loading and renderer preparation.<br>
+     * Space: O(n) average and worst case for the index set.
+     */
+    @Test
+    void villageSceneryUsesAuthoredDepthsAndSortsFromBackToFront() {
         var assets = GameAssets.load(ASSETS, "village2");
         var map = new GeometryMapLoader().load(assets.map());
+        var layers = map.getLayers();
+        var tagged = new HashSet<Integer>();
+        for (int index = 0; index < layers.size(); index++) {
+            if (layers.get(index).getProperties().containsKey("depthY")) {
+                tagged.add(index);
+            }
+        }
+        assertTrue(tagged.size() > 1, "The map needs multiple authored depths to exercise ordering");
+
+        int mapHeight = map.getProperties().get("height", Integer.class) * map.getProperties().get("tileheight", Integer.class);
+        int tileWidth = map.getProperties().get("tilewidth", Integer.class);
         var depths = MapRenderer.findDepthLayers(map);
-        assertEquals(3, depths.size());
         float previousDepth = Float.POSITIVE_INFINITY;
         for (var depth : depths) {
-            assertTrue(depth.y() < previousDepth);
+            assertTrue(tagged.remove(depth.index()), "Unexpected or duplicate depth layer at index " + depth.index());
+            var layer = layers.get(depth.index());
+            int authoredDepth = layer.getProperties().get("depthY", Integer.class);
+            float actualDepth = mapHeight - depth.y() * tileWidth - layer.getRenderOffsetY();
+            assertEquals(authoredDepth, actualDepth, 0.001f, layer.getName());
+            assertTrue(depth.y() <= previousDepth, "Scenery should be ordered from far to near");
             previousDepth = depth.y();
-            var layer = assertInstanceOf(TiledMapTileLayer.class, map.getLayers().get(depth.index()));
-            int bottom = (int) Math.floor(depth.y());
-            int cells = 0;
-            for (int row = 0; row < layer.getHeight(); row++) {
-                for (int column = 0; column < layer.getWidth(); column++) {
-                    if (layer.getCell(column, row) != null) {
-                        assertTrue(row >= bottom && row <= bottom + 3);
-                        cells++;
-                    }
-                }
-            }
-            assertEquals(16, cells);
         }
+        assertTrue(tagged.isEmpty(), "Missing depth layers at indices " + tagged);
     }
 
     /** Verifies that a layer is retained when offset art extends into the camera view. */
@@ -206,6 +245,53 @@ class MapCollisionTest {
         assertTrue(session.player().y() < 12f);
     }
 
+    /**
+     * Checks that Pacman spawns multiple cats and each completes its authored loop through the real maze.
+     *
+     * <p>Steps each cat at a fixed frame interval and tracks checkpoint changes through the debug route.
+     *
+     * <p>Time: O(c * f) average and worst-case frame checks for c cats and up to f frames each, plus simulation and map setup.<br>
+     * Space: O(c) average and worst case for the cat list, plus simulation and map state.
+     */
+    @Test
+    void pacmanCatsPatrolInOrderAndReturnToTheirSpawns() {
+        var assets = GameAssets.load(ASSETS, "pacman");
+        var map = new GeometryMapLoader().load(assets.map());
+        var session =
+                new GameSession(
+                        map.getProperties().get("width", Integer.class),
+                        map.getProperties().get("height", Integer.class),
+                        new GameTuning(assets.tuning()),
+                        assets,
+                        TileCollisions.from(map));
+        var cats = session.mobs().stream().filter(Cat.class::isInstance).toList();
+        assertTrue(cats.size() > 1);
+        assertEquals(assets.catPatrols().size(), cats.size());
+        boolean tookDetour = false;
+        for (int index = 0; index < cats.size(); index++) {
+            var cat = cats.get(index);
+            var patrol = assets.catPatrols().get(index);
+            assertEquals((float) patrol.getFirst().x(), cat.x());
+            assertEquals((float) patrol.getFirst().y(), cat.y());
+
+            Mob.Waypoint previousGoal = null;
+            int legsStarted = 0;
+            for (int frame = 0; frame < 120 * 60 && legsStarted <= patrol.size(); frame++) {
+                cat.simulateStep(1f / 60);
+                var route = cat.plannedRoute();
+                if (!route.isEmpty() && !route.getLast().equals(previousGoal)) {
+                    var goal = route.getLast();
+                    assertEquals(patrol.get((legsStarted + 1) % patrol.size()), goal);
+                    tookDetour |= route.size() > 1;
+                    previousGoal = goal;
+                    legsStarted++;
+                }
+            }
+            assertEquals(patrol.size() + 1, legsStarted, "Cat at " + cat.x() + ", " + cat.y() + " on patrol " + patrol);
+        }
+        assertTrue(tookDetour);
+    }
+
     /** Verifies that entering the village door yields the intended destination and carries inventory across the transition. */
     @Test
     void villageDoorTriggersOnEntryAndCarriesInventoryToPacman() {
@@ -247,17 +333,21 @@ class MapCollisionTest {
         assertNull(destination.inventory().itemAt(4));
     }
 
-    /** Checks that Raven's authored hitbox matches its rendered scale. */
+    /**
+     * Checks that the player stops at the water's edge using Raven's authored hitbox at the rendered scale.
+     *
+     * <p>Time: O(1) average and worst case for the fixed number of simulation steps, plus asset loading and collision work.<br>
+     * Space: O(1) average and worst case for assertion state, plus game and asset data.
+     */
     @Test
     void ravenIdleHitboxCollidesAtTheRenderedScale() {
         var assets = GameAssets.load(ASSETS, "village");
-        assertEquals(ASSETS.resolve("mobs/Raven Idle.ase"), assets.playerTexture());
         assertEquals(1, assets.playerHitboxes().size());
         var hitbox = assets.playerHitboxes().getFirst();
         int tileSize = 16;
         float spriteWidth = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
-        var session = new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 0, tileSize));
+        var session = new GameSession(14, 6, tuning, assets, waterAt(assets, 14, 6, 3, 0, tileSize), null, new MapTeleport.Tile(7, 3));
         for (int i = 0; i < 4; i++) {
             session.update(0, -1, STEP);
         }
@@ -275,7 +365,7 @@ class MapCollisionTest {
     void aCatCannotEnterTheAnimatedWaterEvenWhenItIsTheOnlyWaypoint() {
         var assets = GameAssets.load(ASSETS, "village");
         var tuning = new GameTuning();
-        var session = new GameSession(2, 1, tuning, assets, waterAt(assets, 2, 1, 1, 0, 32));
+        var session = new GameSession(2, 1, tuning, assets, waterAt(assets, 2, 1, 1, 0, 32), null, new MapTeleport.Tile(1, 0));
         var cat = Cat.spawnNearPlayer(0, 0, 2, 1, tuning, 1);
         session.addIndependentMob(cat);
 
@@ -290,7 +380,7 @@ class MapCollisionTest {
     @Test
     void aFastDiagonalMoveSlidesAlongAnIsolatedWaterTile() {
         var assets = GameAssets.load(ASSETS, "village");
-        var session = new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2, 32));
+        var session = new GameSession(10, 6, new GameTuning(), assets, waterAt(assets, 10, 6, 3, 2, 32), null, new MapTeleport.Tile(5, 3));
         var mob =
                 new Mob(0f, 2f) {
                     /** Attempts a single large diagonal move across the test obstacle. */

@@ -12,8 +12,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import javax.imageio.ImageIO;
+import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.mob.Player;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** Verifies still images, animation timing, playback order, and malformed input using existing image fixtures. */
@@ -53,15 +57,32 @@ final class AsepriteDecoderTest {
     /** Verifies that the inventory artwork and its item icon use matching dimensions. */
     @Test
     void decodesInventorySpritesAtTheSameSize() throws IOException {
-        var textures = Path.of(System.getProperty("dnd.assets"), "textures");
-        var normal = AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("ui/Inventory.ase")));
-        var selected = AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("ui/Inventory-Selected.ase")));
-        var necklace = AsepriteDecoder.decode(Files.readAllBytes(textures.resolve("items/Necklace.ase")));
+        var assets = Path.of(System.getProperty("dnd.assets"));
+        var normal = AsepriteDecoder.decode(Files.readAllBytes(assets.resolve("UI/Tool Bar Default.ase")));
+        var selected = AsepriteDecoder.decode(Files.readAllBytes(assets.resolve("UI/Tool Bar Selectedt.ase")));
+        var necklace = AsepriteDecoder.decode(Files.readAllBytes(assets.resolve("textures/items/Necklace.ase")));
 
         assertEquals(normal.getWidth(), selected.getWidth());
         assertEquals(normal.getHeight(), selected.getHeight());
         assertEquals(normal.getWidth(), necklace.getWidth());
         assertEquals(normal.getHeight(), necklace.getHeight());
+    }
+
+    /**
+     * Verifies that the HUD panel supplies distinct base and filled frames.
+     *
+     * <p>Compares both decoded rasters in the playback order used by the HUD.
+     *
+     * <p>Time: O(n) average and worst case for n pixels, excluding decoding.<br>
+     * Space: O(n) for the compared rasters.
+     */
+    @Test
+    void decodesBothStatsPanelFrames() throws IOException {
+        var path = Path.of(System.getProperty("dnd.assets"), "UI", "HP,Stm,XP.ase");
+        var frames = AsepriteDecoder.decode(Files.readAllBytes(path), true).playback();
+
+        assertEquals(2, frames.size());
+        assertFalse(Arrays.equals(pixels(frames.getFirst().image()), pixels(frames.getLast().image())));
     }
 
     /** Checks that the shipped dropped necklace artwork decodes successfully. */
@@ -71,16 +92,51 @@ final class AsepriteDecoderTest {
         AsepriteDecoder.decode(Files.readAllBytes(sprite));
     }
 
-    /** Checks Raven's frame count and durations and compares two rasters to confirm that they differ. */
-    @Test
-    void decodesRavensIdleFramesWithTheirTiming() throws IOException {
-        var path = Path.of(System.getProperty("dnd.assets"), "mobs", "Raven Idle.ase");
+    /**
+     * Checks Raven's directional walk and idle sprites against the shipped artwork registry.
+     *
+     * <p>Checks the selected sprite before and after input release, then verifies authored frame counts and timing.
+     *
+     * <p>Time: O(n) average and worst case for n compared pixels, plus content loading and decoding.<br>
+     * Space: O(n) for the compared rasters, plus content and decoded frames.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "-1, 0, Raven Walking Left.ase, 4, Raven Idle Left.ase",
+        "1, 0, Raven Walking Right.ase, 4, Raven Idle Right.ase",
+        "0, 1, Raven Walking Back.ase, 1, Raven Idle Back.ase",
+        "0, -1, Raven Walking Front.ase, 4, Raven Idle.ase",
+        "-1, 1, Raven Walking Left.ase, 4, Raven Idle Left.ase"
+    })
+    void decodesRavensAnimationForMovementInput(int dx, int dy, String walk, int walkFrames, String idle) throws IOException {
+        var assets = GameAssets.load(Path.of(System.getProperty("dnd.assets")));
+        var textures = assets.mobTextures();
+        var player = new Player(1, 1, 3, 3, new GameTuning());
+        assertEquals(Player.Animation.IDLE, player.animation());
+        player.setMovementInput(dx, dy);
+        assertRavenFrames(textures.get(player.animation().textureId()), walk, walkFrames);
+        player.setMovementInput(0, 0);
+        assertRavenFrames(textures.get(player.animation().textureId()), idle, 4);
+    }
+
+    /**
+     * Verifies a Raven sprite's selected file, authored timing, and frame changes.
+     *
+     * <p>Compares two rasters for multi-frame sprites after verifying each frame's display duration.
+     *
+     * <p>Time: O(f + n) average and worst case for f frames and n compared pixels, excluding decoding.<br>
+     * Space: O(n) for the compared rasters, plus decoded frames.
+     */
+    private static void assertRavenFrames(Path path, String filename, int frameCount) throws IOException {
+        assertEquals(filename, path.getFileName().toString());
         var frames = AsepriteDecoder.decode(Files.readAllBytes(path), true).playback();
-        assertEquals(4, frames.size());
+        assertEquals(frameCount, frames.size());
         for (var frame : frames) {
             assertEquals(100, frame.durationMillis());
         }
-        assertFalse(Arrays.equals(pixels(frames.getFirst().image()), pixels(frames.get(1).image())));
+        if (frameCount > 1) {
+            assertFalse(Arrays.equals(pixels(frames.getFirst().image()), pixels(frames.get(1).image())));
+        }
     }
 
     /** Checks that ping-pong water playback reuses the decoded frames and visits each endpoint once per turn. */

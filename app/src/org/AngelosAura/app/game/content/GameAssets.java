@@ -22,8 +22,10 @@ import java.util.Set;
 import org.AngelosAura.app.GameTuning.Setting;
 import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob.Stats;
+import org.AngelosAura.app.game.Mob.Waypoint;
 import org.AngelosAura.app.game.TileCollisions.Hitbox;
 import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.mob.Player.Animation;
 
 /**
  * Holds validated content for the selected map.
@@ -46,8 +48,14 @@ public record GameAssets(
         Stats catStats,
         List<Hitbox> playerHitboxes,
         List<Hitbox> catHitboxes,
-        Map<String, List<TextureFrame>> mobAnimations) {
-    /** Builds a single-map asset selection with the supplied textures, items, and tuning. */
+        Map<String, List<TextureFrame>> mobAnimations,
+        Map<String, Path> playerAnimationTextures) {
+    /**
+     * Builds a single-map asset selection with the supplied textures, items, and tuning.
+     *
+     * <p>Time: O(n) average and O(n^2) worst-case bound to copy n items and settings.<br>
+     * Space: O(n) average and worst case for the copies.
+     */
     public GameAssets(
             Path map,
             Path playerTexture,
@@ -59,7 +67,7 @@ public record GameAssets(
             Map<Setting, Integer> tuning) {
         this(
                 "village",
-                Map.of("village", new MapDefinition(map, spawnCat, catSpawnAreaSize, Map.of(), List.of(), null)),
+                Map.of("village", new MapDefinition(map, spawnCat, catSpawnAreaSize, Map.of(), List.of(), null, List.of(), null)),
                 playerTexture,
                 catTexture,
                 items,
@@ -69,6 +77,7 @@ public record GameAssets(
                 Stats.DEFAULT,
                 List.of(),
                 List.of(),
+                Map.of(),
                 Map.of());
     }
 
@@ -87,6 +96,7 @@ public record GameAssets(
         playerHitboxes = List.copyOf(playerHitboxes);
         catHitboxes = List.copyOf(catHitboxes);
         mobAnimations = Map.copyOf(mobAnimations);
+        playerAnimationTextures = Map.copyOf(playerAnimationTextures);
     }
 
     /**
@@ -114,13 +124,32 @@ public record GameAssets(
                 catStats,
                 playerHitboxes,
                 catHitboxes,
-                mobAnimations);
+                mobAnimations,
+                playerAnimationTextures);
     }
 
     /** Returns the selected map's TMX path by ID. */
     public Path map() {
         return maps.get(mapId).path();
     }
+
+    /**
+     * Returns the selected map's default player spawn position, or {@code null} when omitted.
+     *
+     * <p>Time: O(1) average and O(n) worst case for n registered maps.<br>
+     * Space: O(1) average and worst case.
+     */
+    public PlayerSpawn playerSpawn() {
+        return maps.get(mapId).playerSpawn();
+    }
+
+    /**
+     * Holds the player's starting position in tile units.
+     *
+     * <p>Time: O(1) average and worst case for construction and field access.<br>
+     * Space: O(1) average and worst case for two coordinates.
+     */
+    public record PlayerSpawn(float x, float y) {}
 
     /** Reports whether the selected map enables cat spawning. */
     public boolean spawnCat() {
@@ -130,6 +159,16 @@ public record GameAssets(
     /** Returns the selected map's cat spawn-window size in tiles. */
     public int catSpawnAreaSize() {
         return maps.get(mapId).spawnAreaSize();
+    }
+
+    /**
+     * Returns the selected map's immutable cat patrol loops in spawn order.
+     *
+     * <p>Time: O(1) average and O(n) worst-case map lookup for n maps.<br>
+     * Space: O(1) average and worst case for the returned reference.
+     */
+    public List<List<Waypoint>> catPatrols() {
+        return maps.get(mapId).catPatrols();
     }
 
     /** Returns the selected map's ordered list of teleport triggers. */
@@ -153,18 +192,22 @@ public record GameAssets(
     }
 
     /**
-     * Returns the selected map's mob artwork paths by type.
+     * Returns the selected map's mob artwork paths by texture key.
      *
-     * <p>The returned map always includes player and cat artwork, and adds the skeleton path if the map defines one.
+     * <p>Starts with the optional directional player artwork, then adds the base player and cat artwork and the map's skeleton artwork if present.
      *
-     * <p>Time: O(1) average and worst case for up to three entries, plus map registry lookup.<br>
+     * <p>Time: O(1) average and worst case for up to ten entries, plus map registry lookup.<br>
      * Space: O(1) for the returned map.
      */
     public Map<String, Path> mobTextures() {
+        var textures = new HashMap<>(playerAnimationTextures);
+        textures.put("player", playerTexture);
+        textures.put("cat", catTexture);
         var skeleton = skeletonSpawn();
-        return skeleton == null
-                ? Map.of("player", playerTexture, "cat", catTexture)
-                : Map.of("player", playerTexture, "cat", catTexture, "skeleton", skeleton.texture());
+        if (skeleton != null) {
+            textures.put("skeleton", skeleton.texture());
+        }
+        return Map.copyOf(textures);
     }
 
     /** Returns the selected map's skeleton definition, or {@code null} when absent. */
@@ -188,8 +231,8 @@ public record GameAssets(
         }
     }
 
-    /** Groups the sprite image, collision hitboxes, and optional animation resolved from a mob definition. */
-    private record MobArtwork(Path texture, List<Hitbox> hitboxes, List<TextureFrame> animation) {}
+    /** Groups a mob's base sprite, collision hitboxes, and optional animations. */
+    private record MobArtwork(Path texture, List<Hitbox> hitboxes, List<TextureFrame> animation, Map<String, Path> directionalTextures) {}
 
     /** Loads and validates content using the configured starting map. */
     public static GameAssets load(Path assetsRoot) {
@@ -260,8 +303,8 @@ public record GameAssets(
         if (startingItem != null && !items.containsKey(startingItem)) {
             throw player.invalid("startingItem", "unknown item '" + startingItem + "'");
         }
-        var playerArtwork = loadMobArtwork(root, player);
-        var catArtwork = loadMobArtwork(root, cat);
+        var playerArtwork = loadMobArtwork(root, player, true);
+        var catArtwork = loadMobArtwork(root, cat, false);
         return new GameAssets(
                 selectedMap,
                 maps,
@@ -274,23 +317,24 @@ public record GameAssets(
                 cat.mobStats(),
                 playerArtwork.hitboxes(),
                 catArtwork.hitboxes(),
-                Map.of("player", playerArtwork.animation(), "cat", catArtwork.animation()));
+                Map.of("player", playerArtwork.animation(), "cat", catArtwork.animation()),
+                playerArtwork.directionalTextures());
     }
 
     /**
      * Loads the sprite image and associated metadata for a mob.
      *
-     * <p>Uses a direct texture when configured, or linearly searches the parsed TSX tile list by ID before reading hitboxes and animation.
+     * <p>Uses a direct texture when configured, or indexes the parsed TSX tiles by ID before resolving hitboxes and animations.
      *
-     * <p>Time: O(n) average and worst-case tile search bound for n tiles, plus XML parsing and metadata work.<br>
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n tiles, plus XML parsing and metadata work.<br>
      * Space: O(n) for the collected tile elements, plus the parsed tree and output.
      */
-    private static MobArtwork loadMobArtwork(Path root, Config mob) {
+    private static MobArtwork loadMobArtwork(Path root, Config mob, boolean player) {
         if (!mob.fields.containsKey("tileset")) {
             if (mob.fields.containsKey("tileId")) {
                 throw mob.invalid("tileId", "requires a tileset");
             }
-            return new MobArtwork(mob.reference(root, "texture", "textures/mobs/cat.png"), List.of(), List.of());
+            return new MobArtwork(mob.reference(root, "texture", "textures/mobs/cat.png"), List.of(), List.of(), Map.of());
         }
         if (mob.fields.containsKey("texture")) {
             throw mob.invalid("tileset", "choose either a tileset tile or a texture");
@@ -302,15 +346,19 @@ public record GameAssets(
         }
         try {
             var tileset = new XmlReader().parse(new FileHandle(tilesetPath.toFile()));
-            for (var tile : tileset.getChildrenByName("tile")) {
-                if (tile.getIntAttribute("id", -1) == tileId) {
-                    var image = tile.getChildByName("image");
-                    if (image == null) {
-                        throw mob.invalid("tileset", "expected a Collection of Images tile");
-                    }
-                    var texture = mob.assetPath(root, tilesetPath.getParent(), "tileset", image.getAttribute("source"));
-                    return new MobArtwork(texture, loadHitboxes(tile, image), loadMobAnimation(root, mob, tilesetPath, tileset, tile));
+            var tiles = new HashMap<Integer, XmlReader.Element>();
+            for (var entry : tileset.getChildrenByName("tile")) {
+                tiles.putIfAbsent(entry.getIntAttribute("id", -1), entry);
+            }
+            var tile = tiles.get(tileId);
+            if (tile != null) {
+                var image = tile.getChildByName("image");
+                if (image == null) {
+                    throw mob.invalid("tileset", "expected a Collection of Images tile");
                 }
+                var texture = mob.assetPath(root, tilesetPath.getParent(), "tileset", image.getAttribute("source"));
+                var directional = player ? loadPlayerAnimationTextures(root, mob, tilesetPath, tiles, tile) : Map.<String, Path>of();
+                return new MobArtwork(texture, loadHitboxes(tile, image), loadMobAnimation(root, mob, tilesetPath, tiles, tile), directional);
             }
         } catch (RuntimeException exception) {
             throw new IllegalArgumentException(mob.location + ": " + tilesetPath + ": " + exception.getMessage(), exception);
@@ -319,26 +367,61 @@ public record GameAssets(
     }
 
     /**
+     * Resolves optional directional artwork references from the player's base tile properties.
+     *
+     * <p>Looks up each recognized direction's image by tile ID in the shared tile index.
+     *
+     * <p>Time: O(p) average and O(p + n) worst case for p properties and n indexed tiles, excluding filesystem checks.<br>
+     * Space: O(p) for the property scan and O(1) for up to seven resolved paths.
+     */
+    private static Map<String, Path> loadPlayerAnimationTextures(
+            Path root, Config mob, Path tilesetPath, Map<Integer, XmlReader.Element> tiles, XmlReader.Element baseTile) {
+        var properties = baseTile.getChildByName("properties");
+        if (properties == null) {
+            return Map.of();
+        }
+        var entries = properties.getChildrenByName("property");
+        var textures = new HashMap<String, Path>();
+        for (var animation : Animation.values()) {
+            if (animation == Animation.IDLE) {
+                continue;
+            }
+            String key = animation.textureId();
+            for (var property : entries) {
+                if (key.equals(property.getAttribute("name", ""))) {
+                    int id = property.getIntAttribute("value");
+                    var tile = tiles.get(id);
+                    var image = tile == null ? null : tile.getChildByName("image");
+                    if (image == null) {
+                        throw mob.invalid("tileset", key + " tile " + id + " has no image");
+                    }
+                    textures.put(key, mob.assetPath(root, tilesetPath.getParent(), "tileset", image.getAttribute("source")));
+                    break;
+                }
+            }
+        }
+        return textures;
+    }
+
+    /**
      * Resolves a mob's authored animation frames in playback order.
      *
-     * <p>A hash map indexes image elements by tile ID so one pass over the frame references can build an ordered frame list.
+     * <p>Uses the shared tile index to build an ordered frame list in one pass over the frame references.
      *
-     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n tile and frame entries combined. <br>
-     * Space: O(n) for the index and frame list.
+     * <p>Time: O(f) average and O(fn) worst-case hash bound for f frames and n indexed tiles.<br>
+     * Space: O(f) for the frame list.
      */
-    private static List<TextureFrame> loadMobAnimation(Path root, Config mob, Path tilesetPath, XmlReader.Element tileset, XmlReader.Element tile) {
+    private static List<TextureFrame> loadMobAnimation(
+            Path root, Config mob, Path tilesetPath, Map<Integer, XmlReader.Element> tiles, XmlReader.Element tile) {
         var animation = tile.getChildByName("animation");
         if (animation == null) {
             return List.of();
         }
-        var images = new HashMap<Integer, XmlReader.Element>();
-        for (var entry : tileset.getChildrenByName("tile")) {
-            images.put(entry.getIntAttribute("id"), entry.getChildByName("image"));
-        }
         var frames = new ArrayList<TextureFrame>();
         for (var frame : animation.getChildrenByName("frame")) {
             int id = frame.getIntAttribute("tileid");
-            var image = images.get(id);
+            var frameTile = tiles.get(id);
+            var image = frameTile == null ? null : frameTile.getChildByName("image");
             if (image == null) {
                 throw mob.invalid("tileset", "animation tile " + id + " has no image");
             }
@@ -433,13 +516,25 @@ public record GameAssets(
         return items;
     }
 
-    /** Holds one map's terrain path, spawn settings, tuning overrides, and authored transitions. */
+    /**
+     * Holds one map's terrain path, player spawn, mob placements, tuning overrides, and transitions.
+     *
+     * <p>Time: O(1) average and worst case for field access.<br>
+     * Space: O(n) average and worst case for n authored settings, triggers, and patrol checkpoints.
+     */
     public record MapDefinition(
-            Path path, boolean spawnCat, int spawnAreaSize, Map<Setting, Integer> tuning, List<MapTeleport> teleports, SkeletonSpawn skeleton) {
+            Path path,
+            boolean spawnCat,
+            int spawnAreaSize,
+            Map<Setting, Integer> tuning,
+            List<MapTeleport> teleports,
+            SkeletonSpawn skeleton,
+            List<List<Waypoint>> catPatrols,
+            PlayerSpawn playerSpawn) {
         /**
-         * Snapshots a map definition's tuning and teleport lists.
+         * Snapshots a map definition's tuning, teleports, and cat patrols.
          *
-         * <p>Uses an immutable map for tuning and an immutable list to retain trigger order.
+         * <p>Uses an immutable map for tuning and immutable lists to retain trigger and checkpoint order.
          *
          * <p>Time: O(n) average and O(n^2) worst-case hash bound for copying n entries.<br>
          * Space: O(n) for the copies.
@@ -447,24 +542,29 @@ public record GameAssets(
         public MapDefinition {
             tuning = Map.copyOf(tuning);
             teleports = List.copyOf(teleports);
+            catPatrols = catPatrols.stream().map(List::copyOf).toList();
         }
     }
 
     /**
-     * Builds the map registry and validates all transition endpoints.
+     * Builds the map registry and validates spawn, transition, and patrol coordinates.
      *
      * <p>Loads each definition into an insertion-ordered hash map, then walks each teleport list, resolves its target by ID, and checks both tiles
-     * against the relevant TMX dimensions.
+     * against the relevant TMX dimensions. Checks the optional player spawn against the same bounds and loads ordered cat patrols from the map
+     * config.
      *
-     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n map and teleport definitions. Config reads and TMX parsing add their own costs.
-     * <br>
-     * Space: O(n) for the registry and trigger lists, plus XML and config parsing storage.
+     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n map, teleport, and checkpoint definitions. Config reads and TMX parsing add their
+     * own costs. <br>
+     * Space: O(n) for the registry, triggers, and checkpoints, plus XML and config parsing storage.
      */
     private static Map<String, MapDefinition> loadMaps(Path root, Config game, int spawnAreaSize) {
         var entries = game.fields.get("maps");
         var maps = new LinkedHashMap<String, MapDefinition>();
         if (entries == null) {
-            maps.put("village", new MapDefinition(game.reference(root, "map", "map/TheVillage.tmx"), true, spawnAreaSize, Map.of(), List.of(), null));
+            maps.put(
+                    "village",
+                    new MapDefinition(
+                            game.reference(root, "map", "map/TheVillage.tmx"), true, spawnAreaSize, Map.of(), List.of(), null, List.of(), null));
         } else {
             if (!entries.isObject() || entries.size == 0 || game.fields.containsKey("map")) {
                 throw game.invalid("maps", "expected a nonempty map registry with no top-level map field");
@@ -483,15 +583,24 @@ public record GameAssets(
                         new Config(
                                 game.location + ": " + field,
                                 entry,
-                                Set.of("tmx", "spawnCat", "catSpawnAreaSize", "config"),
+                                Set.of("tmx", "spawnCat", "catSpawnAreaSize", "config", "playerSpawn"),
                                 Map.of("catSpeed", CAT_SPEED),
                                 tuning);
                 var config = map.fields.containsKey("config") ? map.reference(root, "config", null) : null;
-                var details = config == null ? null : new Config(config, Set.of("teleports", "skeleton"), Map.of(), Map.of());
+                var details = config == null ? null : new Config(config, Set.of("teleports", "skeleton", "catPatrols"), Map.of(), Map.of());
                 var skeleton = details == null ? null : loadSkeleton(root, details);
                 var tmx = map.reference(root, "tmx", null);
                 if (skeleton != null) {
                     validateTile(tmx, skeleton.tile());
+                }
+                PlayerSpawn playerSpawn = null;
+                var spawn = map.fields.get("playerSpawn");
+                if (spawn != null) {
+                    var point = new Config(map.location + ": playerSpawn", spawn, Set.of("x", "y"), Map.of(), Map.of());
+                    double x = point.decimalCoordinate("x");
+                    double y = point.decimalCoordinate("y");
+                    validatePosition(tmx, x, y);
+                    playerSpawn = new PlayerSpawn((float) x, (float) y);
                 }
                 maps.put(
                         id,
@@ -501,7 +610,9 @@ public record GameAssets(
                                 map.positiveInt("catSpawnAreaSize", spawnAreaSize),
                                 tuning,
                                 details == null ? List.of() : loadTeleports(details),
-                                skeleton));
+                                skeleton,
+                                details == null ? List.of() : loadCatPatrols(details, tmx),
+                                playerSpawn));
             }
         }
         for (var entry : maps.entrySet()) {
@@ -517,6 +628,47 @@ public record GameAssets(
             }
         }
         return maps;
+    }
+
+    /**
+     * Reads the map's ordered cat patrol checkpoints and validates them against the tile grid.
+     *
+     * <p>Parses the TMX dimensions once, then checks each JSON waypoint before appending it to its patrol list.
+     *
+     * <p>Time: O(n + p) average and worst case for n TMX characters and p checkpoints.<br>
+     * Space: O(n + p) average and worst case for the XML tree and checkpoint lists.
+     */
+    private static List<List<Waypoint>> loadCatPatrols(Config map, Path path) {
+        var entries = map.fields.get("catPatrols");
+        if (entries == null) {
+            return List.of();
+        }
+        if (!entries.isArray()) {
+            throw map.invalid("catPatrols", "expected an array of patrols");
+        }
+        var tmx = new XmlReader().parse(new FileHandle(path.toFile()));
+        int columns = tmx.getIntAttribute("width", 0);
+        int rows = tmx.getIntAttribute("height", 0);
+        var patrols = new ArrayList<List<Waypoint>>();
+        for (var entry : entries) {
+            String field = "catPatrols[" + patrols.size() + "]";
+            if (!entry.isArray() || entry.size < 2) {
+                throw map.invalid(field, "expected at least two checkpoints");
+            }
+            var patrol = new ArrayList<Waypoint>();
+            for (var checkpoint : entry) {
+                String location = field + "[" + patrol.size() + "]";
+                var config = new Config(map.location + ": " + location, checkpoint, Set.of("x", "y"), Map.of(), Map.of());
+                int x = config.coordinate("x");
+                int y = config.coordinate("y");
+                if (x >= columns || y >= rows) {
+                    throw map.invalid(location, "checkpoint is outside the map");
+                }
+                patrol.add(new Waypoint(x, y));
+            }
+            patrols.add(patrol);
+        }
+        return patrols;
     }
 
     /** Validates the optional skeleton definition and resolves its tile and texture. */
@@ -572,9 +724,21 @@ public record GameAssets(
      * Space: O(n) for the parsed XML tree.
      */
     private static void validateTile(Path path, MapTeleport.Tile tile) {
+        validatePosition(path, tile.x(), tile.y());
+    }
+
+    /**
+     * Checks that a position falls within the map's tile origins.
+     *
+     * <p>Parses the TMX dimensions and compares the coordinates to the movement bounds.
+     *
+     * <p>Time: O(n) average and worst case for n XML characters.<br>
+     * Space: O(n) average and worst case for the XML tree.
+     */
+    private static void validatePosition(Path path, double x, double y) {
         var map = new XmlReader().parse(new FileHandle(path.toFile()));
-        if (tile.x() >= map.getIntAttribute("width", 0) || tile.y() >= map.getIntAttribute("height", 0)) {
-            throw new IllegalArgumentException(path + ": tile " + tile + " is outside the map");
+        if (x < 0 || y < 0 || x > map.getIntAttribute("width", 0) - 1d || y > map.getIntAttribute("height", 0) - 1d) {
+            throw new IllegalArgumentException(path + ": position (" + x + ", " + y + ") is outside the map");
         }
     }
 
@@ -710,6 +874,24 @@ public record GameAssets(
                 throw invalid(field, "required field");
             }
             return boundedInt(field, -1, 0);
+        }
+
+        /**
+         * Reads a required finite, nonnegative JSON coordinate in tile units.
+         *
+         * <p>Time: O(1) average and O(n) worst case for n indexed fields.<br>
+         * Space: O(1) average and worst case for the coordinate.
+         */
+        double decimalCoordinate(String field) {
+            var value = fields.get(field);
+            if (value == null || !value.isNumber()) {
+                throw invalid(field, "expected a number");
+            }
+            double coordinate = value.asDouble();
+            if (!Double.isFinite(coordinate) || coordinate < 0) {
+                throw invalid(field, "expected a finite nonnegative coordinate");
+            }
+            return coordinate;
         }
 
         /** Reads an optional integer and checks the inclusive range before narrowing it to an int. */
