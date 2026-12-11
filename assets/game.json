@@ -1,5 +1,5 @@
 {
-  "startMap": "village2",
+  "startMap": "memoi",
   "maps": {
     "village": {
       "tmx": "map/TheVillage.tmx",
@@ -19,6 +19,10 @@
     "village2": {
       "tmx": "map/TheVillage2.tmx",
       "playerSpawn": { "x": 8.25, "y": 83 }
+    },
+    "memoi":{
+      "tmx": "map/memoi.tmx",
+      "spawnCat": false
     }
   },
   "cameraFollowMillis": 750,
