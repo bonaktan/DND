@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.maps.MapGroupLayer;
 import com.badlogic.gdx.maps.objects.RectangleMapObject;
 import com.badlogic.gdx.maps.tiled.TiledMap;
 import com.badlogic.gdx.maps.tiled.TiledMapTile;
@@ -165,6 +166,67 @@ class MapCollisionTest {
 
         assertEquals(2f, blocked.player().x());
         assertTrue(open.player().x() > 4f);
+    }
+
+    /**
+     * Verifies that hidden tile layers and groups leave the spawn open while visible terrain still blocks it.
+     *
+     * <p>Time: O(1) average and worst case for the fixed map, plus collision construction and placement.<br>
+     * Space: O(1) average and worst case for the fixed map, plus collision and session state.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void hiddenTerrainDoesNotBlockPlayerSpawn(boolean hideGroup) {
+        int tileSize = 32;
+        var wall = geometryTile(tileSize);
+        wall.getObjects().add(new RectangleMapObject(0f, 0f, tileSize, tileSize));
+        var hidden = new TiledMapTileLayer(2, 1, tileSize, tileSize);
+        hidden.setCell(0, 0, new Cell().setTile(wall));
+        hidden.setVisible(hideGroup);
+        var group = new MapGroupLayer();
+        group.setVisible(!hideGroup);
+        group.getLayers().add(hidden);
+        var visible = new TiledMapTileLayer(2, 1, tileSize, tileSize);
+        visible.setCell(1, 0, new Cell().setTile(wall));
+        var map = new TiledMap();
+        map.getProperties().put("tilewidth", tileSize);
+        map.getLayers().add(group);
+        map.getLayers().add(visible);
+
+        var session = new GameSession(2, 1, new GameTuning(), emptyAssets(), TileCollisions.from(map), null, new MapTeleport.Tile(1, 0));
+
+        assertEquals(0f, session.player().x());
+        assertEquals(0f, session.player().y());
+    }
+
+    /**
+     * Checks that a visible decorative layer leaves room to spawn and move while foreground walls still block movement.
+     *
+     * <p>Time: O(1) average and worst case for the fixed map and movement steps, plus collision work.<br>
+     * Space: O(1) average and worst case for the fixed map and session.
+     */
+    @Test
+    void decorativeLayerAllowsSpawnAndMovement() {
+        int tileSize = 32;
+        var tile = geometryTile(tileSize);
+        tile.getObjects().add(new RectangleMapObject(0f, 0f, tileSize, tileSize));
+        var background = new TiledMapTileLayer(5, 1, tileSize, tileSize);
+        background.getProperties().put("collision", false);
+        for (int column = 0; column < background.getWidth(); column++) {
+            background.setCell(column, 0, new Cell().setTile(tile));
+        }
+        var foreground = new TiledMapTileLayer(5, 1, tileSize, tileSize);
+        foreground.setCell(3, 0, new Cell().setTile(tile));
+        var map = new TiledMap();
+        map.getProperties().put("tilewidth", tileSize);
+        map.getLayers().add(background);
+        map.getLayers().add(foreground);
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 60));
+        var session = new GameSession(5, 1, tuning, emptyAssets(), TileCollisions.from(map), null, new MapTeleport.Tile(1, 0));
+
+        assertEquals(1f, session.player().x());
+        session.update(1, 0, STEP);
+        assertEquals(2f, session.player().x());
     }
 
     /** Checks that a blocked item drop preserves inventory and a smaller footprint fits. */

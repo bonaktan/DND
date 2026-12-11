@@ -1,14 +1,18 @@
 {
-  "startMap": "village2",
+  "startMap": "memoi",
   "maps": {
     "pacman": {
       "tmx": "map/pacman.tmx",
-      "playerSpawn": { "x": 25, "y": 14 },
+      "playerSpawn": { "x": 11, "y": 0 },
       "config": "map/pacman.json"
     },
     "village2": {
       "tmx": "map/TheVillage2.tmx",
       "playerSpawn": { "x": 8.25, "y": 83 }
+    },
+    "memoi":{
+      "tmx": "map/memoi.tmx",
+      "playerSpawn": {"x" : 20, "y": 2}
     }
   },
   "cameraFollowMillis": 750,

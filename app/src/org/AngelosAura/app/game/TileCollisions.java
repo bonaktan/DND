@@ -70,15 +70,19 @@ public final class TileCollisions {
     }
 
     /**
-     * Collects colliders from nested map layers.
+     * Collects colliders from visible map layers with collision enabled.
      *
-     * <p>Performs depth-first traversal of layer lists and scans each tile layer's cell grid in row order.
+     * <p>Traverses groups depth-first and scans each eligible tile layer's cell grid in row order. Skips hidden layers and layers with the Boolean
+     * property {@code collision} set to false, including their descendants.
      *
-     * <p>Time: O(n) average and worst case for n layers and cells, plus object processing.<br>
-     * Space: O(d) stack space for layer depth d, plus collected rectangles.
+     * <p>Time: O(n) average and worst case for n visited layers, cells, and tile objects.<br>
+     * Space: O(d) average and worst-case stack bound for visited layer depth d, plus collected rectangles.
      */
     private static void collectBlocks(MapLayers layers, float tileSize, List<Block> blocks) {
         for (var layer : layers) {
+            if (!layer.isVisible() || Boolean.FALSE.equals(layer.getProperties().get("collision"))) {
+                continue;
+            }
             if (layer instanceof MapGroupLayer group) {
                 collectBlocks(group.getLayers(), tileSize, blocks);
             } else if (layer instanceof TiledMapTileLayer tiles) {

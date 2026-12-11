@@ -62,6 +62,9 @@ Tiled's Tile Collision Editor, then place the tile on a map layer. The
 collision geometry follows the tile placement, cell transforms, and render
 offsets. These rectangles also block melee paths and can prevent an item drop
 whose artwork footprint overlaps them.
+For decorative artwork that reuses solid tiles, set the Boolean custom
+property `collision` to `false` on the layer or group in Tiled. The artwork
+stays visible, and the property applies to all layers inside a group.
 
 To add teleports, set `config` on the source map's entry in `game.json` to a
 JSON file under `assets/`. Its `teleports` array lists a walkable source tile
