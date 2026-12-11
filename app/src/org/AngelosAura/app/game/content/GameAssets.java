@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import org.AngelosAura.app.GameTuning.Setting;
 import org.AngelosAura.app.game.MapTeleport;
@@ -100,16 +101,16 @@ public record GameAssets(
     }
 
     /**
-     * Selects another map from the validated registry.
+     * Selects an authored map or a generated section of a registered maze.
      *
      * <p>Looks up the ID in the insertion-ordered hash map and creates a new asset record with that selection. The ordered registry supplies valid
      * IDs for errors.
      *
-     * <p>Time: O(n) average and O(n^2) worst-case bound for a successful selection including snapshots of n entries.<br>
-     * Space: O(n) for the copied collections.
+     * <p>Time: O(n + d) average and O(n^2 + d) worst case for copying n entries and validating d ID characters.<br>
+     * Space: O(n + d) for the copied collections and map root lookup.
      */
     public GameAssets forMap(String id) {
-        if (!maps.containsKey(id)) {
+        if (findMap(maps, id) == null) {
             throw new IllegalArgumentException("Unknown map '" + id + "'; available maps: " + maps.keySet());
         }
         return new GameAssets(
@@ -128,19 +129,75 @@ public record GameAssets(
                 playerAnimationTextures);
     }
 
-    /** Returns the selected map's TMX path by ID. */
+    /** Returns the selected map's TMX path, or {@code null} for a generated maze. */
     public Path map() {
-        return maps.get(mapId).path();
+        return selectedMap().path();
+    }
+
+    /**
+     * Resolves a map ID, sharing the registered maze root definition across its generated sections.
+     *
+     * <p>Validates the suffix one character at a time, allowing only left and right branches of a generated map.
+     *
+     * <p>Time: O(d) average and O(d + n) worst case for d ID characters and n registered maps.<br>
+     * Space: O(d) average and worst case for the extracted root ID.
+     */
+    private static MapDefinition findMap(Map<String, MapDefinition> maps, String id) {
+        if (id == null) {
+            return null;
+        }
+        int separator = id.indexOf('/');
+        if (separator < 0) {
+            return maps.get(id);
+        }
+        var root = maps.get(id.substring(0, separator));
+        if (root == null || root.mazePuzzle() == null || separator == id.length() - 1) {
+            return null;
+        }
+        return root.mazePuzzle().section(id.substring(separator + 1)) == null ? null : root;
+    }
+
+    /**
+     * Resolves the current section of the generated puzzle, or returns null for an authored map.
+     *
+     * <p>Time: O(d) average and O(d + n) worst case for d address characters and n registered maps.<br>
+     * Space: O(d) for the address suffix and O(1) traversal state.
+     */
+    public TreeMazePuzzle.Section mazeSection() {
+        return mazeSection(selectedMap(), mapId);
+    }
+
+    /**
+     * Resolves a generated section against its registered puzzle.
+     *
+     * <p>Time: O(d) average and worst case for d address characters.<br>
+     * Space: O(d) average and worst case for the address suffix.
+     */
+    private static TreeMazePuzzle.Section mazeSection(MapDefinition definition, String id) {
+        var puzzle = definition.mazePuzzle();
+        int separator = id.indexOf('/');
+        return puzzle == null ? null : puzzle.section(separator < 0 ? "" : id.substring(separator + 1));
+    }
+
+    /**
+     * Retrieves the already validated selection's map or maze root definition.
+     *
+     * <p>Time: O(d) average and O(d + n) worst case for d ID characters and n registered maps.<br>
+     * Space: O(d) average and worst case for the maze root substring.
+     */
+    private MapDefinition selectedMap() {
+        int separator = mapId.indexOf('/');
+        return maps.get(separator < 0 ? mapId : mapId.substring(0, separator));
     }
 
     /**
      * Returns the selected map's default player spawn position, or {@code null} when omitted.
      *
-     * <p>Time: O(1) average and O(n) worst case for n registered maps.<br>
-     * Space: O(1) average and worst case.
+     * <p>Time: O(d) average and O(d + n) worst case for d ID characters and n registered maps.<br>
+     * Space: O(d) average and worst case for the maze root lookup.
      */
     public PlayerSpawn playerSpawn() {
-        return maps.get(mapId).playerSpawn();
+        return selectedMap().playerSpawn();
     }
 
     /**
@@ -153,27 +210,34 @@ public record GameAssets(
 
     /** Reports whether the selected map enables cat spawning. */
     public boolean spawnCat() {
-        return maps.get(mapId).spawnCat();
+        return selectedMap().spawnCat();
     }
 
     /** Returns the selected map's cat spawn-window size in tiles. */
     public int catSpawnAreaSize() {
-        return maps.get(mapId).spawnAreaSize();
+        return selectedMap().spawnAreaSize();
     }
 
     /**
      * Returns the selected map's immutable cat patrol loops in spawn order.
      *
-     * <p>Time: O(1) average and O(n) worst-case map lookup for n maps.<br>
-     * Space: O(1) average and worst case for the returned reference.
+     * <p>Time: O(d) average and O(d + n) worst case for d ID characters and n registered maps.<br>
+     * Space: O(d) average and worst case for the maze root lookup.
      */
     public List<List<Waypoint>> catPatrols() {
-        return maps.get(mapId).catPatrols();
+        return selectedMap().catPatrols();
     }
 
-    /** Returns the selected map's ordered list of teleport triggers. */
+    /**
+     * Returns the authored triggers or constructs the selected maze section's exits.
+     *
+     * <p>Time: O(d) average and O(d + n) worst case for d ID characters and n registered maps.<br>
+     * Space: O(d) average and worst case for the maze root lookup and generated destination IDs.
+     */
     public List<MapTeleport> teleports() {
-        return maps.get(mapId).teleports();
+        var selected = selectedMap();
+        var section = mazeSection(selected, mapId);
+        return section == null ? selected.teleports() : section.layout().teleports(mapId);
     }
 
     /**
@@ -181,13 +245,13 @@ public record GameAssets(
      *
      * <p>Copies base tuning into an array-backed EnumMap, applies map values by enum key, and freezes the result.
      *
-     * <p>Time: O(n) average and O(n^2) worst-case bound for n settings including the immutable map copy. The setting catalog bounds n.<br>
-     * Space: O(n) for the merged settings.
+     * <p>Time: O(n + d) average and O(n^2 + d + m) worst case for n settings, d ID characters, and m registered maps.<br>
+     * Space: O(n + d) for the merged settings and map lookup.
      */
     public Map<Setting, Integer> tuning() {
         var tuning = new EnumMap<Setting, Integer>(Setting.class);
         tuning.putAll(baseTuning);
-        tuning.putAll(maps.get(mapId).tuning());
+        tuning.putAll(selectedMap().tuning());
         return Map.copyOf(tuning);
     }
 
@@ -203,16 +267,33 @@ public record GameAssets(
         var textures = new HashMap<>(playerAnimationTextures);
         textures.put("player", playerTexture);
         textures.put("cat", catTexture);
-        var skeleton = skeletonSpawn();
-        if (skeleton != null) {
-            textures.put("skeleton", skeleton.texture());
+        var definition = selectedMap();
+        if (definition.mazeSkeletonTexture() != null) {
+            textures.put("skeleton", definition.mazeSkeletonTexture());
+        } else if (definition.skeleton() != null) {
+            textures.put("skeleton", definition.skeleton().texture());
         }
         return Map.copyOf(textures);
     }
 
     /** Returns the selected map's skeleton definition, or {@code null} when absent. */
     public SkeletonSpawn skeletonSpawn() {
-        return maps.get(mapId).skeleton();
+        return selectedMap().skeleton();
+    }
+
+    /**
+     * Returns the authored skeleton position or the depth-dependent encounter for a wrong maze branch.
+     *
+     * <p>Time: O(d) average and O(d + n) worst case for d address characters and n registered maps.<br>
+     * Space: O(d) for the map lookup and O(1) for the position list with a fixed encounter limit.
+     */
+    public List<MapTeleport.Tile> skeletonPositions() {
+        var definition = selectedMap();
+        if (definition.mazeSkeletonTexture() != null) {
+            var section = mazeSection(definition, mapId);
+            return section.onSearchPath() ? List.of() : section.layout().hostilePositions(section.depth());
+        }
+        return definition.skeleton() == null ? List.of() : List.of(definition.skeleton().tile());
     }
 
     /** Associates a skeleton spawn tile with its sprite sheet. */
@@ -291,11 +372,11 @@ public record GameAssets(
         int spawnAreaSize = cat.positiveInt("spawnAreaSize", Cat.DEFAULT_SPAWN_AREA_SIZE);
         var maps = loadMaps(root, game, spawnAreaSize);
         String startMap = game.string("startMap", "village");
-        if (!maps.containsKey(startMap)) {
+        if (findMap(maps, startMap) == null) {
             throw game.invalid("startMap", "unknown map '" + startMap + "'; available maps: " + maps.keySet());
         }
         String selectedMap = mapId == null ? startMap : mapId;
-        if (!maps.containsKey(selectedMap)) {
+        if (findMap(maps, selectedMap) == null) {
             throw new IllegalArgumentException("Unknown map '" + selectedMap + "'; available maps: " + maps.keySet());
         }
         var items = loadItems(root);
@@ -517,7 +598,7 @@ public record GameAssets(
     }
 
     /**
-     * Holds one map's terrain path, player spawn, mob placements, tuning overrides, and transitions.
+     * Holds a map's spawn, mobs, tuning, transitions, and TMX path, which is absent for a generated maze.
      *
      * <p>Time: O(1) average and worst case for field access.<br>
      * Space: O(n) average and worst case for n authored settings, triggers, and patrol checkpoints.
@@ -530,7 +611,22 @@ public record GameAssets(
             List<MapTeleport> teleports,
             SkeletonSpawn skeleton,
             List<List<Waypoint>> catPatrols,
-            PlayerSpawn playerSpawn) {
+            PlayerSpawn playerSpawn,
+            Path mazeSkeletonTexture,
+            TreeMazePuzzle mazePuzzle) {
+        /** Creates an authored map definition with no generated encounter artwork. */
+        public MapDefinition(
+                Path path,
+                boolean spawnCat,
+                int spawnAreaSize,
+                Map<Setting, Integer> tuning,
+                List<MapTeleport> teleports,
+                SkeletonSpawn skeleton,
+                List<List<Waypoint>> catPatrols,
+                PlayerSpawn playerSpawn) {
+            this(path, spawnCat, spawnAreaSize, tuning, teleports, skeleton, catPatrols, playerSpawn, null, null);
+        }
+
         /**
          * Snapshots a map definition's tuning, teleports, and cat patrols.
          *
@@ -550,8 +646,8 @@ public record GameAssets(
      * Builds the map registry and validates spawn, transition, and patrol coordinates.
      *
      * <p>Loads each definition into an insertion-ordered hash map, then walks each teleport list, resolves its target by ID, and checks both tiles
-     * against the relevant TMX dimensions. Checks the optional player spawn against the same bounds and loads ordered cat patrols from the map
-     * config.
+     * against the relevant TMX dimensions or generated maze floor. Checks the optional player spawn against authored bounds and loads ordered cat
+     * patrols from the map config.
      *
      * <p>Time: O(n) average and O(n^2) worst-case hash bound for n map, teleport, and checkpoint definitions. Config reads and TMX parsing add their
      * own costs. <br>
@@ -583,9 +679,35 @@ public record GameAssets(
                         new Config(
                                 game.location + ": " + field,
                                 entry,
-                                Set.of("tmx", "spawnCat", "catSpawnAreaSize", "config", "playerSpawn"),
+                                Set.of("tmx", "spawnCat", "catSpawnAreaSize", "config", "playerSpawn", "generator", "skeletonTexture"),
                                 Map.of("catSpeed", CAT_SPEED),
                                 tuning);
+                if (map.fields.containsKey("generator")) {
+                    if (!"tree-maze".equals(map.string("generator", null))
+                            || !tuning.isEmpty()
+                            || !Set.of("generator", "skeletonTexture").containsAll(map.fields.keySet())) {
+                        throw map.invalid("generator", "expected a tree-maze generator with optional skeletonTexture");
+                    }
+                    var mazeSkeletonTexture = map.fields.containsKey("skeletonTexture") ? map.reference(root, "skeletonTexture", null) : null;
+                    var entryTile = TreeMaze.ENTRY;
+                    maps.put(
+                            id,
+                            new MapDefinition(
+                                    null,
+                                    false,
+                                    spawnAreaSize,
+                                    Map.of(),
+                                    List.of(),
+                                    null,
+                                    List.of(),
+                                    new PlayerSpawn(entryTile.x(), entryTile.y()),
+                                    mazeSkeletonTexture,
+                                    TreeMazePuzzle.generate(new Random())));
+                    continue;
+                }
+                if (map.fields.containsKey("skeletonTexture")) {
+                    throw map.invalid("skeletonTexture", "requires a tree-maze generator");
+                }
                 var config = map.fields.containsKey("config") ? map.reference(root, "config", null) : null;
                 var details = config == null ? null : new Config(config, Set.of("teleports", "skeleton", "catPatrols"), Map.of(), Map.of());
                 var skeleton = details == null ? null : loadSkeleton(root, details);
@@ -618,13 +740,22 @@ public record GameAssets(
         for (var entry : maps.entrySet()) {
             var source = entry.getValue();
             for (var teleport : source.teleports()) {
-                var target = maps.get(teleport.targetMap());
+                var target = findMap(maps, teleport.targetMap());
                 if (target == null) {
                     throw game.invalid(
                             "maps." + entry.getKey(), "teleport at " + teleport.tile() + " references unknown map '" + teleport.targetMap() + "'");
                 }
                 validateTile(source.path(), teleport.tile());
-                validateTile(target.path(), teleport.arrival());
+                if (target.path() == null) {
+                    var arrival = teleport.arrival();
+                    if (arrival.x() >= TreeMaze.COLUMNS
+                            || arrival.y() >= TreeMaze.ROWS
+                            || !mazeSection(target, teleport.targetMap()).layout().isFloor(arrival.x(), arrival.y())) {
+                        throw game.invalid("maps." + entry.getKey(), "teleport arrival is outside the maze's walkable area");
+                    }
+                } else {
+                    validateTile(target.path(), teleport.arrival());
+                }
             }
         }
         return maps;

@@ -11,6 +11,7 @@ import org.AngelosAura.app.game.TileCollisions.Hitbox;
 import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
+import org.AngelosAura.app.game.content.TreeMaze;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
@@ -46,9 +47,8 @@ public final class GameSession {
     private final List<DroppedItem> droppedItemView = Collections.unmodifiableList(droppedItems);
     private boolean independentMobsOnly = true;
     private PlayerSpawn entryPosition;
-    private Skeleton skeleton;
-    private MapTeleport.Tile skeletonStart;
-    private float skeletonCooldown;
+    private final List<SkeletonEncounter> skeletons = new ArrayList<>();
+    private boolean mazeEncounter;
     private float swordCooldown;
     private boolean attackPending;
     private float facingX = 1f;
@@ -196,11 +196,11 @@ public final class GameSession {
                 }
             }
         }
-        var spawn = assets.skeletonSpawn();
-        if (spawn != null) {
-            skeletonStart = spawn.tile();
-            skeleton = new Skeleton(skeletonStart.x(), skeletonStart.y());
+        mazeEncounter = assets.map() == null;
+        for (var spawn : assets.skeletonPositions()) {
+            var skeleton = new Skeleton(spawn.x(), spawn.y());
             addIndependentMob(skeleton);
+            skeletons.add(new SkeletonEncounter(skeleton, spawn));
         }
     }
 
@@ -247,6 +247,33 @@ public final class GameSession {
         player.carryFacingFrom(previous.player);
         facingX = previous.facingX;
         facingY = previous.facingY;
+    }
+
+    /**
+     * Continues the player's movement and current swing in the translated maze section.
+     *
+     * <p>Time: Typically O(1) collision queries and O(n) worst case for placement on a map of n tiles.<br>
+     * Space: O(1) average and worst case for the copied state, plus placement scratch.
+     */
+    public void continueFrom(GameSession previous, int dx, int dy) {
+        placeMob(player, playerCollisions, previous.player.x() + dx, previous.player.y() + dy);
+        carryPlayerStateFrom(previous);
+        player.carryMovementFrom(previous.player);
+        attackPending = previous.attackPending;
+        swordCooldown = previous.swordCooldown;
+        swingingSword = previous.swingingSword;
+        swingX = previous.swingX;
+        swingY = previous.swingY;
+    }
+
+    /**
+     * Reports whether revisits should preserve this section's encounter or dropped items.
+     *
+     * <p>Time: O(1) with drops or a damaged first enemy, and O(n) average-case upper bound and worst case for n enemies.<br>
+     * Space: O(1) average and worst case for the scan.
+     */
+    public boolean hasPersistentMapState() {
+        return !droppedItems.isEmpty() || skeletons.stream().anyMatch(encounter -> encounter.mob.health() < encounter.mob.maxHealth());
     }
 
     /** Returns the inventory carried by the player. */
@@ -390,7 +417,7 @@ public final class GameSession {
      * Advances the map simulation for one frame.
      *
      * <p>Latches input, caps elapsed time, and resolves the player's attack before traversing the mob array. Eligible independent mobs run in two
-     * ranges, then the skeleton chases or attacks after both finish.
+     * ranges, then the skeletons chase or attack after both finish.
      *
      * <p>Time: O(n) average and worst-case visits for n mobs, plus movement and combat work.<br>
      * Space: O(1) orchestration space for the fixed number of tasks.
@@ -418,8 +445,8 @@ public final class GameSession {
         } else {
             workers.submit(() -> simulateParallel(elapsed, mobsAtStepStart)).join();
         }
-        if (skeleton != null && skeleton.health() > 0 && player.health() > 0) {
-            updateSkeleton(elapsed);
+        if (player.health() > 0) {
+            updateSkeletons(elapsed);
         }
     }
 
@@ -453,32 +480,56 @@ public final class GameSession {
     }
 
     /**
-     * Advances the skeleton's chase, attack cooldown, and defeat handling.
+     * Advances living skeletons and resolves their attacks after the player's movement.
      *
-     * <p>Checks notice distance, moves the skeleton, then requires melee reach and an unobstructed path before applying damage. On defeat, restores
-     * health and collision-safely resets the player and skeleton.
+     * <p>Each skeleton tracks its own cooldown. After a defeat all surviving skeletons return home, and slain skeletons stay defeated.
      *
-     * <p>Time: O(1) average and worst-case combat arithmetic, plus movement and path queries. A defeat can trigger O(n) placement queries for n map
-     * tiles.<br>
-     * Space: O(1) encounter state, plus collision scratch.
+     * <p>Time: O(n) average and worst case for n encounters, plus movement, path queries and any defeat placements.<br>
+     * Space: O(1) average and worst case for iteration, plus collision scratch.
      */
-    private void updateSkeleton(float elapsed) {
-        skeletonCooldown = Math.max(0f, skeletonCooldown - elapsed);
-        if (Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y()) > SKELETON_NOTICE_RANGE) {
-            return;
-        }
-        skeleton.chase(player, elapsed, SKELETON_REACH * 0.8f);
-        if (skeletonCooldown == 0f
-                && Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y()) <= SKELETON_REACH
-                && clearMeleePath(skeleton)) {
-            skeletonCooldown = SKELETON_COOLDOWN;
-            player.takeDamage(15);
-            if (player.health() == 0) {
-                player.restoreHealth();
-                arriveAt(entryPosition);
-                skeleton.restoreHealth();
-                placeMob(skeleton, collisions.forMob(List.of()), skeletonStart.x(), skeletonStart.y());
+    private void updateSkeletons(float elapsed) {
+        boolean inRangeOfEncounter = !mazeEncounter || TreeMaze.inEncounterArea(player.y());
+        for (var encounter : skeletons) {
+            var skeleton = encounter.mob;
+            if (skeleton.health() == 0) {
+                continue;
             }
+            encounter.cooldown = Math.max(0f, encounter.cooldown - elapsed);
+            if (!inRangeOfEncounter || Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y()) > SKELETON_NOTICE_RANGE) {
+                continue;
+            }
+            skeleton.chase(player, elapsed, SKELETON_REACH * 0.8f);
+            if (encounter.cooldown == 0f
+                    && Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y()) <= SKELETON_REACH
+                    && clearMeleePath(skeleton)) {
+                encounter.cooldown = SKELETON_COOLDOWN;
+                player.takeDamage(15);
+                if (player.health() == 0) {
+                    player.restoreHealth();
+                    arriveAt(entryPosition);
+                    for (var survivor : skeletons) {
+                        if (survivor.mob.health() > 0) {
+                            survivor.mob.restoreHealth();
+                            placeMob(survivor.mob, collisions.forMob(List.of()), survivor.start.x(), survivor.start.y());
+                            survivor.cooldown = SKELETON_COOLDOWN;
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Stores a skeleton's home position and attack timer for its encounter. */
+    private static final class SkeletonEncounter {
+        private final Skeleton mob;
+        private final MapTeleport.Tile start;
+        private float cooldown;
+
+        /** Initializes a skeleton with its home tile and an available attack. */
+        private SkeletonEncounter(Skeleton mob, MapTeleport.Tile start) {
+            this.mob = mob;
+            this.start = start;
         }
     }
 

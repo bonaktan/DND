@@ -8,6 +8,10 @@ The game starts on the newer Village map (`village2`). Move with **WASD** or the
 
 Press **Shift+F4** to toggle a map inset showing each mob's remaining route, current position, and destination.
 
+### Tree maze
+
+After building, launch the maze with `./run run --map tree-maze` on Linux or `.\run.bat run --map tree-maze` in Windows PowerShell. Read the target at the top of the screen and compare it with each sign. Turn left for a smaller target and right for a larger one. The matching sign is at a dead end, four to ten turns from the entrance. Turn back to retrace your steps. The correct route is quiet. Wrong branches have one skeleton per level of depth, up to eight per fork.
+
 ## Combat
 
 Launch the original Village with `./run run --map village` on Linux or `.\run.bat run --map village` in Windows PowerShell after building. Press **2** to select the Guard Sword and **Space** to swing in a full circle. The skeleton starts east of the map center. Terrain can block melee hits in either direction. If the skeleton defeats you, you return to the map entry with full health. The door at tile `(35, 12)` leads to the Pacman map.

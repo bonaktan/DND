@@ -15,6 +15,21 @@ import org.junit.jupiter.api.Test;
 
 /** Verifies viewport sizing, edge clamping, follow behavior, and live camera tuning. */
 class WorldCameraTest {
+    /** Checks that translating an in-flight follow preserves its screen-relative motion. */
+    @Test
+    void shiftsAnInFlightFollowWithoutRestartingIt() {
+        var tuning = new GameTuning(Map.of(CAMERA_VIEW_COLUMNS, 15, CAMERA_VIEW_ROWS, 6, CAMERA_FOLLOW_MILLIS, 500));
+        var original = new WorldCamera(80, 80, 200, 200, tuning);
+        var crossing = new WorldCamera(80, 80, 200, 200, tuning);
+        original.follow(90, 95, 0.12f);
+        crossing.follow(90, 95, 0.12f);
+        crossing.shiftOrigin(9, -18);
+        original.follow(90, 95, 0.08f);
+        crossing.follow(99, 77, 0.08f);
+        assertEquals(original.centerX() + 9, crossing.centerX(), 0.0001f);
+        assertEquals(original.centerY() - 18, crossing.centerY(), 0.0001f);
+    }
+
     /** Checks that live pixel snapping changes the render center while preserving the smoothed follow center. */
     @Test
     void canTogglePixelSnappingOnARunningCamera() {

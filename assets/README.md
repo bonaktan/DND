@@ -100,6 +100,26 @@ mobs configured with `tileset` and `tileId`. Each explicit animation frame
 uses the first image of its referenced file. In an external collection of
 images, image paths resolve relative to the TSX.
 
+## Tree maze templates
+
+Open [fork.tmx](map/tree-maze/fork.tmx) or [dead-end.tmx](map/tree-maze/dead-end.tmx)
+in Tiled. Both use [tree-maze.tsx](map/tree-maze/tree-maze.tsx), which references
+the existing terrain and sign sprites. The game loads these templates and draws
+the generated node value above the sign.
+
+Paint shared ground and water on `Terrain`. In the fork template, paint each
+optional corridor on its `Left path` or `Right path` layer. The game applies
+these layers only where the AVL node has the corresponding child. Toggle them
+in Tiled to preview single-arm layouts. The hidden `Entrance cap` layer closes
+the south opening at the root.
+
+Keep the 37 × 38 grid, the 32 × 32 tile size, and the named terrain layers.
+The puzzle coordinates are measured from the bottom-left. Preserve the sign at
+`(18, 19)`, the three-tile-wide approach at columns 17–19, and the north
+corridors at columns 8–10 and 26–28. Keep the corridor stretches around rows 9
+and 28 aligned across the two templates so the crossings stay hidden. Rebuild
+the installed game to pick up changes made in the repository's assets folder.
+
 ## Items
 
 Each JSON file in `data/items/` defines one item. Its filename without `.json`

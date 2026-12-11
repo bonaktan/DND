@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import org.AngelosAura.app.game.TileCollisions;
+import org.AngelosAura.app.game.content.TreeMaze;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 
 /**
@@ -49,6 +50,7 @@ public final class MapRenderer implements Disposable {
     }
 
     private final TiledMap map;
+    private TileCollisions collisions;
     private final TerrainRenderer renderer;
     private final int columns;
     private final int rows;
@@ -58,15 +60,25 @@ public final class MapRenderer implements Disposable {
     private final List<DepthLayer> visibleDepthLayers = new ArrayList<>();
 
     /**
-     * Sets up the terrain renderer and its layer passes.
+     * Loads an authored TMX and initializes its terrain render passes.
      *
-     * <p>Loads the map, puts background indices in a primitive array, and builds a sorted list of depth layers for interleaving with mobs.
+     * <p>Time: O(n) average and O(n^2) worst-case bound for n map entries and asset lookups, plus texture decoding and upload.<br>
+     * Space: O(n) for the map, layer indices, and resource bookkeeping, plus textures.
+     */
+    public MapRenderer(Path mapPath) {
+        this(new RelativeTilesetMapLoader().load(mapPath.toString()));
+    }
+
+    /**
+     * Takes ownership of a tile map and partitions the layers for rendering.
+     *
+     * <p>Puts background indices in a primitive array and builds a sorted list of depth layers for interleaving with mobs.
      *
      * <p>Time: O(n) average and worst-case partitioning for n layers, plus loading, bounds checks, and depth sorting.<br>
      * Space: O(n) for layer indices and metadata, plus map and renderer resources.
      */
-    public MapRenderer(Path mapPath) {
-        map = new RelativeTilesetMapLoader().load(mapPath.toString());
+    private MapRenderer(TiledMap map) {
+        this.map = map;
         try {
             columns = map.getProperties().get("width", Integer.class);
             rows = map.getProperties().get("height", Integer.class);
@@ -86,6 +98,67 @@ public final class MapRenderer implements Disposable {
         }
     }
 
+    /**
+     * Loads the authored fork or dead-end template and applies the corridors present at the current maze node.
+     *
+     * <p>Enabled path layers replace the cells beneath them in the terrain layer, so the pictured path and its collision data use the same tile. The
+     * entrance cap closes the south corridor at the root.
+     *
+     * <p>Time: O(n) average and worst case for composing n cells from a fixed number of layers, plus loading and texture decoding.<br>
+     * Space: O(1) extra space for composition, plus the loaded tile layers and textures.
+     */
+    public static MapRenderer forMaze(Path assetsRoot, TreeMaze maze) {
+        String filename = maze.hasLeft() || maze.hasRight() ? "fork.tmx" : "dead-end.tmx";
+        var template = assetsRoot.resolve("map/tree-maze").resolve(filename);
+        var map = new RelativeTilesetMapLoader().load(template.toString());
+        try {
+            if (!(map.getLayers().get("Terrain") instanceof TiledMapTileLayer terrain)
+                    || terrain.getWidth() != TreeMaze.COLUMNS
+                    || terrain.getHeight() != TreeMaze.ROWS
+                    || terrain.getTileWidth() != 32
+                    || terrain.getTileHeight() != 32) {
+                throw new IllegalArgumentException(
+                        template + " requires a " + TreeMaze.COLUMNS + "x" + TreeMaze.ROWS + " Terrain layer with 32x32 tiles");
+            }
+            applyMazeLayer(map, terrain, "Left path", maze.hasLeft());
+            applyMazeLayer(map, terrain, "Right path", maze.hasRight());
+            applyMazeLayer(map, terrain, "Entrance cap", !maze.hasParent());
+        } catch (RuntimeException exception) {
+            map.dispose();
+            throw exception;
+        }
+        return new MapRenderer(map);
+    }
+
+    /**
+     * Moves enabled overlay cells into the terrain and removes the editor layer from the runtime map.
+     *
+     * <p>Time: O(n) average and worst case for n cells in an enabled overlay, plus layer lookup.<br>
+     * Space: O(1) average and worst case, reusing each selected cell.
+     */
+    private static void applyMazeLayer(TiledMap map, TiledMapTileLayer terrain, String name, boolean enabled) {
+        var layers = map.getLayers();
+        var layer = layers.get(name);
+        if (enabled) {
+            if (!(layer instanceof TiledMapTileLayer overlay)
+                    || overlay.getWidth() != terrain.getWidth()
+                    || overlay.getHeight() != terrain.getHeight()) {
+                throw new IllegalArgumentException("Maze template requires a " + name + " tile layer the size of Terrain");
+            }
+            for (int y = 0; y < overlay.getHeight(); y++) {
+                for (int x = 0; x < overlay.getWidth(); x++) {
+                    var cell = overlay.getCell(x, y);
+                    if (cell != null && cell.getTile() != null) {
+                        terrain.setCell(x, y, cell);
+                    }
+                }
+            }
+        }
+        if (layer != null) {
+            layers.remove(layer);
+        }
+    }
+
     /** Returns the map width in tiles. */
     public int columns() {
         return columns;
@@ -101,9 +174,12 @@ public final class MapRenderer implements Disposable {
         return tileSize;
     }
 
-    /** Builds terrain collision data from the loaded map's authored tile objects. */
+    /** Returns the reusable collision index, building it from tile objects on first use. */
     public TileCollisions collisions() {
-        return TileCollisions.from(map);
+        if (collisions == null) {
+            collisions = TileCollisions.from(map);
+        }
+        return collisions;
     }
 
     /**

@@ -1,11 +1,13 @@
 package org.AngelosAura.app.content;
 
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
+import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,8 +20,10 @@ import java.util.Objects;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.MapTeleport;
+import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
+import org.AngelosAura.app.game.content.TreeMaze;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -223,6 +227,76 @@ final class GameAssetsTest {
 
         Files.writeString(config, teleport.formatted(32));
         assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+    }
+
+    /**
+     * Loads generated sections through the map registry and triggers a return to the parent using player movement.
+     *
+     * <p>Time: O(d) average and worst case for a d-character branch address, plus fixture IO and session setup.<br>
+     * Space: O(d) for branch addresses, plus the fixture and session state.
+     */
+    @Test
+    void selectsAndTraversesGeneratedMazeSections(@TempDir Path root) throws IOException {
+        copyTexture(root);
+        writeMap(root.resolve("level.tmx"));
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {"startMap":"maze","maps":{"maze":{"generator":"tree-maze","skeletonTexture":"textures/mobs/cat.png"},
+                  "authored":{"tmx":"level.tmx"}}}
+                """);
+        var assets = GameAssets.load(root);
+        var rootSection = assets.mazeSection();
+        String correctId = rootSection.target() < rootSection.value() ? "maze/L" : "maze/R";
+        String wrongId = correctId.equals("maze/L") ? "maze/R" : "maze/L";
+        var child = assets.forMap(correctId);
+        assertNull(assets.map());
+        assertEquals(2, assets.maps().size());
+        assertEquals(rootSection.target(), child.mazeSection().target());
+        assertTrue(child.mazeSection().onSearchPath());
+        var wrong = assets.forMap(wrongId);
+        assertEquals(1, wrong.skeletonPositions().size());
+        var deeperWrong = wrong.forMap(wrongId + (wrong.mazeSection().layout().hasLeft() ? 'L' : 'R'));
+        assertEquals(2, deeperWrong.skeletonPositions().size());
+        assertFalse(child.spawnCat());
+        assertThrows(IllegalArgumentException.class, () -> assets.forMap("maze/LX"));
+        assertThrows(IllegalArgumentException.class, () -> assets.forMap("authored/L"));
+
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
+        var source = new GameSession(TreeMaze.COLUMNS, TreeMaze.ROWS, tuning, assets);
+        assertEquals(1, source.mobs().size());
+        var exit = assets.teleports().stream().filter(link -> link.targetMap().equals(correctId)).findFirst().orElseThrow();
+        source.arriveAt(new MapTeleport.Tile(exit.tile().x(), exit.tile().y() - 1));
+        source.update(0, 1, 0.15f);
+        assertEquals(exit, source.takeTeleport());
+
+        var session = new GameSession(TreeMaze.COLUMNS, TreeMaze.ROWS, tuning, child, TileCollisions.EMPTY, source.inventory(), exit.arrival());
+        assertEquals(1, session.mobs().size());
+        var next = child;
+        while (!next.mazeSection().isTarget()) {
+            var section = next.mazeSection();
+            next = next.forMap(next.mapId() + (section.target() < section.value() ? 'L' : 'R'));
+            assertTrue(next.skeletonPositions().isEmpty());
+        }
+        var solved = next;
+        assertTrue(solved.mazeSection().depth() >= 4 && solved.mazeSection().depth() <= 10);
+        assertEquals(3, solved.teleports().size());
+        assertThrows(IllegalArgumentException.class, () -> solved.forMap(solved.mapId() + 'L'));
+        int dx = exit.arrival().x() - exit.tile().x();
+        int dy = exit.arrival().y() - exit.tile().y();
+        session.continueFrom(source, dx, dy);
+        assertEquals(source.player().x() + dx, session.player().x());
+        float crossedY = session.player().y();
+        assertEquals(source.player().y() + dy, crossedY);
+        assertNull(session.takeTeleport());
+        session.update(0, 0, 0.02f);
+        assertTrue(session.player().y() > crossedY, "Velocity should carry through the crossing");
+
+        session.arriveAt(exit.arrival());
+        session.update(0, -1, 0.2f);
+        var back = session.takeTeleport();
+        assertEquals(assets, child.forMap(back.targetMap()));
+        assertNull(session.takeTeleport());
     }
 
     /** Checks that an invalid map-specific setting reports the map and field. */

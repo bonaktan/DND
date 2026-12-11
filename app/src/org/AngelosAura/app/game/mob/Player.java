@@ -114,6 +114,16 @@ public final class Player extends Mob {
         enteredTeleport = null;
     }
 
+    /** Carries held movement and velocity into an adjacent maze section. */
+    public void carryMovementFrom(Player previous) {
+        inputX = previous.inputX;
+        inputY = previous.inputY;
+        pendingMoveX = previous.pendingMoveX;
+        pendingMoveY = previous.pendingMoveY;
+        velocityX = previous.velocityX;
+        velocityY = previous.velocityY;
+    }
+
     /** Copies the last facing direction when entering a different map session. */
     public void carryFacingFrom(Player previous) {
         facing = previous.facing;

@@ -42,17 +42,23 @@ public final class WorldRenderer implements Disposable {
     private int droppedItemDrawCalls;
     private int mobDrawCalls;
 
+    /** Loads an authored map and prepares its world renderer. */
+    public WorldRenderer(Path mapPath, Map<String, Path> texturePaths, Map<String, List<TextureFrame>> mobAnimations, ItemTextures itemTextures) {
+        this(new MapRenderer(mapPath), texturePaths, mobAnimations, itemTextures);
+    }
+
     /**
-     * Loads map rendering resources and mob artwork.
+     * Takes ownership of the prepared map renderer and loads mob artwork.
      *
      * <p>Two hash maps deduplicate still textures by path and index the final assets by mob ID. Authored animations use their explicit frame lists.
      *
      * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus map and texture loading.<br>
      * Space: O(n) for the lookup maps, plus loaded resources.
      */
-    public WorldRenderer(Path mapPath, Map<String, Path> texturePaths, Map<String, List<TextureFrame>> mobAnimations, ItemTextures itemTextures) {
+    public WorldRenderer(
+            MapRenderer mapRenderer, Map<String, Path> texturePaths, Map<String, List<TextureFrame>> mobAnimations, ItemTextures itemTextures) {
         this.itemTextures = itemTextures;
-        mapRenderer = new MapRenderer(mapPath);
+        this.mapRenderer = mapRenderer;
         var loaded = new HashMap<Path, TextureAssets>();
         var byId = new HashMap<String, TextureAssets>();
         try {

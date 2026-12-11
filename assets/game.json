@@ -1,6 +1,10 @@
 {
-  "startMap": "memoi",
+  "startMap": "tree-maze",
   "maps": {
+    "tree-maze": {
+      "generator": "tree-maze",
+      "skeletonTexture": "Characters & NPC Mobs/Skeleton Idle.png"
+    },
     "pacman": {
       "tmx": "map/pacman.tmx",
       "playerSpawn": { "x": 11, "y": 0 },

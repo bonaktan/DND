@@ -65,6 +65,12 @@ public final class WorldCamera {
         }
     }
 
+    /** Shifts the follow center and target into the adjoining section's coordinate system. */
+    public void shiftOrigin(int dx, int dy) {
+        followPosition.add(dx, dy);
+        followTarget.add(dx, dy);
+    }
+
     /** Returns the horizontal center used for rendering, after any pixel snapping. */
     public float x() {
         return camera.position.x;

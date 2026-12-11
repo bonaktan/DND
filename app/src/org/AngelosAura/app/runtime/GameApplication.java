@@ -18,15 +18,20 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.content.TreeMaze;
+import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
 import org.AngelosAura.app.presentation.assets.ItemTextures;
+import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.ui.InventoryHud;
+import org.AngelosAura.app.presentation.ui.MazePuzzleHud;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 
 /**
  * Coordinates the game's desktop lifecycle.
  *
- * <p>Connects input, simulation workers, rendering, and diagnostics. A session hash map retains state by map ID so revisits restore map-local state.
+ * <p>Connects input, simulation workers, rendering, and diagnostics. Session and renderer caches preserve map state and reuse both maze terrain
+ * variants across crossings.
  *
  * <p>Time: O(1) average and O(n) worst-case lookup for n visited maps. Frame work depends on the active session and the rendered scene.<br>
  * Space: O(n) for cached session entries, plus their state and active graphics resources.
@@ -43,11 +48,16 @@ public final class GameApplication extends ApplicationAdapter {
     private final TimingWindow simulationTimes = new TimingWindow();
     private final ForkJoinPool simulationWorkers = new ForkJoinPool(2);
     private final Map<String, GameSession> sessions = new HashMap<>();
+    private final Map<MazeRendererKey, WorldRenderer> mazeRenderers = new HashMap<>();
     private final TeleportFade teleportFade = new TeleportFade();
     private WorldRenderer worldRenderer;
     private InventoryHud inventoryHud;
     private ItemTextures itemTextures;
     private GameSession gameSession;
+    private String activeMazeId;
+    private Section activeMazeSection;
+    private MazePuzzleHud mazePuzzleHud;
+    private boolean mazeSolved;
     private WorldCamera camera;
     private DebugPopups debugPopups;
     private ShapeRenderer fadeOverlay;
@@ -81,14 +91,24 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Opens the requested map and restores or creates its simulation session.
      *
-     * <p>Uses a hash map to preserve visited sessions by map ID. Updates arrival, player carryover, tuning, and camera before swapping the renderer
-     * and releasing the previous one.
+     * <p>Preserves authored sessions and changes to maze encounters. Within the maze it translates the player and camera by the same tile offset,
+     * preserving movement and screen position as the overlapping paths exchange ownership.
      *
      * <p>Time: O(1) average and O(n) worst-case session lookup or resize for n visited maps, plus map loading and placement.<br>
      * Space: O(n) retained session entries, plus the session state and renderer resources.
      */
-    private void openMap(GameAssets mapAssets, MapTeleport.Tile arrival) {
-        var renderer = new WorldRenderer(mapAssets.map(), mapAssets.mobTextures(), mapAssets.mobAnimations(), itemTextures);
+    private void openMap(GameAssets mapAssets, MapTeleport transition) {
+        var arrival = transition == null ? null : transition.arrival();
+        var mapPath = mapAssets.map();
+        var mazeSection = mapAssets.mazeSection();
+        boolean generated = mazeSection != null;
+        boolean continuous = generated && activeMazeId != null && transition != null;
+        int dx = continuous ? arrival.x() - transition.tile().x() : 0;
+        int dy = continuous ? arrival.y() - transition.tile().y() : 0;
+        var renderer =
+                generated
+                        ? mazeRenderer(mapAssets, mazeSection.layout())
+                        : new WorldRenderer(mapPath, mapAssets.mobTextures(), mapAssets.mobAnimations(), itemTextures);
         try {
             int columns = renderer.columns();
             int rows = renderer.rows();
@@ -101,26 +121,84 @@ public final class GameApplication extends ApplicationAdapter {
                 session = new GameSession(columns, rows, tuning, mapAssets, renderer.collisions(), gameSession.inventory(), arrival);
             }
 
-            if (gameSession != null) {
+            if (continuous) {
+                session.continueFrom(gameSession, dx, dy);
+            } else if (gameSession != null) {
                 session.carryPlayerStateFrom(gameSession);
             }
             tuning.setAuthoredValues(mapAssets.tuning());
-            var player = session.player();
-            var nextCamera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
-            nextCamera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            var nextCamera = camera;
+            if (!continuous) {
+                var player = session.player();
+                nextCamera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
+                nextCamera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            }
+            if (activeMazeId != null && !gameSession.hasPersistentMapState()) {
+                sessions.remove(activeMazeId);
+            }
+            if (continuous) {
+                nextCamera.shiftOrigin(dx, dy);
+            }
             sessions.put(mapAssets.mapId(), session);
+            activeMazeId = generated ? mapAssets.mapId() : null;
+            activeMazeSection = mazeSection;
+            if (generated && !continuous) {
+                mazeSolved = false;
+            }
             gameSession = session;
             camera = nextCamera;
         } catch (RuntimeException exception) {
-            renderer.dispose();
+            if (!generated) {
+                renderer.dispose();
+            }
             throw exception;
         }
         var previous = worldRenderer;
         worldRenderer = renderer;
-        if (previous != null) {
+        if (previous != null && !mazeRenderers.containsValue(previous)) {
             previous.dispose();
         }
     }
+
+    /**
+     * Prepares the puzzle's terrain variants on entry and reuses them by corridor layout at every crossing.
+     *
+     * <p>Time: O(d) average and O(d + n) worst case for a d-character address and n variants, plus one-time renderer initialization.<br>
+     * Space: O(d) for the lookup and O(n) for cached renderers, plus their assets.
+     */
+    private WorldRenderer mazeRenderer(GameAssets mapAssets, TreeMaze layout) {
+        String id = mapAssets.mapId();
+        int separator = id.indexOf('/');
+        String root = separator < 0 ? id : id.substring(0, separator);
+        var key = new MazeRendererKey(root, layout);
+        var renderer = mazeRenderers.get(key);
+        if (renderer != null) {
+            return renderer;
+        }
+        var textures = mapAssets.mobTextures();
+        var animations = mapAssets.mobAnimations();
+        // Every non-root fork uses one of four corridor shapes, regardless of its number.
+        for (int mask = 0; mask < 4; mask++) {
+            var branch = new MazeRendererKey(root, new TreeMaze(true, (mask & 1) != 0, (mask & 2) != 0));
+            mazeRenderers.computeIfAbsent(
+                    branch,
+                    variant -> {
+                        var world = new WorldRenderer(MapRenderer.forMaze(assetsRoot, variant.layout()), textures, animations, itemTextures);
+                        world.collisions();
+                        return world;
+                    });
+        }
+        return mazeRenderers.computeIfAbsent(
+                key,
+                variant -> {
+                    var world = new WorldRenderer(MapRenderer.forMaze(assetsRoot, variant.layout()), textures, animations, itemTextures);
+                    world.collisions();
+                    return world;
+                });
+    }
+
+    /** Identifies a reusable maze renderer by its artwork registry and local corridor layout. */
+    private record MazeRendererKey(String root, TreeMaze layout) {}
 
     /** Updates camera dimensions when the window is resized. */
     @Override
@@ -156,7 +234,7 @@ public final class GameApplication extends ApplicationAdapter {
         if (teleportFade.isActive()) {
             var destination = teleportFade.advance(simulationStart);
             if (destination != null) {
-                openMap(assets.forMap(destination.targetMap()), destination.arrival());
+                openMap(assets.forMap(destination.targetMap()), destination);
                 teleportFade.arrived(System.nanoTime());
             }
         } else {
@@ -170,6 +248,13 @@ public final class GameApplication extends ApplicationAdapter {
         worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems(), player, gameSession.swordSwing());
         int minimapHeight = worldRenderer.renderMinimap(camera, gameSession.mobs(), player);
         inventoryHud.render(gameSession.inventory(), player);
+        if (activeMazeSection != null) {
+            mazeSolved |= activeMazeSection.isTarget() && Math.hypot(player.x() - TreeMaze.SIGN.x(), player.y() - TreeMaze.SIGN.y()) <= 1.5;
+            if (mazePuzzleHud == null) {
+                mazePuzzleHud = new MazePuzzleHud();
+            }
+            mazePuzzleHud.render(camera, activeMazeSection, mazeSolved);
+        }
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
         simulationTimes.record(renderStart, renderStart - simulationStart);
@@ -332,7 +417,12 @@ public final class GameApplication extends ApplicationAdapter {
         gameSession.update(dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
         var teleport = gameSession.takeTeleport();
         if (teleport != null) {
-            teleportFade.start(teleport, System.nanoTime());
+            var destination = assets.forMap(teleport.targetMap());
+            if (activeMazeId != null && destination.map() == null) {
+                openMap(destination, teleport);
+            } else {
+                teleportFade.start(teleport, System.nanoTime());
+            }
         }
     }
 
@@ -340,9 +430,15 @@ public final class GameApplication extends ApplicationAdapter {
     @Override
     public void dispose() {
         simulationWorkers.shutdown();
-        worldRenderer.dispose();
+        if (worldRenderer != null && !mazeRenderers.containsValue(worldRenderer)) {
+            worldRenderer.dispose();
+        }
+        mazeRenderers.values().forEach(WorldRenderer::dispose);
         fadeOverlay.dispose();
         inventoryHud.dispose();
+        if (mazePuzzleHud != null) {
+            mazePuzzleHud.dispose();
+        }
         itemTextures.dispose();
         if (debugPopups != null) {
             debugPopups.dispose();
