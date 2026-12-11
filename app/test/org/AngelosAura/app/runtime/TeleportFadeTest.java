@@ -43,4 +43,16 @@ class TeleportFadeTest {
         assertEquals(0f, fade.opacity());
         assertFalse(fade.isActive());
     }
+
+    /** Checks that a paused interval does not advance a transition. */
+    @Test
+    void excludesPausedTime() {
+        var fade = new TeleportFade();
+        var teleport = new MapTeleport(new MapTeleport.Tile(1, 2), "map", new MapTeleport.Tile(3, 4));
+        fade.start(teleport, 1L);
+        long pause = 10 * FADE_DURATION_NANOS;
+        fade.delay(pause);
+        assertNull(fade.advance(1L + pause + FADE_DURATION_NANOS / 2));
+        assertEquals(0.5f, fade.opacity());
+    }
 }

@@ -12,6 +12,27 @@ restores the current map's authored value or the built-in default.
 | `mobs/player.json` | `texture`, `startingItem`, `speed` (1–30 tiles/s), `acceleration` and `deceleration` (1–100 tiles/s² each). |
 | `mobs/cat.json` | `texture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
 
+## Tiled tilesets
+
+Open [TheVillage2.tmx](map/TheVillage2.tmx) in Tiled 1.12.2 with its bundled
+Aseprite image plugin. The map references external tilesets under [tilesets/](tilesets/).
+Use Tiled's **Map → Add External Tileset** to add another palette.
+
+| Folder | Artwork |
+| --- | --- |
+| `terrain/`, `scenery/` | 24-pixel ground, paths, water, cliffs, trees, flowers, doors, houses, fences and street furniture. |
+| `legacy/` | 32-pixel tiles used by the original Village, Pacman, and Memoi. |
+| `buildings/` | Individually numbered palettes for the piece-by-piece house designs. |
+| `characters/`, `items/`, `effects/`, `interface/` | Character sprites and sheets, loot, effects and UI artwork. |
+| `prototypes/`, `reference/` | Prototype artwork, complete source sheets, archived terrain, and test textures. |
+
+The palettes reference the existing PNG, GIF, and Aseprite files in place.
+Vendor design originals, license files, and package metadata stay with their
+source packs. If you move an image or a tileset, update its relative reference
+in every TSX, TMX, or JSON file that uses it.
+
+## Game configuration
+
 JSON asset paths are relative to the assets root. Numeric values are
 integers. Optional settings use their defaults when omitted, and required
 asset references must resolve to readable files. Both mob files accept optional
@@ -35,9 +56,10 @@ variants.
 
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `tmx` path. Set `startMap` to the default ID. The shipped default is
-`village2`. The skeleton encounter and door to Pacman are on the original
-`village` map. To open it directly, run `./run run --map village` or pass
-`--map village` to the installed launcher.
+`village`, which loads [TheVillage2.tmx](map/TheVillage2.tmx). The skeleton
+encounter and door to Pacman are on the original Village. To open it directly,
+run `./run run --map village-legacy` or pass `--map village-legacy` to the
+installed launcher.
 Older files with a single top-level `map` path still load as `village`.
 
 Set `playerSpawn` on a map entry to a position such as `{ "x": 8.25, "y": 17.5 }`
@@ -82,11 +104,13 @@ Pacman. See [village.json](map/village.json) for its definition.
 The same map config can set a `skeleton` with `x` and `y` tile coordinates
 and a `texture` path for its idle sheet.
 
-To make a tree occlude mobs, place all of its tiles on a single top-level
-Tiled layer and give that layer an integer `depthY` property. Set it to the
-trunk's ground contact in pixels measured down from the top of the map,
-before any layer offset. The game draws the tree and mobs from back to front
-using that point for the tree and the bottom of each mob sprite for the mob.
+To let scenery hide mobs, place a tree or building on a top-level Tiled layer
+with an integer `depthY` property. Set it to the ground contact at the trunk or
+foundation, measured in pixels down from the top of the map before any layer
+offset. Scenery at the same depth can share a layer when its tiles fit without
+overlap. The game compares that depth with the bottom of each mob sprite.
+Give trunks and foundations collision rectangles and leave canopies and roof
+overhangs walkable so mobs can pass behind them.
 
 Map images and sprite textures can point directly to `.ase` or `.aseprite`
 files. The game loops multi-frame sprites automatically using the frame

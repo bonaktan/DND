@@ -2,11 +2,11 @@ package org.AngelosAura.app.game.mob;
 
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.Navigation;
 import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 
 /**
@@ -26,8 +26,7 @@ public final class Cat extends Mob {
     private final List<Waypoint> patrol;
     private int nextCheckpoint = 1;
     private MobCollisions routeCollisions;
-    private List<Waypoint> route;
-    private int nextStep;
+    private Route route;
 
     /**
      * Creates a cat at the chosen spawn with the supplied footprint.
@@ -41,6 +40,7 @@ public final class Cat extends Mob {
         this.rows = rows;
         this.tuning = tuning;
         this.patrol = patrol;
+        useNavigation(new Navigation(columns, rows));
         place(collisions, x, y);
     }
 
@@ -133,15 +133,16 @@ public final class Cat extends Mob {
         if (route == null || routeCollisions != movementCollisions()) {
             return List.of();
         }
-        return Collections.unmodifiableList(route.subList(nextStep, route.size()));
+        return route.remaining();
     }
 
     /**
      * Advances the cat along successive segments toward its next destination.
      *
      * <p>Patrols cycle through checkpoints in order and advance only on arrival. Wanderers choose a random waypoint and allow a reachable fallback.
-     * Both behaviors reuse the remaining distance after turns and arrivals. An unexpected collision discards the route and defers replanning until
-     * the next step. An unreachable destination leaves the cat idle until its collision geometry changes.
+     * Patrols reuse immutable routes for authored legs. Both behaviors reuse the remaining distance after turns and arrivals. An unexpected collision
+     * discards the route and defers replanning until the next step. An unreachable destination leaves the cat idle until its collision geometry
+     * changes.
      *
      * <p>Time: O(s) average and worst-case steering work for s attempted segments, plus collision queries and planning.<br>
      * Space: O(1) average and worst-case steering state, plus the route and collision scratch.
@@ -162,38 +163,24 @@ public final class Cat extends Mob {
                 if (patrol.isEmpty()) {
                     long currentTile = (long) (int) y() * columns + (int) x();
                     long nextTile = randomOtherTile(tileCount, currentTile);
-                    route = findRoute(columns, rows, new Waypoint((int) (nextTile % columns), (int) (nextTile / columns)), true);
+                    route = new Route(findRoute(new Waypoint((int) (nextTile % columns), (int) (nextTile / columns)), true));
                 } else {
-                    route = findRoute(columns, rows, patrol.get(nextCheckpoint), false);
+                    var start = patrol.get(Math.floorMod(nextCheckpoint - 1, patrol.size()));
+                    route = new Route(findPatrolLeg(start, patrol.get(nextCheckpoint)));
                 }
-                nextStep = 0;
             }
-            if (route.isEmpty()) {
+            if (!route.hasNext()) {
                 return;
             }
-
-            var waypoint = route.get(nextStep);
-            float dx = waypoint.x() - x();
-            float dy = waypoint.y() - y();
-            float distance = (float) Math.hypot(dx, dy);
-            if (remainingDistance < distance) {
-                float fraction = remainingDistance / distance;
-                if (!moveTo(x() + dx * fraction, y() + dy * fraction)) {
-                    route = null;
-                }
-                return;
-            }
-            if (!moveTo(waypoint.x(), waypoint.y())) {
+            remainingDistance = route.advance(remainingDistance);
+            if (remainingDistance < 0f) {
                 route = null;
-                return;
-            }
-            if (++nextStep == route.size()) {
+            } else if (!route.hasNext()) {
                 route = null;
                 if (!patrol.isEmpty()) {
                     nextCheckpoint = (nextCheckpoint + 1) % patrol.size();
                 }
             }
-            remainingDistance -= distance;
         }
     }
 

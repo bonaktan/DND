@@ -1,27 +1,22 @@
 package org.AngelosAura.app.presentation.world;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.AngelosAura.app.game.GameSession.DroppedItem;
 import org.AngelosAura.app.game.GameSession.SwordSwing;
 import org.AngelosAura.app.game.Mob;
-import org.AngelosAura.app.game.TileCollisions;
-import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
-import org.AngelosAura.app.presentation.assets.ItemTextures;
+import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.ui.HealthBar;
@@ -30,50 +25,33 @@ import org.AngelosAura.app.presentation.ui.HealthBar;
 public final class WorldRenderer implements Disposable {
     private static final float HEALTH_BAR_HEIGHT_PIXELS = 4f;
     private static final float HEALTH_BAR_GAP_PIXELS = 2f;
+    private static final float SKELETON_HEIGHT_SCALE = 1.4f;
     private static final Comparator<Mob> BACK_TO_FRONT = Comparator.comparingDouble(Mob::y).reversed();
 
     private final MapRenderer mapRenderer;
     private final Map<String, TextureAssets> mobTextures;
-    private final ItemTextures itemTextures;
+    private final GameTextures itemTextures;
     private final ShapeRenderer shapes;
     private final Minimap minimap = new Minimap();
     private final List<Mob> orderedMobs = new ArrayList<>();
+    private final Rectangle viewBounds = new Rectangle();
     private int terrainDrawCalls;
     private int droppedItemDrawCalls;
     private int mobDrawCalls;
 
-    /** Loads an authored map and prepares its world renderer. */
-    public WorldRenderer(Path mapPath, Map<String, Path> texturePaths, Map<String, List<TextureFrame>> mobAnimations, ItemTextures itemTextures) {
-        this(new MapRenderer(mapPath), texturePaths, mobAnimations, itemTextures);
-    }
-
     /**
-     * Takes ownership of the prepared map renderer and loads mob artwork.
+     * Takes ownership of the map renderer and borrows shared actor and item artwork.
      *
-     * <p>Two hash maps deduplicate still textures by path and index the final assets by mob ID. Authored animations use their explicit frame lists.
-     *
-     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus map and texture loading.<br>
-     * Space: O(n) for the lookup maps, plus loaded resources.
+     * <p>Time: O(1) average and worst case, plus graphics setup.<br>
+     * Space: O(1) for references and initial render scratch.
      */
-    public WorldRenderer(
-            MapRenderer mapRenderer, Map<String, Path> texturePaths, Map<String, List<TextureFrame>> mobAnimations, ItemTextures itemTextures) {
+    public WorldRenderer(MapRenderer mapRenderer, Map<String, TextureAssets> mobTextures, GameTextures itemTextures) {
         this.itemTextures = itemTextures;
         this.mapRenderer = mapRenderer;
-        var loaded = new HashMap<Path, TextureAssets>();
-        var byId = new HashMap<String, TextureAssets>();
+        this.mobTextures = mobTextures;
         try {
-            texturePaths.forEach((id, path) -> {
-                var frames = mobAnimations.getOrDefault(id, List.of());
-                var texture =
-                        frames.isEmpty()
-                                ? loaded.computeIfAbsent(path, file -> TextureAssets.load(Gdx.files.absolute(file.toString()), false))
-                                : TextureAssets.load(frames);
-                byId.put(id, texture);
-            });
-            mobTextures = Map.copyOf(byId);
             shapes = new ShapeRenderer();
         } catch (RuntimeException exception) {
-            Set.copyOf(byId.values()).forEach(TextureAssets::dispose);
             mapRenderer.dispose();
             throw exception;
         }
@@ -94,24 +72,21 @@ public final class WorldRenderer implements Disposable {
         return mapRenderer.tileSize();
     }
 
-    /** Builds the collision geometry for this renderer's map. */
-    public TileCollisions collisions() {
-        return mapRenderer.collisions();
-    }
-
     /**
      * Renders the current world state in visual depth order.
      *
-     * <p>Draws the background and drops, stable-sorts a reusable mob array by descending Y, then merges it with the preordered visible scenery list.
-     * This allows scenery and actors to occlude each other. For the player, uses the directional walk or idle artwork when available.
+     * <p>Culls actors using conservative bounds, stable-sorts visible actors by Y, and merges them with preordered visible scenery.
      *
-     * <p>Time: O(n) average and worst-case merge and traversal for n mobs, drops, and scenery layers. The mob sort is typically linearithmic on
-     * unordered input, with O(n^2) a bound for average and worst-case sorting. Drawing and texture selection cost extra.<br>
-     * Space: O(n) for the reused lists and sorting scratch.
+     * <p>Time: O(n + v log v) average upper bound and worst-case order work for n mobs, drops, and layers and v visible actors. Texture playback and
+     * drawing cost extra.<br>
+     * Space: O(v) for the sort and reusable list at peak visibility.
      */
     public void render(WorldCamera camera, List<Mob> mobs, List<DroppedItem> droppedItems, Mob controlledPlayer, SwordSwing swordSwing) {
         int tileSize = mapRenderer.tileSize();
         var view = camera.apply(tileSize);
+        float halfWidth = view.viewportWidth * view.zoom / 2f;
+        float halfHeight = view.viewportHeight * view.zoom / 2f;
+        viewBounds.set(view.position.x - halfWidth, view.position.y - halfHeight, 2f * halfWidth, 2f * halfHeight);
         ScreenUtils.clear(Color.BLACK);
         mapRenderer.render(view);
 
@@ -135,7 +110,10 @@ public final class WorldRenderer implements Disposable {
         float width = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         orderedMobs.clear();
         for (Mob mob : mobs) {
-            orderedMobs.add(mob);
+            float height = width * (mob instanceof Skeleton ? SKELETON_HEIGHT_SCALE : artworkFor(mob).maxAspectRatio());
+            if ((mob == controlledPlayer && swordSwing != null) || visible(mob.x(), mob.y(), width, height)) {
+                orderedMobs.add(mob);
+            }
         }
         orderedMobs.sort(BACK_TO_FRONT);
         var depthLayers = mapRenderer.visibleDepthLayers();
@@ -154,14 +132,10 @@ public final class WorldRenderer implements Disposable {
                 terrainDrawCalls += mapRenderer.renderDepthLayers(firstLayer, nextLayer);
                 batch.begin();
             }
-            var artwork = mobTextures.get(mob.textureId());
-            if (mob instanceof Player player) {
-                artwork = mobTextures.getOrDefault(player.animation().textureId(), artwork);
-            }
-            Texture texture = artwork.current();
+            Texture texture = artworkFor(mob).current();
             if (mob instanceof Skeleton) {
                 // Use the first left-facing frame in the authored idle sheet.
-                float height = width * 1.4f;
+                float height = width * SKELETON_HEIGHT_SCALE;
                 float spriteWidth = height * 31f / 92f;
                 batch.draw(
                         texture,
@@ -194,11 +168,37 @@ public final class WorldRenderer implements Disposable {
         shapes.setProjectionMatrix(view.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
-            if (mob instanceof Skeleton || (mob != controlledPlayer && mob.health() < mob.maxHealth())) {
-                HealthBar.draw(shapes, mob, mob.x(), mob.y() - barOffset, width, barHeight);
+            float barY = mob.y() - barOffset;
+            if ((mob instanceof Skeleton || (mob != controlledPlayer && mob.health() < mob.maxHealth()))
+                    && visible(mob.x(), barY, width, barHeight)) {
+                HealthBar.draw(shapes, mob, mob.x(), barY, width, barHeight);
             }
         }
         shapes.end();
+    }
+
+    /**
+     * Returns the artwork selected by the actor's current visual state.
+     *
+     * <p>Time: O(1) average and worst case for the bounded number of artwork IDs.<br>
+     * Space: O(1) for the lookup state.
+     */
+    private TextureAssets artworkFor(Mob mob) {
+        var artwork = mobTextures.get(mob.textureId());
+        return mob instanceof Player player ? mobTextures.getOrDefault(player.animation().textureId(), artwork) : artwork;
+    }
+
+    /**
+     * Checks whether an axis-aligned draw rectangle intersects the camera's visible area.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) for the axis comparisons.
+     */
+    private boolean visible(float x, float y, float width, float height) {
+        return x + width >= viewBounds.x
+                && x <= viewBounds.x + viewBounds.width
+                && y + height >= viewBounds.y
+                && y <= viewBounds.y + viewBounds.height;
     }
 
     /**
@@ -263,18 +263,15 @@ public final class WorldRenderer implements Disposable {
     }
 
     /**
-     * Disposes the world's owned rendering resources.
+     * Disposes the viewport's batches, shapes, and map resources.
      *
-     * <p>Deduplicates mob texture assets with a set before disposal so definitions sharing a path release the texture once.
-     *
-     * <p>Time: O(n) average and O(n^2) worst-case hash bound for n mob definitions, plus resource disposal.<br>
-     * Space: O(n) for the deduplicated set.
+     * <p>Time: O(n) average and worst case for n owned resources.<br>
+     * Space: O(1) extra disposal state.
      */
     @Override
     public void dispose() {
         minimap.dispose();
         shapes.dispose();
         mapRenderer.dispose();
-        Set.copyOf(mobTextures.values()).forEach(TextureAssets::dispose);
     }
 }

@@ -1,24 +1,17 @@
 package org.AngelosAura.app.game;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
 import java.util.List;
-import java.util.PriorityQueue;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Provides shared health, positioning, movement, and route planning for simulated actors.
  *
- * <p>Stores the actor's origin and collision footprint. Route planning builds a temporary tile search using that footprint.
+ * <p>Stores the actor's origin and collision footprint. Route planning delegates to the map navigator using the actor’s footprint.
  *
  * <p>Time: O(1) average and worst case for state access. See the movement and route methods for their bounds.<br>
  * Space: O(1) average and worst case per actor, plus the shared footprint and temporary route search.
  */
 public abstract class Mob {
     public static final float SPRITE_WIDTH_PIXELS = 32f;
-
-    private static final double DIAGONAL_DISTANCE = Math.sqrt(2);
 
     /**
      * Identifies an integer sprite origin in a route.
@@ -29,12 +22,55 @@ public abstract class Mob {
     public record Waypoint(int x, int y) {}
 
     /**
-     * Holds a queued tile index and its current path distance.
+     * Tracks an actor's progress along an immutable waypoint list.
      *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
+     * <p>Time: O(s) average and worst case for s attempted segments, plus collision queries.<br>
+     * Space: O(1) for the cursor and list reference.
      */
-    private record Visit(int tile, double distance) {}
+    protected final class Route {
+        private final List<Waypoint> waypoints;
+        private int next;
+
+        /** Wraps a planned path with a cursor in O(1) time and space. */
+        public Route(List<Waypoint> waypoints) {
+            this.waypoints = waypoints;
+        }
+
+        /** Reports whether another segment remains in O(1) time and space. */
+        public boolean hasNext() {
+            return next < waypoints.size();
+        }
+
+        /** Returns the unvisited immutable waypoints in O(1) time and space. */
+        public List<Waypoint> remaining() {
+            return waypoints.subList(next, waypoints.size());
+        }
+
+        /**
+         * Spends movement distance along the route and returns the remainder, or a negative value on obstruction.
+         *
+         * <p>Time: O(s) average and worst case for s attempted segments, plus collision queries.<br>
+         * Space: O(1) extra steering state.
+         */
+        public float advance(float budget) {
+            while (budget > 0f && hasNext()) {
+                var waypoint = waypoints.get(next);
+                float dx = waypoint.x() - x;
+                float dy = waypoint.y() - y;
+                float distance = (float) Math.hypot(dx, dy);
+                if (budget < distance) {
+                    float fraction = budget / distance;
+                    return moveTo(x + dx * fraction, y + dy * fraction) ? 0f : -1f;
+                }
+                if (!moveTo(waypoint.x(), waypoint.y())) {
+                    return -1f;
+                }
+                next++;
+                budget -= distance;
+            }
+            return budget;
+        }
+    }
 
     /** Holds an actor's configured maximum health, experience, and level. */
     public record Stats(int health, int xp, int level) {
@@ -58,6 +94,7 @@ public abstract class Mob {
 
     private final Stats stats;
     private int health;
+    private Navigation navigation;
     private TileCollisions.MobCollisions collisions = TileCollisions.MobCollisions.EMPTY;
     private float x;
     private float y;
@@ -165,6 +202,16 @@ public abstract class Mob {
     }
 
     /**
+     * Installs the shared map navigator for this actor.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) for the navigator reference.
+     */
+    protected final void useNavigation(Navigation navigation) {
+        this.navigation = navigation;
+    }
+
+    /**
      * Returns the footprint used to resolve this actor's movement.
      *
      * <p>Time: O(1) average and worst case.<br>
@@ -175,89 +222,33 @@ public abstract class Mob {
     }
 
     /**
-     * Finds a collision-free route from the actor's current origin to an in-bounds waypoint.
+     * Plans a route from this actor's current position with its installed footprint.
      *
-     * <p>A clear straight segment is already shortest. Otherwise Dijkstra's algorithm visits tile origins in increasing distance order using a
-     * min-heap. Edges go to the eight neighboring origins and cost their Euclidean length. Each edge must pass the same footprint sweep as movement,
-     * including diagonals. A fractional start connects to the corners of its enclosing grid cell that it can reach directly. Distances and
-     * predecessors are indexed by flattened tile coordinates. The returned route excludes the start. If the target is unreachable and random fallback
-     * is enabled, reservoir sampling picks uniformly from the reachable tiles other than the start. The route is empty when no destination is found
-     * or the mob is already at the target.
-     *
-     * <p>Time: O(n log n) average and worst-case search bound for n map tiles, with O(n) collision queries. A direct route needs just one query.<br>
-     * Space: O(n) average and worst-case search bound, plus collision-query scratch.
+     * <p>Time: O(n log n) average upper bound and worst case for n tiles, plus collision queries.<br>
+     * Space: O(n) average upper bound and worst case for the search and returned route.
      */
-    protected final List<Waypoint> findRoute(int columns, int rows, Waypoint target, boolean allowRandomFallback) {
-        if (target.x() < 0 || target.x() >= columns || target.y() < 0 || target.y() >= rows) {
-            throw new IllegalArgumentException("Target waypoint is outside the map");
-        }
-        float startX = x;
-        float startY = y;
-        if (target.x() == startX && target.y() == startY) {
-            return List.of();
-        }
-        if (collisions.clearPath(startX, startY, target.x(), target.y())) {
-            return List.of(target);
-        }
+    protected final List<Waypoint> findRoute(Waypoint target, boolean allowRandomFallback) {
+        return navigation.findRoute(collisions, x, y, target, allowRandomFallback);
+    }
 
-        int tileCount = Math.multiplyExact(columns, rows);
-        var distances = new double[tileCount];
-        Arrays.fill(distances, Double.POSITIVE_INFINITY);
-        var previous = new int[tileCount];
-        var frontier = new PriorityQueue<>(Comparator.comparingDouble(Visit::distance));
-        for (int y = Math.max(0, (int) Math.floor(startY)); y <= Math.min(rows - 1, (int) Math.ceil(startY)); y++) {
-            for (int x = Math.max(0, (int) Math.floor(startX)); x <= Math.min(columns - 1, (int) Math.ceil(startX)); x++) {
-                if (collisions.clearPath(startX, startY, x, y)) {
-                    int tile = y * columns + x;
-                    double distance = Math.hypot(x - (double) startX, y - (double) startY);
-                    distances[tile] = distance;
-                    previous[tile] = -1;
-                    frontier.add(new Visit(tile, distance));
-                }
-            }
-        }
+    /**
+     * Shares a preplanned patrol leg when the actor starts at its authored checkpoint.
+     *
+     * <p>Time: Expected O(1) lookup for cached legs. A cache miss costs O(n log n) worst-case search time for n tiles, plus collision queries.<br>
+     * Space: O(1) for lookup and O(n) worst case for a new cached route and its search.
+     */
+    protected final List<Waypoint> findPatrolLeg(Waypoint start, Waypoint target) {
+        return x == start.x() && y == start.y() ? navigation.patrolLeg(collisions, start, target) : findRoute(target, false);
+    }
 
-        int destination = -1;
-        int reachable = 0;
-        var random = ThreadLocalRandom.current();
-        while (!frontier.isEmpty()) {
-            var visit = frontier.remove();
-            if (visit.distance() != distances[visit.tile()]) {
-                continue;
-            }
-            int x = visit.tile() % columns;
-            int y = visit.tile() / columns;
-            if (x != startX || y != startY) {
-                if (x == target.x() && y == target.y()) {
-                    destination = visit.tile();
-                    break;
-                }
-                if (allowRandomFallback && random.nextInt(++reachable) == 0) {
-                    destination = visit.tile();
-                }
-            }
-            for (int nextY = Math.max(0, y - 1); nextY <= Math.min(rows - 1, y + 1); nextY++) {
-                for (int nextX = Math.max(0, x - 1); nextX <= Math.min(columns - 1, x + 1); nextX++) {
-                    int next = nextY * columns + nextX;
-                    double distance = visit.distance() + (nextX != x && nextY != y ? DIAGONAL_DISTANCE : 1);
-                    if (distance < distances[next] && collisions.clearPath(x, y, nextX, nextY)) {
-                        distances[next] = distance;
-                        previous[next] = visit.tile();
-                        frontier.add(new Visit(next, distance));
-                    }
-                }
-            }
-        }
-
-        var path = new ArrayList<Waypoint>();
-        for (int tile = destination; tile != -1; tile = previous[tile]) {
-            int x = tile % columns;
-            int y = tile / columns;
-            if (x != startX || y != startY) {
-                path.add(new Waypoint(x, y));
-            }
-        }
-        return path.reversed();
+    /**
+     * Finds an open tile origin near a continuous target for this mob's footprint.
+     *
+     * <p>Time: O(1) average and worst-case origin checks, plus collision queries.<br>
+     * Space: O(1) for the best candidate.
+     */
+    protected final Waypoint routeTarget(float x, float y) {
+        return navigation.nearTarget(collisions, x, y);
     }
 
     /** Attempts to reach the requested origin without observing intermediate segments. */

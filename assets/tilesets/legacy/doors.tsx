@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tileset version="1.10" tiledversion="1.12.2" name="Doors (32 px)" tilewidth="32" tileheight="64" tilecount="2" columns="0">
+ <grid orientation="orthogonal" width="1" height="1"/>
+ <tile id="0">
+  <image source="../../textures/terrain/Door.ase" width="32" height="64"/>
+  <objectgroup draworder="index">
+   <object id="1" x="0" y="32" width="32" height="32"/>
+  </objectgroup>
+ </tile>
+ <tile id="1">
+  <image source="../../textures/terrain/Door.ase" width="32" height="64"/>
+ </tile>
+</tileset>

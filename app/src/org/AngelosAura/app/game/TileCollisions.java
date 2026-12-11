@@ -330,7 +330,8 @@ public final class TileCollisions {
     /**
      * Narrows collision queries to terrain near their bounds.
      *
-     * <p>A LongMap indexes integer ID arrays by four-tile bucket. Oversized rectangles or queries fall back to the original ID list.
+     * <p>A LongMap indexes integer ID arrays by four-tile bucket. Oversized rectangles are kept in a separate list, and oversized queries use the
+     * original ID list.
      *
      * <p>Time: O(1) average for a single lookup. O(n^2) bounds worst-case broad-phase work for n rectangles when merging buckets or probing colliding
      * keys.<br>
@@ -344,12 +345,13 @@ public final class TileCollisions {
 
         private final LongMap<IntArray> byBucket = new LongMap<>();
         private final IntArray all;
+        private final IntArray oversized = new IntArray();
 
         /**
          * Builds the sparse spatial hash for collision queries.
          *
-         * <p>Stores IDs in integer arrays keyed by grid bucket. A fixed limit caps the buckets per rectangle, with an oversized rectangle switching
-         * the index to the full ID list.
+         * <p>Stores IDs in integer arrays keyed by grid bucket. A fixed bucket limit per rectangle sends only oversized rectangles to a separate
+         * list.
          *
          * <p>Time: O(n) average and O(n^2) worst-case bound for n rectangles if hash probing degrades.<br>
          * Space: O(n) for the ID list and bounded bucket memberships.
@@ -363,9 +365,8 @@ public final class TileCollisions {
                 var block = blocks.get(index);
                 var range = BucketRange.between(block.left, block.bottom, block.right, block.top);
                 if (range == null || !range.fits(MAX_BUCKETS_PER_BLOCK)) {
-                    // Keep very large authored rectangles from filling the grid.
-                    byBucket.clear();
-                    return;
+                    oversized.add(index);
+                    continue;
                 }
                 for (long y = range.bottom; y <= range.top; y++) {
                     for (long x = range.left; x <= range.right; x++) {
@@ -384,11 +385,11 @@ public final class TileCollisions {
         /**
          * Finds terrain rectangles that might intersect a query's bounding box.
          *
-         * <p>A single bucket returns its ID array directly. Multi-bucket queries concatenate IDs in thread-local scratch, sort them, and compact
-         * duplicates to retain authored order. Oversized queries use the full ID array.
+         * <p>A single bucket with no oversized blocks returns its IDs directly. Other indexed queries gather local and oversized IDs, sort them, and
+         * compact duplicates to retain authored order. Oversized queries use the full ID array.
          *
-         * <p>Time: O(1) average for one bucket. Merging visits the intersecting buckets and sorts gathered IDs, typically in linearithmic time on
-         * unordered input. O(n^2) bounds worst-case work for n rectangles including hash probing.<br>
+         * <p>Time: O(1) average for the single-bucket fast path. Other indexed queries visit intersecting buckets and sort the gathered IDs,
+         * typically in linearithmic time on unordered input. O(n²) bounds worst-case work for n rectangles including hash probing.<br>
          * Space: O(n) scratch capacity because each rectangle can occur in only a fixed number of buckets.
          */
         private IntArray candidates(float x, float y, float endX, float endY) {
@@ -399,12 +400,13 @@ public final class TileCollisions {
             if (range == null || !range.fits(all.size)) {
                 return all;
             }
-            if (range.left == range.right && range.bottom == range.top) {
+            if (oversized.isEmpty() && range.left == range.right && range.bottom == range.top) {
                 return byBucket.get(key(range.left, range.bottom), EMPTY);
             }
 
             var merged = MERGED.get();
             merged.clear();
+            merged.addAll(oversized);
             for (long row = range.bottom; row <= range.top; row++) {
                 for (long column = range.left; column <= range.right; column++) {
                     var bucket = byBucket.get(key(column, row));

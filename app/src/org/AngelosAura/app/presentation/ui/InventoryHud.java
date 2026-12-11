@@ -10,7 +10,7 @@ import com.badlogic.gdx.utils.Disposable;
 import java.nio.file.Path;
 import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.Mob;
-import org.AngelosAura.app.presentation.assets.ItemTextures;
+import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 
 /**
@@ -33,13 +33,18 @@ public final class InventoryHud implements Disposable {
     private final TextureAssets normal;
     private final TextureAssets selected;
     private final TextureAssets stats;
-    private final ItemTextures itemTextures;
+    private final GameTextures itemTextures;
     private final SpriteBatch batch;
     private final BitmapFont statsFont;
     private final GlyphLayout statLayout = new GlyphLayout();
 
-    /** Loads the authored UI sprites and creates drawing resources for the HUD. */
-    public InventoryHud(Path ui, ItemTextures itemTextures) {
+    /**
+     * Loads the authored UI sprites and borrows the shared item artwork cache.
+     *
+     * <p>Time: O(1) average and worst case for the fixed number of sprites, plus their decoding and graphics setup.<br>
+     * Space: O(1) for references, plus the HUD's owned sprites and drawing resources.
+     */
+    public InventoryHud(Path ui, GameTextures itemTextures) {
         this.itemTextures = itemTextures;
         normal = load(ui.resolve("Tool Bar Default.ase"));
         try {

@@ -112,6 +112,38 @@ class MapCollisionTest {
     }
 
     /**
+     * Checks both oversized and local rectangles through short movement queries in the same index.
+     *
+     * <p>Time: O(1) average and worst case for the fixed synthetic arena.<br>
+     * Space: O(1) for the fixed synthetic arena.
+     */
+    @Test
+    void oversizedColliderAndLocalCollidersBothBlockMovement() {
+        int tileSize = 32;
+        var map = new TiledMap();
+        map.getProperties().put("tilewidth", tileSize);
+        var layer = new TiledMapTileLayer(12, 10, tileSize, tileSize);
+        var longWall = geometryTile(tileSize);
+        longWall.getObjects().add(new RectangleMapObject(0f, 0f, 320 * tileSize, tileSize));
+        layer.setCell(0, 2, new Cell().setTile(longWall));
+        var localWall = geometryTile(tileSize);
+        localWall.getObjects().add(new RectangleMapObject(0f, 0f, tileSize, tileSize));
+        for (int x = 0; x < 12; x++) {
+            layer.setCell(x, 8, new Cell().setTile(localWall));
+        }
+        layer.setCell(5, 5, new Cell().setTile(localWall));
+        map.getLayers().add(layer);
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 20, PLAYER_ACCELERATION, 100));
+        var session = new GameSession(12, 10, tuning, emptyAssets(), TileCollisions.from(map), null, new MapTeleport.Tile(5, 0));
+
+        session.update(0, 1, STEP);
+        assertEquals(1f, session.player().y());
+        session.arriveAt(new MapTeleport.Tile(2, 5));
+        session.update(1, 0, STEP);
+        assertEquals(4f, session.player().x());
+    }
+
+    /**
      * Checks that a wall blocks attacks in both directions and that the same attacks land in open terrain.
      *
      * <p>Time: O(1) average and worst case for the fixed number of updates, plus collision work.<br>

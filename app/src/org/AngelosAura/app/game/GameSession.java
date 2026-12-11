@@ -38,6 +38,7 @@ public final class GameSession {
     private final int columns;
     private final int rows;
     private final TileCollisions collisions;
+    private final Navigation navigation;
     private final Player player;
     private final Inventory inventory;
     private final MobCollisions playerCollisions;
@@ -48,6 +49,7 @@ public final class GameSession {
     private boolean independentMobsOnly = true;
     private PlayerSpawn entryPosition;
     private final List<SkeletonEncounter> skeletons = new ArrayList<>();
+    private final List<SkeletonEncounter> readySkeletons = new ArrayList<>();
     private boolean mazeEncounter;
     private float swordCooldown;
     private boolean attackPending;
@@ -95,6 +97,7 @@ public final class GameSession {
         this.columns = columns;
         this.rows = rows;
         this.collisions = collisions;
+        navigation = new Navigation(columns, rows);
         this.inventory = inventory;
         entryPosition = arrival;
         playerCollisions = collisions.forMob(playerHitboxes);
@@ -112,18 +115,11 @@ public final class GameSession {
      *
      * <p>Delegates to collision-aware session initialization with the chosen tile.
      *
-     * <p>Time: O(1) average and O(n) worst case to look up the spawn among n registered maps, plus session initialization.<br>
+     * <p>Time: O(1) average and worst case to select the spawn, plus session initialization.<br>
      * Space: O(1) average and worst case to select the tile, plus session state.
      */
     public GameSession(int columns, int rows, GameTuning tuning, GameAssets assets, TileCollisions collisions) {
-        this(
-                columns,
-                rows,
-                tuning,
-                assets,
-                collisions,
-                null,
-                Objects.requireNonNullElse(assets.playerSpawn(), new PlayerSpawn(columns / 2, rows / 2)));
+        this(new MapGeometry(columns, rows, collisions), tuning, assets, null, null);
     }
 
     /**
@@ -140,7 +136,26 @@ public final class GameSession {
             TileCollisions collisions,
             Inventory carriedInventory,
             MapTeleport.Tile arrival) {
-        this(columns, rows, tuning, assets, collisions, carriedInventory, new PlayerSpawn(arrival.x(), arrival.y()));
+        this(new MapGeometry(columns, rows, collisions), tuning, assets, carriedInventory, arrival);
+    }
+
+    /**
+     * Starts the selected map using detached geometry and an optional teleport arrival.
+     *
+     * <p>Time: O(1) average and worst case to select the entry, plus session initialization.<br>
+     * Space: O(1) for the entry, plus session state.
+     */
+    public GameSession(MapGeometry geometry, GameTuning tuning, GameAssets assets, Inventory carriedInventory, MapTeleport.Tile arrival) {
+        this(
+                geometry.columns(),
+                geometry.rows(),
+                tuning,
+                assets,
+                geometry.collisions(),
+                carriedInventory,
+                arrival == null
+                        ? Objects.requireNonNullElse(assets.playerSpawn(), new PlayerSpawn(geometry.columns() / 2, geometry.rows() / 2))
+                        : new PlayerSpawn(arrival.x(), arrival.y()));
     }
 
     /**
@@ -339,6 +354,7 @@ public final class GameSession {
      */
     public void addMob(Mob mob) {
         placeMob(mob, collisions.forMob(List.of()));
+        mob.useNavigation(navigation);
         mobs.add(mob);
         independentMobsOnly = false;
     }
@@ -360,6 +376,7 @@ public final class GameSession {
     private void addIndependentMob(Mob mob, MobCollisions mobCollisions) {
         placeMob(mob, mobCollisions);
         independentMobsOnly = independentMobsOnly && !mobs.contains(mob);
+        mob.useNavigation(navigation);
         mobs.add(mob);
     }
 
@@ -453,10 +470,10 @@ public final class GameSession {
     /**
      * Applies a sword swing to skeletons within unobstructed circular reach.
      *
-     * <p>Scans the growable mob array, tests distance and terrain line of sight, and removes defeated targets with the iterator.
+     * <p>Scans the mob array for targets and compacts defeated entries in one pass while retaining survivor order.
      *
-     * <p>Time: O(n) when few targets die and O(n^2) worst case for n mobs because each removal can shift the array. Path queries cost extra.<br>
-     * Space: O(1) iterator and swing state, plus collision scratch space.
+     * <p>Time: O(n) average and worst-case array work for n mobs, plus line-of-sight queries.<br>
+     * Space: O(n) worst-case removal bookkeeping, plus collision scratch.
      */
     private void swingSword() {
         Item selected = inventory.selectedItem();
@@ -467,57 +484,94 @@ public final class GameSession {
         swingingSword = selected;
         swingX = facingX;
         swingY = facingY;
-        var targets = mobs.iterator();
-        while (targets.hasNext()) {
-            Mob target = targets.next();
+        mobs.removeIf(target -> {
             if (target instanceof Skeleton && Math.hypot(target.x() - player.x(), target.y() - player.y()) <= SWING_RANGE && clearMeleePath(target)) {
                 target.takeDamage(20);
-                if (target.health() == 0) {
-                    targets.remove();
-                }
+                return target.health() == 0;
             }
-        }
+            return false;
+        });
     }
 
     /**
-     * Advances living skeletons and resolves their attacks after the player's movement.
+     * Advances living skeletons and gives the nearest ready attacker first priority.
      *
-     * <p>Each skeleton tracks its own cooldown. After a defeat all surviving skeletons return home, and slain skeletons stay defeated.
+     * <p>Collects eligible attackers in encounter order while taking the minimum squared distance. Ties and the remaining attacks use encounter
+     * order. Multiple skeletons can still attack within the same step.
      *
-     * <p>Time: O(n) average and worst case for n encounters, plus movement, path queries and any defeat placements.<br>
-     * Space: O(1) average and worst case for iteration, plus collision scratch.
+     * <p>Time: O(n) average and worst case for n encounters, plus movement, path queries, and any defeat placements.<br>
+     * Space: O(n) for the reusable ready-attacker list at peak occupancy.
      */
     private void updateSkeletons(float elapsed) {
         boolean inRangeOfEncounter = !mazeEncounter || TreeMaze.inEncounterArea(player.y());
+        readySkeletons.clear();
+        SkeletonEncounter closest = null;
+        float closestDistance = Float.POSITIVE_INFINITY;
         for (var encounter : skeletons) {
             var skeleton = encounter.mob;
             if (skeleton.health() == 0) {
                 continue;
             }
             encounter.cooldown = Math.max(0f, encounter.cooldown - elapsed);
-            if (!inRangeOfEncounter || Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y()) > SKELETON_NOTICE_RANGE) {
+            if (!inRangeOfEncounter || distanceSquared(skeleton) > SKELETON_NOTICE_RANGE * SKELETON_NOTICE_RANGE) {
+                skeleton.clearChase();
                 continue;
             }
             skeleton.chase(player, elapsed, SKELETON_REACH * 0.8f);
-            if (encounter.cooldown == 0f
-                    && Math.hypot(player.x() - skeleton.x(), player.y() - skeleton.y()) <= SKELETON_REACH
-                    && clearMeleePath(skeleton)) {
-                encounter.cooldown = SKELETON_COOLDOWN;
-                player.takeDamage(15);
-                if (player.health() == 0) {
-                    player.restoreHealth();
-                    arriveAt(entryPosition);
-                    for (var survivor : skeletons) {
-                        if (survivor.mob.health() > 0) {
-                            survivor.mob.restoreHealth();
-                            placeMob(survivor.mob, collisions.forMob(List.of()), survivor.start.x(), survivor.start.y());
-                            survivor.cooldown = SKELETON_COOLDOWN;
-                        }
-                    }
-                    return;
+            float distance = distanceSquared(skeleton);
+            if (encounter.cooldown == 0f && distance <= SKELETON_REACH * SKELETON_REACH && clearMeleePath(skeleton)) {
+                readySkeletons.add(encounter);
+                if (distance < closestDistance) {
+                    closestDistance = distance;
+                    closest = encounter;
                 }
             }
         }
+        if (closest == null || attackWith(closest)) {
+            return;
+        }
+        for (var encounter : readySkeletons) {
+            if (encounter != closest && attackWith(encounter)) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * Measures squared distance to the player for range comparisons.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) for the coordinate differences.
+     */
+    private float distanceSquared(Mob mob) {
+        float dx = mob.x() - player.x();
+        float dy = mob.y() - player.y();
+        return dx * dx + dy * dy;
+    }
+
+    /**
+     * Applies a ready attack and resets the encounter if the player is defeated.
+     *
+     * <p>Time: O(1) average and worst case on a surviving hit. Player defeat takes O(n) encounter visits plus placements for n skeletons.<br>
+     * Space: O(1) extra state beyond placement scratch.
+     */
+    private boolean attackWith(SkeletonEncounter encounter) {
+        encounter.cooldown = SKELETON_COOLDOWN;
+        player.takeDamage(15);
+        if (player.health() > 0) {
+            return false;
+        }
+        player.restoreHealth();
+        arriveAt(entryPosition);
+        for (var survivor : skeletons) {
+            if (survivor.mob.health() > 0) {
+                survivor.mob.restoreHealth();
+                survivor.mob.clearChase();
+                placeMob(survivor.mob, collisions.forMob(List.of()), survivor.start.x(), survivor.start.y());
+                survivor.cooldown = SKELETON_COOLDOWN;
+            }
+        }
+        return true;
     }
 
     /** Stores a skeleton's home position and attack timer for its encounter. */

@@ -8,6 +8,7 @@ import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -195,7 +196,12 @@ final class GameAssetsTest {
         String orderedMaps = "available maps: [second, first]";
         assertTrue(exception.getMessage().contains(orderedMaps));
 
-        var assets = GameAssets.load(root).forMap("first");
+        var initial = GameAssets.load(root);
+        var assets = initial.forMap("first");
+        assertEquals("first", assets.mapId());
+        assertSame(initial.maps(), assets.maps());
+        assertSame(initial.items(), assets.items());
+        assertSame(initial.mobAnimations(), assets.mobAnimations());
         var runtimeException = assertThrows(IllegalArgumentException.class, () -> assets.forMap("<missing>"));
         assertTrue(runtimeException.getMessage().contains(orderedMaps));
     }
@@ -253,6 +259,8 @@ final class GameAssetsTest {
         assertNull(assets.map());
         assertEquals(2, assets.maps().size());
         assertEquals(rootSection.target(), child.mazeSection().target());
+        assertSame(assets.maps(), child.maps());
+        assertSame(child.mazeSection(), child.mazeSection());
         assertTrue(child.mazeSection().onSearchPath());
         var wrong = assets.forMap(wrongId);
         assertEquals(1, wrong.skeletonPositions().size());

@@ -1,5 +1,5 @@
 {
-  "tileset": "mobs/Raven.tsx",
+  "tileset": "tilesets/characters/raven.tsx",
   "tileId": 0,
   "startingItem": "necklace",
   "speed": 4,

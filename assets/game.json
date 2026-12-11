@@ -1,20 +1,23 @@
 {
-  "startMap": "tree-maze",
+  "startMap": "village",
   "maps": {
-    "tree-maze": {
-      "generator": "tree-maze",
-      "skeletonTexture": "Characters & NPC Mobs/Skeleton Idle.png"
+    "village": {
+      "tmx": "map/TheVillage2.tmx",
+      "playerSpawn": { "x": 8.25, "y": 15 },
+      "config": "map/village-teleports.json"
     },
     "pacman": {
       "tmx": "map/pacman.tmx",
       "playerSpawn": { "x": 11, "y": 0 },
       "config": "map/pacman.json"
     },
-    "village2": {
-      "tmx": "map/TheVillage2.tmx",
-      "playerSpawn": { "x": 8.25, "y": 83 }
+
+    "tree-maze": {
+      "generator": "tree-maze",
+      "skeletonTexture": "Characters & NPC Mobs/Skeleton Idle.png"
     },
-    "memoi":{
+
+    "memoization":{
       "tmx": "map/memoi.tmx",
       "playerSpawn": {"x" : 20, "y": 2}
     }

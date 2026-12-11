@@ -59,6 +59,11 @@ final class TeleportFade {
         return null;
     }
 
+    /** Excludes a paused interval from the active fade's clock. */
+    void delay(long nanos) {
+        if (isActive()) phaseStartedAt += nanos;
+    }
+
     /** Marks the destination as loaded and starts timing the fade back in. */
     void arrived(long now) {
         destination = null;

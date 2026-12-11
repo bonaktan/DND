@@ -24,12 +24,14 @@ public final class TextureAssets implements Disposable {
     private final List<Frame> frames;
     private final List<Texture> owned;
     private final long loopDuration;
+    private final float maxAspectRatio;
     private final long started = TimeUtils.nanoTime();
 
     /**
      * Initializes texture ownership and animation timing.
      *
-     * <p>Keeps separate frame and ownership lists so frames can reuse uploaded textures. Sums frame durations to obtain one loop period.
+     * <p>Keeps separate frame and ownership lists so frames can reuse uploaded textures. Computes the loop period and conservative sprite height
+     * across all frames.
      *
      * <p>Time: O(n) average and worst case for n playback entries.<br>
      * Space: O(1) extra state beyond the supplied lists.
@@ -38,7 +40,15 @@ public final class TextureAssets implements Disposable {
         this.first = first;
         this.frames = frames;
         this.owned = owned;
-        loopDuration = frames.stream().mapToLong(Frame::durationMillis).sum();
+        long duration = 0;
+        float ratio = 0f;
+        for (var frame : frames) {
+            duration += frame.durationMillis();
+            var texture = frame.texture();
+            ratio = Math.max(ratio, (float) texture.getHeight() / texture.getWidth());
+        }
+        loopDuration = duration;
+        maxAspectRatio = ratio;
     }
 
     /**
@@ -99,6 +109,16 @@ public final class TextureAssets implements Disposable {
     /** Returns the timed list in playback order. */
     public List<Frame> frames() {
         return frames;
+    }
+
+    /**
+     * Returns the highest height-to-width ratio across the playback frames.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) for the stored ratio.
+     */
+    public float maxAspectRatio() {
+        return maxAspectRatio;
     }
 
     /** Selects the current texture using the time elapsed since the asset was loaded. */

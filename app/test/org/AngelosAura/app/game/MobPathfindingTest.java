@@ -2,6 +2,7 @@ package org.AngelosAura.app.game;
 
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -18,6 +19,7 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob.Waypoint;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.junit.jupiter.api.Test;
 
@@ -36,7 +38,7 @@ final class MobPathfindingTest {
         session.addMob(skeleton);
 
         var goal = new Waypoint(4, 0);
-        var path = skeleton.findRoute(5, 3, goal, false);
+        var path = skeleton.findRoute(goal, false);
         assertEquals(goal, path.getLast());
         assertTrue(path.contains(new Waypoint(2, 2)));
         var previous = new Waypoint(0, 0);
@@ -62,8 +64,8 @@ final class MobPathfindingTest {
         session.addMob(cat);
 
         var goal = new Waypoint(4, 0);
-        assertTrue(cat.findRoute(5, 1, goal, false).isEmpty());
-        assertEquals(List.of(new Waypoint(1, 0)), cat.findRoute(5, 1, goal, true));
+        assertTrue(cat.findRoute(goal, false).isEmpty());
+        assertEquals(List.of(new Waypoint(1, 0)), cat.findRoute(goal, true));
         assertTrue(cat.plannedRoute().isEmpty());
         cat.simulateStep(0.5f / tuning.get(CAT_SPEED));
         assertEquals(0.5f, cat.x(), 1e-6f);
@@ -74,6 +76,55 @@ final class MobPathfindingTest {
         assertThrows(UnsupportedOperationException.class, remaining::clear);
         cat.simulateStep(0.5f / tuning.get(CAT_SPEED));
         assertTrue(cat.plannedRoute().isEmpty());
+    }
+
+    /**
+     * Verifies that skeleton pursuit takes a detour and resumes direct steering within melee distance.
+     *
+     * <p>Time: O(1) average and worst case for the fixed arena and number of steps.<br>
+     * Space: O(1) for the fixed arena and route.
+     */
+    @Test
+    void skeletonFollowsADetourAroundTheWall() {
+        var tuning = new GameTuning();
+        var session = sessionWithWall(3, 56, tuning);
+        var skeleton = new Skeleton(0, 0);
+        session.addMob(skeleton);
+        var target = new Player(4, 0, 5, 3, tuning);
+        float stopDistance = 0.7f;
+
+        skeleton.chase(target, 0.1f, stopDistance);
+        assertTrue(skeleton.plannedRoute().contains(new Waypoint(2, 2)));
+        for (int step = 0; step < 40; step++) {
+            skeleton.chase(target, 0.1f, stopDistance);
+        }
+
+        assertEquals(stopDistance, Math.hypot(skeleton.x() - target.x(), skeleton.y() - target.y()), 1e-5);
+        assertTrue(skeleton.plannedRoute().isEmpty());
+    }
+
+    /**
+     * Verifies that identical directed patrol legs reuse their immutable waypoint list.
+     *
+     * <p>Time: O(1) average and worst case for the fixed arena and route.<br>
+     * Space: O(1) for the fixed geometry and cached leg.
+     */
+    @Test
+    void patrolLegsAreSharedForTheSameFootprint() {
+        var session = sessionWithWall(3, 56, new GameTuning());
+        Mob skeleton = new Skeleton(0, 0);
+        session.addMob(skeleton);
+        var navigation = new Navigation(5, 3);
+        var footprint = skeleton.movementCollisions();
+        var start = new Waypoint(0, 0);
+        var goal = new Waypoint(4, 0);
+
+        var path = navigation.patrolLeg(footprint, start, goal);
+        assertSame(path, navigation.patrolLeg(footprint, start, goal));
+        assertEquals(goal, path.getLast());
+        assertThrows(UnsupportedOperationException.class, path::clear);
+        assertEquals(start, navigation.patrolLeg(footprint, goal, start).getLast());
+        assertEquals(List.of(goal), navigation.patrolLeg(TileCollisions.MobCollisions.EMPTY, start, goal));
     }
 
     /**

@@ -26,6 +26,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import org.AngelosAura.app.game.MapGeometry;
 import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.TreeMaze;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
@@ -50,7 +51,6 @@ public final class MapRenderer implements Disposable {
     }
 
     private final TiledMap map;
-    private TileCollisions collisions;
     private final TerrainRenderer renderer;
     private final int columns;
     private final int rows;
@@ -174,12 +174,14 @@ public final class MapRenderer implements Disposable {
         return tileSize;
     }
 
-    /** Returns the reusable collision index, building it from tile objects on first use. */
-    public TileCollisions collisions() {
-        if (collisions == null) {
-            collisions = TileCollisions.from(map);
-        }
-        return collisions;
+    /**
+     * Snapshots the loaded map's geometry so simulation can retain it after the renderer is disposed.
+     *
+     * <p>Time: O(n) average and worst case to scan n cells, plus collision indexing.<br>
+     * Space: O(1) for the snapshot reference, plus its collision indexes.
+     */
+    public MapGeometry geometry() {
+        return new MapGeometry(columns, rows, TileCollisions.from(map));
     }
 
     /**
