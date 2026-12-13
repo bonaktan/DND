@@ -103,6 +103,28 @@ final class MobPathfindingTest {
         assertTrue(skeleton.plannedRoute().isEmpty());
     }
 
+    /** Checks that all four pursuit algorithms produce valid detours and handle disconnected targets. */
+    @Test
+    void everyPursuitSearchFindsACollisionFreeDetour() {
+        var open = sessionWithWall(3, 56, new GameTuning());
+        var blocked = sessionWithWall(1, 32, new GameTuning());
+        Mob skeleton = new Skeleton(0, 0);
+        Mob confined = new Skeleton(0, 0);
+        open.addMob(skeleton);
+        blocked.addMob(confined);
+        var target = new Waypoint(4, 0);
+        for (var search : Navigation.Search.values()) {
+            var path = skeleton.findRoute(target, search);
+            assertEquals(target, path.getLast());
+            var previous = new Waypoint(0, 0);
+            for (var point : path) {
+                assertTrue(skeleton.movementCollisions().clearPath(previous.x(), previous.y(), point.x(), point.y()));
+                previous = point;
+            }
+            assertTrue(confined.findRoute(target, search).isEmpty());
+        }
+    }
+
     /**
      * Verifies that identical directed patrol legs reuse their immutable waypoint list.
      *

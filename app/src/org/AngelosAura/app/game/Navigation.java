@@ -1,10 +1,12 @@
 package org.AngelosAura.app.game;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.game.Mob.Waypoint;
@@ -13,13 +15,21 @@ import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 /**
  * Finds routes on a map with the collision footprint supplied by each actor.
  *
- * <p>Searches an implicit eight-neighbor grid using Dijkstra's algorithm. Search state is local to each call, and a concurrent map shares immutable
- * authored patrol legs between independently updated actors.
+ * <p>Searches an implicit eight-neighbor grid with a selectable frontier order. Search state is local to each call, and a concurrent map shares
+ * immutable authored patrol legs between independently updated actors.
  *
  * <p>Time: O(n log n) average upper bound and worst case per search for n tiles, plus collision queries.<br>
  * Space: O(n) per search and O(l + w) for l cached legs containing w total waypoints.
  */
 public final class Navigation {
+    /** Selects the frontier order for collision-aware route searches in O(1) time and space per lookup. */
+    public enum Search {
+        DIJKSTRA,
+        A_STAR,
+        BREADTH_FIRST,
+        GREEDY_BEST_FIRST
+    }
+
     private static final double DIAGONAL_DISTANCE = Math.sqrt(2);
 
     private final int columns;
@@ -94,12 +104,17 @@ public final class Navigation {
         return nearest;
     }
 
+    /** Finds a route using the default Dijkstra search in O(n log n) time and O(n) space for n tiles, plus collision queries. */
+    List<Waypoint> findRoute(MobCollisions collisions, float startX, float startY, Waypoint target, boolean allowRandomFallback) {
+        return findRoute(collisions, startX, startY, target, allowRandomFallback, Search.DIJKSTRA);
+    }
+
     /**
      * Finds a collision-free route from the actor's current origin to an in-bounds waypoint.
      *
-     * <p>A clear straight segment is already shortest. Otherwise Dijkstra's algorithm visits tile origins in increasing distance order using a
-     * min-heap. Edges go to the eight neighboring origins and cost their Euclidean length. Each edge must pass the same footprint sweep as movement,
-     * including diagonals. A fractional start connects to the corners of its enclosing grid cell that it can reach directly. Distances and
+     * <p>A clear straight segment needs no search. Otherwise a FIFO queue gives breadth-first search, and a min-heap gives Dijkstra, A*, or greedy
+     * best-first search by ranking the distance traveled, estimated remaining distance, or both. Each edge must pass the same footprint sweep as
+     * movement, including diagonals. A fractional start connects to the corners of its enclosing grid cell that it can reach directly. Distances and
      * predecessors are indexed by flattened tile coordinates. The returned route excludes the start. If the target is unreachable and random fallback
      * is enabled, reservoir sampling picks uniformly from the reachable tiles other than the start. The route is empty when no destination is found
      * or the mob is already at the target.
@@ -107,7 +122,7 @@ public final class Navigation {
      * <p>Time: O(n log n) average and worst-case search bound for n map tiles, with O(n) collision queries. A direct route needs just one query.<br>
      * Space: O(n) average and worst-case search bound, plus collision-query scratch.
      */
-    List<Waypoint> findRoute(MobCollisions collisions, float startX, float startY, Waypoint target, boolean allowRandomFallback) {
+    List<Waypoint> findRoute(MobCollisions collisions, float startX, float startY, Waypoint target, boolean allowRandomFallback, Search search) {
         if (target.x() < 0 || target.x() >= columns || target.y() < 0 || target.y() >= rows) {
             throw new IllegalArgumentException("Target waypoint is outside the map");
         }
@@ -122,7 +137,14 @@ public final class Navigation {
         var distances = new double[tileCount];
         Arrays.fill(distances, Double.POSITIVE_INFINITY);
         var previous = new int[tileCount];
-        var frontier = new PriorityQueue<>(Comparator.comparingDouble(Visit::distance));
+        boolean firstVisitWins = search == Search.BREADTH_FIRST || search == Search.GREEDY_BEST_FIRST;
+        Queue<Visit> frontier =
+                switch (search) {
+                    case BREADTH_FIRST -> new ArrayDeque<>();
+                    case DIJKSTRA -> new PriorityQueue<>(Comparator.comparingDouble(Visit::distance));
+                    case A_STAR -> new PriorityQueue<>(Comparator.comparingDouble(visit -> visit.distance() + remainingDistance(visit, target)));
+                    case GREEDY_BEST_FIRST -> new PriorityQueue<>(Comparator.comparingDouble(visit -> remainingDistance(visit, target)));
+                };
         for (int y = Math.max(0, (int) Math.floor(startY)); y <= Math.min(rows - 1, (int) Math.ceil(startY)); y++) {
             for (int x = Math.max(0, (int) Math.floor(startX)); x <= Math.min(columns - 1, (int) Math.ceil(startX)); x++) {
                 if (collisions.clearPath(startX, startY, x, y)) {
@@ -158,7 +180,8 @@ public final class Navigation {
                 for (int nextX = Math.max(0, x - 1); nextX <= Math.min(columns - 1, x + 1); nextX++) {
                     int next = nextY * columns + nextX;
                     double distance = visit.distance() + (nextX != x && nextY != y ? DIAGONAL_DISTANCE : 1);
-                    if (distance < distances[next] && collisions.clearPath(x, y, nextX, nextY)) {
+                    boolean improves = firstVisitWins ? distances[next] == Double.POSITIVE_INFINITY : distance < distances[next];
+                    if (improves && collisions.clearPath(x, y, nextX, nextY)) {
                         distances[next] = distance;
                         previous[next] = visit.tile();
                         frontier.add(new Visit(next, distance));
@@ -176,5 +199,10 @@ public final class Navigation {
             }
         }
         return List.copyOf(path.reversed());
+    }
+
+    /** Estimates remaining travel by Euclidean distance in O(1) average and worst-case time and space. */
+    private double remainingDistance(Visit visit, Waypoint target) {
+        return Math.hypot(visit.tile() % columns - target.x(), visit.tile() / columns - target.y());
     }
 }

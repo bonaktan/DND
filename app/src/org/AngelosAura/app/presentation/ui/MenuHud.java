@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
@@ -26,21 +27,26 @@ public final class MenuHud implements Disposable {
     /**
      * Draws the title, entries, operation status, and keyboard instructions.
      *
+     * <p>Sets the viewport to the full window and shares the current screen projection between the background and text.
+     *
      * <p>Time: O(n + c) average and worst case for n entries and c text characters.<br>
      * Space: O(c) average and worst case for text layout.
      */
     public void render(String title, List<String> entries, int selected, boolean overlay, String status) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
+        if (width <= 0 || height <= 0) return;
+        HdpiUtils.glViewport(0, 0, width, height);
+        batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+        // The setter invalidates ShapeRenderer's cached combined matrix after a resize.
+        shapes.setProjectionMatrix(batch.getProjectionMatrix());
         Gdx.gl.glEnable(GL20.GL_BLEND);
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
-        shapes.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         shapes.setColor(0.02f, 0.03f, 0.06f, overlay ? 0.8f : 1f);
         shapes.rect(0, 0, width, height);
         shapes.end();
         Gdx.gl.glDisable(GL20.GL_BLEND);
-        batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         float scale = Math.clamp(height / 540f, 1f, 2f);
         font.getData().setScale(scale);
         batch.begin();

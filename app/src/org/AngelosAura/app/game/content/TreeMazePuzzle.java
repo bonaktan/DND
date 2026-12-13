@@ -51,7 +51,7 @@ public record TreeMazePuzzle(Node root, int target) {
          */
         public boolean reachedTarget(float x, float y) {
             var sign = layout.sign();
-            return isTarget() && Math.hypot(x - sign.x(), y - sign.y()) <= 1.5;
+            return isTarget() && Math.hypot(x - sign.x(), y - sign.y()) <= TreeMaze.TARGET_RADIUS;
         }
     }
 
@@ -151,6 +151,25 @@ public record TreeMazePuzzle(Node root, int target) {
         boolean canContinue = node.value() != target;
         var layout = new TreeMaze(!turns.isEmpty(), canContinue && node.left() != null, canContinue && node.right() != null);
         return new Section(node.value(), target, turns.length(), onSearchPath, layout);
+    }
+
+    /**
+     * Returns the ordered turns on the unique path to the target.
+     *
+     * <p>Follows the search comparisons to collect one direction per ancestor.
+     *
+     * <p>Time: O(d) average and worst case for d turns.<br>
+     * Space: O(d) average and worst case for the direction sequence.
+     */
+    String targetTurns() {
+        var turns = new StringBuilder();
+        Node node = root;
+        while (node.value() != target) {
+            boolean left = target < node.value();
+            turns.append(left ? 'L' : 'R');
+            node = left ? node.left() : node.right();
+        }
+        return turns.toString();
     }
 
     /**

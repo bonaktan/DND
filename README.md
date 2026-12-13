@@ -12,7 +12,19 @@ Press **Shift+F4** to toggle a map inset showing each mob's remaining route, cur
 
 ### Tree maze
 
-Enter the tree maze through the Village door at `(32, 4)` or `(33, 4)`. Read the target at the top of the screen and compare it with the number at each junction. Take the upper path for a smaller target and the lower path for a larger one. The matching number is at a dead end, four to ten turns from the entrance. Approach it to teleport to Pacman. Step onto Pacman's center tile at `(25, 14)` to enter Memoization.
+Enter the tree maze through the Village door at `(32, 4)` or `(33, 4)`. Read the target at the top of the screen and compare it with the number at each junction. Take the upper path for a smaller target and the lower path for a larger one. The matching number is at a dead end, four to ten turns from the entrance. Approach it to teleport to Pacman.
+
+Reach the target on your first try to collect up to **10 XP orbs**, worth **1 XP** each. Faster runs earn more orbs based on the estimated travel time for that maze's route. Taking a wrong branch forfeits the reward, even if you turn back before the next room. The timer pauses with the game and continues from your saved time when you load.
+
+### Pacman
+
+Collect **1 XP** from each orb you pass over. Visit the **five checkpoints** marked in gold on the minimap in any order, then return to the center exit at `(25, 14)` to enter Memoization. The exit awards up to **10 bonus XP** based on your time. The timer, checkpoint progress, and collected orbs survive saves and respawns.
+
+The three rovers attack when you get close. Four skeletons start in the center and pursue you using Dijkstra, A*, breadth-first search, and greedy best-first search.
+
+### Memoization
+
+Walk up to a numbered door and press **E** to read its scroll. One door has a standalone arithmetic clue. Every other clue uses answers from one or two other doors, so reuse passwords you've already solved. Type up to six digits and press **Enter** to unlock the door. Press **Esc** to close the scroll. The clues and unlocked doors persist when you save the run.
 
 ## Combat
 

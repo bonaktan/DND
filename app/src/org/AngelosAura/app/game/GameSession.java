@@ -7,8 +7,10 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
+import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.Navigation.Search;
 import org.AngelosAura.app.game.SaveGame.Drop;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.PlayerState;
@@ -40,6 +42,7 @@ public final class GameSession {
     private static final float SKELETON_NOTICE_RANGE = 4f;
     private static final float SKELETON_REACH = 0.85f;
     private static final float SKELETON_COOLDOWN = 0.9f;
+    private static final List<Search> PACMAN_CHASES = List.of(Search.DIJKSTRA, Search.A_STAR, Search.BREADTH_FIRST, Search.GREEDY_BEST_FIRST);
 
     private final int columns;
     private final int rows;
@@ -54,8 +57,10 @@ public final class GameSession {
     private final List<DroppedItem> droppedItemView = Collections.unmodifiableList(droppedItems);
     private boolean independentMobsOnly = true;
     private PlayerSpawn entryPosition;
-    private final List<SkeletonEncounter> skeletons = new ArrayList<>();
-    private final List<SkeletonEncounter> readySkeletons = new ArrayList<>();
+    private final List<HostileEncounter> hostiles = new ArrayList<>();
+    private final List<HostileEncounter> readyHostiles = new ArrayList<>();
+    private PacmanRun pacman;
+    private MemoizationPuzzle memoization;
     private boolean mazeEncounter;
     private float swordCooldown;
     private boolean attackPending;
@@ -148,8 +153,8 @@ public final class GameSession {
     /**
      * Starts the selected map using detached geometry and an optional teleport arrival.
      *
-     * <p>Time: O(1) average and worst case to select the entry, plus session initialization.<br>
-     * Space: O(1) for the entry, plus session state.
+     * <p>Time: O(d log d) average and worst case to generate puzzles for d marked doors, plus ordinary session initialization.<br>
+     * Space: O(d) for the door puzzles, plus session state.
      */
     public GameSession(MapGeometry geometry, GameTuning tuning, GameAssets assets, Inventory carriedInventory, MapTeleport.Tile arrival) {
         this(
@@ -162,6 +167,9 @@ public final class GameSession {
                 arrival == null
                         ? Objects.requireNonNullElse(assets.playerSpawn(), new PlayerSpawn(geometry.columns() / 2, geometry.rows() / 2))
                         : new PlayerSpawn(arrival.x(), arrival.y()));
+        if (!geometry.memoizationDoors().isEmpty()) {
+            memoization = new MemoizationPuzzle(geometry.memoizationDoors(), ThreadLocalRandom.current().nextLong());
+        }
     }
 
     /**
@@ -194,7 +202,25 @@ public final class GameSession {
         if (carriedInventory == null && sword != null && !GUARD_SWORD.equals(startingItem)) {
             inventory.addItem(new Item(GUARD_SWORD, sword.droppable()));
         }
-        if (assets.spawnCat()) {
+        var rules = assets.pacman();
+        if (rules != null) {
+            pacman = new PacmanRun(columns, rows, playerCollisions, player.x(), player.y(), rules, assets.teleports().getFirst().tile());
+            player.observeMovement((x, y, endX, endY) -> collectExperienceOrbs(pacman.collectAlong(x, y, endX, endY)));
+            var catCollisions = collisions.forMob(assets.catHitboxes());
+            for (var patrol : assets.catPatrols()) {
+                var start = patrol.getFirst();
+                var cat = Cat.spawnPatrolling(patrol, columns, rows, tuning, assets.catStats(), catCollisions);
+                addHostile(cat, new Tile(start.x(), start.y()), catCollisions);
+            }
+            var skeletonCollisions = collisions.forMob(List.of());
+            for (int index = 0; index < rules.chaserSpawns().size(); index++) {
+                var home = rules.chaserSpawns().get(index);
+                if (skeletonCollisions.blocks(home.x(), home.y())) {
+                    throw new IllegalArgumentException("Pacman chaser spawn is blocked at " + home);
+                }
+                addHostile(new Skeleton(home.x(), home.y(), PACMAN_CHASES.get(index)), home, skeletonCollisions);
+            }
+        } else if (assets.spawnCat()) {
             var catCollisions = collisions.forMob(assets.catHitboxes());
             var patrols = assets.catPatrols();
             if (patrols.isEmpty()) {
@@ -218,11 +244,36 @@ public final class GameSession {
             }
         }
         mazeEncounter = assets.map() == null;
+        var skeletonCollisions = collisions.forMob(List.of());
         for (var spawn : assets.skeletonPositions()) {
-            var skeleton = new Skeleton(spawn.x(), spawn.y());
-            addIndependentMob(skeleton);
-            skeletons.add(new SkeletonEncounter(skeleton, spawn));
+            addHostile(new Skeleton(spawn.x(), spawn.y()), spawn, skeletonCollisions);
         }
+    }
+
+    /** Registers an attacker and its home in amortized O(1) time, plus placement and any O(n) array resize for n mobs. */
+    private void addHostile(Mob mob, Tile home, MobCollisions footprint) {
+        addIndependentMob(mob, footprint);
+        hostiles.add(new HostileEncounter(mob, home, footprint));
+    }
+
+    /** Returns the active Pacman objectives, when present, in O(1) time and space. */
+    public PacmanRun pacman() {
+        return pacman;
+    }
+
+    /** Returns the active door puzzles, when present, in O(1) time and space. */
+    public MemoizationPuzzle memoization() {
+        return memoization;
+    }
+
+    /** Finds the door within interaction range in O(d) time for d doors, plus terrain checks, and O(1) space. */
+    public int nearbyMemoizationDoor() {
+        return memoization == null ? 0 : memoization.nearbyDoor(player.x() + 0.5f, player.y() + 0.5f, collisions);
+    }
+
+    /** Identifies pursuers and Pacman's hostile rovers in O(1) average and worst-case time and space. */
+    public boolean isHostile(Mob mob) {
+        return mob instanceof Skeleton || (pacman != null && mob instanceof Cat);
     }
 
     /** Returns the controlled mob for rendering and status display. */
@@ -230,9 +281,16 @@ public final class GameSession {
         return player;
     }
 
-    /** Consumes a teleport detected along the player's resolved movement path. */
+    /** Consumes a resolved teleport and checks Pacman's exit and time bonus in O(1) time and space. */
     public MapTeleport takeTeleport() {
-        return player.takeTeleport();
+        var teleport = player.takeTeleport();
+        if (teleport != null && pacman != null) {
+            if (!pacman.exitUnlocked()) {
+                return null;
+            }
+            collectExperienceOrbs(pacman.finish());
+        }
+        return teleport;
     }
 
     /**
@@ -262,12 +320,18 @@ public final class GameSession {
         swingingSword = null;
     }
 
-    /** Preserves the player's facing and remaining health across a map transition. */
+    /** Copies the player's facing, health, and earned XP in O(1) average and worst-case time and space. */
     public void carryPlayerStateFrom(GameSession previous) {
         player.carryHealthFrom(previous.player);
         player.carryFacingFrom(previous.player);
+        player.setEarnedExperience(previous.player.earnedExperience());
         facingX = previous.facingX;
         facingY = previous.facingY;
+    }
+
+    /** Credits the maze's collected orbs at one XP each in O(1) average and worst-case time and space. */
+    public void collectExperienceOrbs(int orbs) {
+        player.gainExperience(orbs);
     }
 
     /**
@@ -294,7 +358,10 @@ public final class GameSession {
      * Space: O(1) average and worst case for the scan.
      */
     public boolean hasPersistentMapState() {
-        return !droppedItems.isEmpty() || skeletons.stream().anyMatch(encounter -> encounter.mob.health() < encounter.mob.maxHealth());
+        return pacman != null
+                || memoization != null
+                || !droppedItems.isEmpty()
+                || hostiles.stream().anyMatch(encounter -> encounter.mob.health() < encounter.mob.maxHealth());
     }
 
     /** Returns the inventory carried by the player. */
@@ -302,9 +369,9 @@ public final class GameSession {
         return inventory;
     }
 
-    /** Captures the player and respawn origins separately in O(1) time and space. */
+    /** Captures player origins, health, and earned XP in O(1) average and worst-case time and space. */
     public PlayerState savePlayer(String mapId) {
-        return new PlayerState(mapId, new PlayerSpawn(player.x(), player.y()), entryPosition, player.health());
+        return new PlayerState(mapId, new PlayerSpawn(player.x(), player.y()), entryPosition, player.health(), player.earnedExperience());
     }
 
     /**
@@ -325,15 +392,16 @@ public final class GameSession {
         placeMob(player, playerCollisions, position.x(), position.y());
         player.restoreHealth();
         player.takeDamage(Math.max(0, player.maxHealth() - state.health()));
+        player.setEarnedExperience(state.earnedXp());
     }
 
     /**
-     * Captures ordered drops and the health of each originally spawned skeleton.
+     * Captures ordered drops, hostile health, and any puzzle progress.
      *
-     * <p>The encounter list retains defeated skeletons after the live mob list removes them.
+     * <p>The encounter list retains defeated hostiles after the live mob list removes them.
      *
-     * <p>Time: O(n) average and O(n²) worst case for n drops and skeletons.<br>
-     * Space: O(n) average and worst case for the snapshots.
+     * <p>Time: O(n + t + d) average and O(n² + t + d²) worst case for n drops and hostiles, t timed maze tiles and d puzzle doors.<br>
+     * Space: O(n + t + d) average and worst case for the snapshots.
      */
     public MapState saveMap() {
         var drops = new ArrayList<Drop>(droppedItems.size());
@@ -341,19 +409,20 @@ public final class GameSession {
             drops.add(new Drop(new Stack(drop.item().id(), drop.item().qty), new PlayerSpawn(drop.x(), drop.y())));
         }
         var health = new HashMap<Tile, Integer>();
-        for (var encounter : skeletons) {
+        for (var encounter : hostiles) {
             health.put(encounter.start, encounter.mob.health());
         }
-        return new MapState(drops, health);
+        return new MapState(drops, health, pacman == null ? null : pacman.snapshot(), memoization == null ? null : memoization.snapshot());
     }
 
     /**
-     * Restores saved drops and skeleton health, including saves from the previous maze layout.
+     * Restores saved drops, hostile health, and puzzle progress, including saves from the previous maze layout.
      *
      * <p>Moves obstructed maze drops to open tiles and matches previous skeleton spawn tiles by encounter order.
      *
-     * <p>Time: O(s) average and worst case for s encounters, plus inventory lookups and up to O(d * n) collision queries for d drops on n tiles.<br>
-     * Space: O(d + s) for restored drops and removal bookkeeping.
+     * <p>Time: O(s + c) average and worst case for s encounters and c saved cell visits, plus inventory lookups and up to O(d * n) collision queries
+     * for d drops on n tiles, and O(p log p) to regenerate p door clues.<br>
+     * Space: O(d + s + p) for restored drops, removal bookkeeping, and door state.
      */
     public void restoreMap(MapState state, GameAssets assets) {
         var maze = assets.mazeSection();
@@ -365,8 +434,8 @@ public final class GameSession {
             droppedItems.add(new DroppedItem(drop.stack().restore(assets), position.x(), position.y()));
         }
         List<Tile> previousSpawns = maze == null ? List.of() : maze.layout().previousHostilePositions();
-        for (int index = 0; index < skeletons.size(); index++) {
-            var encounter = skeletons.get(index);
+        for (int index = 0; index < hostiles.size(); index++) {
+            var encounter = hostiles.get(index);
             var savedHealth = state.skeletonHealth().get(encounter.start);
             if (savedHealth == null && index < previousSpawns.size()) {
                 savedHealth = state.skeletonHealth().get(previousSpawns.get(index));
@@ -375,7 +444,13 @@ public final class GameSession {
                 encounter.mob.takeDamage(Math.max(0, encounter.mob.maxHealth() - savedHealth));
             }
         }
-        mobs.removeIf(mob -> mob instanceof Skeleton && mob.health() == 0);
+        mobs.removeIf(mob -> isHostile(mob) && mob.health() == 0);
+        if (pacman != null && state.pacman() != null) {
+            pacman.restore(state.pacman());
+        }
+        if (memoization != null && state.memoization() != null) {
+            memoization = memoization.restore(state.memoization());
+        }
     }
 
     /** Stores the dropped stack and the world position from which the renderer centers its artwork. */
@@ -527,7 +602,8 @@ public final class GameSession {
      * Advances the map simulation for one frame.
      *
      * <p>Latches input, caps elapsed time, and resolves the player's attack before traversing the mob array. Eligible independent mobs run in two
-     * ranges, then the skeletons chase or attack after both finish.
+     * ranges, then the hostiles chase or attack after both finish. Pacman uses the unclamped time for scoring and collects pickups along player
+     * movement.
      *
      * <p>Time: O(n) average and worst-case visits for n mobs, plus movement and combat work.<br>
      * Space: O(1) orchestration space for the fixed number of tasks.
@@ -544,6 +620,10 @@ public final class GameSession {
             return;
         }
         float elapsed = Math.min(seconds, MAX_SIMULATION_SECONDS);
+        if (pacman != null) {
+            pacman.advance(seconds);
+            collectExperienceOrbs(pacman.collectAlong(player.x(), player.y(), player.x(), player.y()));
+        }
         swordCooldown = Math.max(0f, swordCooldown - elapsed);
         if (attackPending && swordCooldown == 0f && player.health() > 0) {
             swingSword();
@@ -556,12 +636,12 @@ public final class GameSession {
             workers.submit(() -> simulateParallel(elapsed, mobsAtStepStart)).join();
         }
         if (player.health() > 0) {
-            updateSkeletons(elapsed);
+            updateHostiles(elapsed);
         }
     }
 
     /**
-     * Applies a sword swing to skeletons within unobstructed circular reach.
+     * Applies a sword swing to hostiles within unobstructed circular reach.
      *
      * <p>Scans the mob array for targets and compacts defeated entries in one pass while retaining survivor order.
      *
@@ -578,7 +658,7 @@ public final class GameSession {
         swingX = facingX;
         swingY = facingY;
         mobs.removeIf(target -> {
-            if (target instanceof Skeleton && Math.hypot(target.x() - player.x(), target.y() - player.y()) <= SWING_RANGE && clearMeleePath(target)) {
+            if (isHostile(target) && Math.hypot(target.x() - player.x(), target.y() - player.y()) <= SWING_RANGE && clearMeleePath(target)) {
                 target.takeDamage(20);
                 return target.health() == 0;
             }
@@ -587,33 +667,35 @@ public final class GameSession {
     }
 
     /**
-     * Advances living skeletons and gives the nearest ready attacker first priority.
+     * Advances living pursuers and gives the nearest ready attacker first priority.
      *
      * <p>Collects eligible attackers in encounter order while taking the minimum squared distance. Ties and the remaining attacks use encounter
-     * order. Multiple skeletons can still attack within the same step.
+     * order. Pacman's skeletons chase across the entire map and its rovers attack while following their patrols.
      *
      * <p>Time: O(n) average and worst case for n encounters, plus movement, path queries, and any defeat placements.<br>
      * Space: O(n) for the reusable ready-attacker list at peak occupancy.
      */
-    private void updateSkeletons(float elapsed) {
+    private void updateHostiles(float elapsed) {
         boolean inRangeOfEncounter = !mazeEncounter || TreeMaze.inEncounterArea(player.x(), player.y());
-        readySkeletons.clear();
-        SkeletonEncounter closest = null;
+        readyHostiles.clear();
+        HostileEncounter closest = null;
         float closestDistance = Float.POSITIVE_INFINITY;
-        for (var encounter : skeletons) {
-            var skeleton = encounter.mob;
-            if (skeleton.health() == 0) {
+        for (var encounter : hostiles) {
+            var mob = encounter.mob;
+            if (mob.health() == 0) {
                 continue;
             }
             encounter.cooldown = Math.max(0f, encounter.cooldown - elapsed);
-            if (!inRangeOfEncounter || distanceSquared(skeleton) > SKELETON_NOTICE_RANGE * SKELETON_NOTICE_RANGE) {
-                skeleton.clearChase();
-                continue;
+            if (mob instanceof Skeleton skeleton) {
+                if (pacman == null && (!inRangeOfEncounter || distanceSquared(mob) > SKELETON_NOTICE_RANGE * SKELETON_NOTICE_RANGE)) {
+                    skeleton.clearChase();
+                    continue;
+                }
+                skeleton.chase(player, elapsed, SKELETON_REACH * 0.8f);
             }
-            skeleton.chase(player, elapsed, SKELETON_REACH * 0.8f);
-            float distance = distanceSquared(skeleton);
-            if (encounter.cooldown == 0f && distance <= SKELETON_REACH * SKELETON_REACH && clearMeleePath(skeleton)) {
-                readySkeletons.add(encounter);
+            float distance = distanceSquared(mob);
+            if (encounter.cooldown == 0f && distance <= SKELETON_REACH * SKELETON_REACH && clearMeleePath(mob)) {
+                readyHostiles.add(encounter);
                 if (distance < closestDistance) {
                     closestDistance = distance;
                     closest = encounter;
@@ -623,7 +705,7 @@ public final class GameSession {
         if (closest == null || attackWith(closest)) {
             return;
         }
-        for (var encounter : readySkeletons) {
+        for (var encounter : readyHostiles) {
             if (encounter != closest && attackWith(encounter)) {
                 return;
             }
@@ -648,7 +730,7 @@ public final class GameSession {
      * <p>Time: O(1) average and worst case on a surviving hit. Player defeat takes O(n) encounter visits plus placements for n skeletons.<br>
      * Space: O(1) extra state beyond placement scratch.
      */
-    private boolean attackWith(SkeletonEncounter encounter) {
+    private boolean attackWith(HostileEncounter encounter) {
         encounter.cooldown = SKELETON_COOLDOWN;
         player.takeDamage(15);
         if (player.health() > 0) {
@@ -656,27 +738,33 @@ public final class GameSession {
         }
         player.restoreHealth();
         arriveAt(entryPosition);
-        for (var survivor : skeletons) {
+        for (var survivor : hostiles) {
             if (survivor.mob.health() > 0) {
                 survivor.mob.restoreHealth();
-                survivor.mob.clearChase();
-                placeMob(survivor.mob, collisions.forMob(List.of()), survivor.start.x(), survivor.start.y());
+                if (survivor.mob instanceof Skeleton skeleton) {
+                    skeleton.clearChase();
+                } else if (survivor.mob instanceof Cat cat) {
+                    cat.resetPatrol();
+                }
+                placeMob(survivor.mob, survivor.footprint, survivor.start.x(), survivor.start.y());
                 survivor.cooldown = SKELETON_COOLDOWN;
             }
         }
         return true;
     }
 
-    /** Stores a skeleton's home position and attack timer for its encounter. */
-    private static final class SkeletonEncounter {
-        private final Skeleton mob;
+    /** Stores a hostile's home, terrain footprint, and attack timer in O(1) space. */
+    private static final class HostileEncounter {
+        private final Mob mob;
         private final MapTeleport.Tile start;
+        private final MobCollisions footprint;
         private float cooldown;
 
-        /** Initializes a skeleton with its home tile and an available attack. */
-        private SkeletonEncounter(Skeleton mob, MapTeleport.Tile start) {
+        /** Initializes an attacker with its home tile and footprint in O(1) time and space. */
+        private HostileEncounter(Mob mob, MapTeleport.Tile start, MobCollisions footprint) {
             this.mob = mob;
             this.start = start;
+            this.footprint = footprint;
         }
     }
 

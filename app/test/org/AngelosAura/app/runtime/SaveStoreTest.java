@@ -20,7 +20,9 @@ import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.Item;
 import org.AngelosAura.app.game.MapGeometry;
 import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.MemoizationPuzzle;
 import org.AngelosAura.app.game.Mob.Stats;
+import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.SaveGame;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.MazeState;
@@ -32,6 +34,7 @@ import org.AngelosAura.app.game.content.GameAssets.MapDefinition;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
 import org.AngelosAura.app.game.content.TreeMaze;
 import org.AngelosAura.app.game.content.TreeMazePuzzle;
+import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -62,14 +65,14 @@ class SaveStoreTest {
         assertEquals(0, maze.saveMap().skeletonHealth().get(spawn));
         village.dropSelectedItem();
         inventory.selectItem(7);
-        var player = new PlayerState(room, new PlayerSpawn(15.25f, 14.5f), new PlayerSpawn(spawn.x(), spawn.y()), 73);
+        var player = new PlayerState(room, new PlayerSpawn(15.25f, 14.5f), new PlayerSpawn(spawn.x(), spawn.y()), 73, 8);
         maze.restorePlayer(player);
         var saved =
                 new SaveGame(
                         maze.savePlayer(room),
                         inventory.saveState(),
                         Map.of(room, maze.saveMap(), "village", village.saveMap()),
-                        Map.of("maze", new MazeState(puzzle, true)));
+                        Map.of("maze", new MazeState(puzzle, new Progress(true, true, 51.5))));
 
         var path = directory.resolve("profile").resolve("save.json");
         var firstStore = new SaveStore(path);
@@ -102,6 +105,9 @@ class SaveStoreTest {
         assertTrue(restoredMaze.mobs().size() < selection.skeletonPositions().size() + 1);
         restoredMaze.restorePlayer(loaded.player());
         assertEquals(player, restoredMaze.savePlayer(room));
+        assertEquals(11, restoredMaze.player().xp());
+        restoredMaze.collectExperienceOrbs(2);
+        assertEquals(13, restoredMaze.player().xp());
         assertEquals(loaded.maps().get(room), restoredMaze.saveMap());
 
         var previousMaze = new GameSession(geometry, tuning, restored, restoredInventory, null);
@@ -111,9 +117,61 @@ class SaveStoreTest {
         var restoredVillageAssets = restored.forMap("village");
         var restoredVillage = new GameSession(geometry, tuning, restoredVillageAssets, restoredMaze.inventory(), null);
         restoredVillage.restoreMap(loaded.maps().get("village"), restoredVillageAssets);
+        restoredVillage.carryPlayerStateFrom(restoredMaze);
+        assertEquals(13, restoredVillage.player().xp());
         assertSame(restoredMaze.inventory(), restoredVillage.inventory());
         assertEquals(village.saveMap(), restoredVillage.saveMap());
         assertEquals("guard-sword", restoredVillage.droppedItems().getFirst().item().id());
+    }
+
+    /** Checks that a version-one save preserves completed mazes and enables rewards in unvisited mazes. */
+    @Test
+    void migratesLegacySaveWithoutInventingMazeHistory() throws IOException {
+        var path = directory.resolve("save.json");
+        Files.writeString(
+                path,
+                """
+                {
+                  "version": 1,
+                  "player": {"mapId": "maze/L", "health": 55, "position": [11, 24], "respawn": [11, 24]},
+                  "inventory": {"selectedSlot": 1, "slots": [null, null, null, null, null, null, null, null]},
+                  "maps": {"maze/L": {"drops": [], "skeletons": []}},
+                  "mazes": {
+                    "maze": {"solved": false, "target": 1, "preorder": [2, 1, null, null, null]},
+                    "unvisited": {"solved": false, "target": 1, "preorder": [1, null, null]},
+                    "finished": {"solved": true, "target": 1, "preorder": [1, null, null]}
+                  }
+                }
+                """);
+        var saved = new SaveStore(path).read();
+        assertEquals(0, saved.player().earnedXp());
+        assertEquals(new Progress(false, false, 0), saved.mazes().get("maze").progress());
+        assertEquals(Progress.NEW, saved.mazes().get("unvisited").progress());
+        assertTrue(saved.mazes().get("finished").solved());
+    }
+
+    /** Checks that timing and visited tile coordinates survive writing and reading a Pacman snapshot. */
+    @Test
+    void roundTripsPacmanProgress() throws IOException {
+        var store = new SaveStore(directory.resolve("save.json"));
+        var session = new GameSession(10, 10);
+        var progress = new PacmanRun.Progress(List.of(new Tile(2, 4), new Tile(3, 4)), 28.75, false);
+        var map = new MapState(List.of(), Map.of(new Tile(5, 5), 0), progress);
+        var snapshot = new SaveGame(session.savePlayer("pacman"), session.inventory().saveState(), Map.of("pacman", map), Map.of());
+        store.write(snapshot);
+        assertEquals(snapshot, store.read());
+    }
+
+    /** Preserves the entire signed generator seed, numbered door cells, and unlocked IDs. */
+    @Test
+    void roundTripsMemoizationProgress() throws IOException {
+        var store = new SaveStore(directory.resolve("save.json"));
+        var session = new GameSession(10, 10);
+        var progress = new MemoizationPuzzle.Progress(Long.MIN_VALUE + 123, List.of(new Tile(2, 4), new Tile(7, 4)), List.of(2));
+        var map = new MapState(List.of(), Map.of(), null, progress);
+        var snapshot = new SaveGame(session.savePlayer("memo"), session.inventory().saveState(), Map.of("memo", map), Map.of());
+        store.write(snapshot);
+        assertEquals(snapshot, store.read());
     }
 
     /** Checks that version mismatches, duplicate required fields, and missing item definitions fail without changing the file. */
@@ -121,8 +179,8 @@ class SaveStoreTest {
     void rejectsInvalidSaveFilesAndMissingContent() throws IOException {
         var path = directory.resolve("save.json");
         var store = new SaveStore(path);
-        Files.writeString(path, "{\"version\":2}");
-        assertEquals("Unsupported save version 2", assertThrows(IOException.class, store::read).getMessage());
+        Files.writeString(path, "{\"version\":3}");
+        assertEquals("Unsupported save version 3", assertThrows(IOException.class, store::read).getMessage());
         Files.writeString(path, "{\"version\":1,\"version\":2}");
         assertEquals("Invalid save file", assertThrows(IOException.class, store::read).getMessage());
 
@@ -166,7 +224,7 @@ class SaveStoreTest {
                 Map.of("charm", new ItemArtwork(path, path, false), "guard-sword", new ItemArtwork(path, path, true)),
                 "charm",
                 Map.of(),
-                new Stats(500, 0, 1),
+                new Stats(500, 3, 1),
                 Stats.DEFAULT,
                 List.of(),
                 List.of(),

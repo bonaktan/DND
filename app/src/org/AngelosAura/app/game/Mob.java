@@ -94,6 +94,7 @@ public abstract class Mob {
 
     private final Stats stats;
     private int health;
+    private int earnedXp;
     private Navigation navigation;
     private TileCollisions.MobCollisions collisions = TileCollisions.MobCollisions.EMPTY;
     private float x;
@@ -137,9 +138,30 @@ public abstract class Mob {
         health = Math.min(previous.health(), maxHealth());
     }
 
-    /** Returns the actor's configured experience. */
+    /** Returns starting and earned XP with a saturating sum in O(1) average and worst-case time and space. */
     public final int xp() {
-        return stats.xp();
+        return (int) Math.min((long) stats.xp() + earnedXp, Integer.MAX_VALUE);
+    }
+
+    /** Adds earned experience with a saturating sum in O(1) average and worst-case time and space. */
+    protected final void gainExperience(int points) {
+        if (points < 0) {
+            throw new IllegalArgumentException("XP gain must be nonnegative");
+        }
+        earnedXp = (int) Math.min((long) earnedXp + points, Integer.MAX_VALUE);
+    }
+
+    /** Returns XP earned during play in O(1) average and worst-case time and space. */
+    protected final int earnedExperience() {
+        return earnedXp;
+    }
+
+    /** Replaces earned experience in O(1) average and worst-case time and space. */
+    protected final void setEarnedExperience(int points) {
+        if (points < 0) {
+            throw new IllegalArgumentException("Earned XP must be nonnegative");
+        }
+        earnedXp = points;
     }
 
     /** Returns the actor's configured level. */
@@ -229,6 +251,11 @@ public abstract class Mob {
      */
     protected final List<Waypoint> findRoute(Waypoint target, boolean allowRandomFallback) {
         return navigation.findRoute(collisions, x, y, target, allowRandomFallback);
+    }
+
+    /** Plans a route with the selected search in O(n log n) time and O(n) space for n tiles, plus collision queries. */
+    protected final List<Waypoint> findRoute(Waypoint target, Navigation.Search search) {
+        return navigation.findRoute(collisions, x, y, target, false, search);
     }
 
     /**

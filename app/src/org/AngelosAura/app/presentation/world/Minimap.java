@@ -20,6 +20,7 @@ import com.badlogic.gdx.utils.TimeUtils;
 import java.util.ArrayList;
 import java.util.List;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
@@ -49,6 +50,8 @@ final class Minimap implements Disposable {
     private static final Color GROUND_COLOR = new Color(0.33f, 0.39f, 0.30f, 1f);
     private static final Color PLAYER_COLOR = new Color(0.37f, 0.86f, 1f, 1f);
     private static final Color MOB_COLOR = new Color(1f, 0.48f, 0.32f, 1f);
+    private static final Color CHECKPOINT_COLOR = new Color(1f, 0.88f, 0.33f, 1f);
+    private static final Color EXIT_COLOR = new Color(0.55f, 1f, 0.46f, 1f);
 
     private final OrthographicCamera camera = new OrthographicCamera();
     private final OrthographicCamera adjoiningView = new OrthographicCamera();
@@ -101,7 +104,8 @@ final class Minimap implements Disposable {
      * <p>Time: O(m + a + p) average and worst case for m mobs, a sampled animations and p pixels drawn, plus compositing on a cache miss.<br>
      * Space: O(1) local state, plus the minimap buffers and map renderer scratch space.
      */
-    int render(MapRenderer map, ShapeRenderer shapes, WorldCamera worldCamera, List<Mob> mobs, Mob player, List<AdjoiningRoom> rooms) {
+    int render(
+            MapRenderer map, ShapeRenderer shapes, WorldCamera worldCamera, List<Mob> mobs, Mob player, List<AdjoiningRoom> rooms, PacmanRun pacman) {
         int screenWidth = Gdx.graphics.getWidth();
         int screenHeight = Gdx.graphics.getHeight();
         int diameter = Math.min(MAX_DIAMETER, Math.min(screenWidth / 3, screenHeight / 3));
@@ -112,7 +116,10 @@ final class Minimap implements Disposable {
             return 0;
         }
 
-        var view = updateView(worldCamera, player.x(), player.y(), map.columns(), map.rows());
+        var view =
+                pacman == null
+                        ? updateView(worldCamera, player.x(), player.y(), map.columns(), map.rows())
+                        : updateOverview(map.columns(), map.rows());
         simplifyTerrain(map, view, rooms);
         float radius = diameter / 2f;
         float centerX = left + radius;
@@ -140,12 +147,22 @@ final class Minimap implements Disposable {
             gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_KEEP);
             drawBuffer(map.batch(), pixelBuffer, left, bottom, diameter);
             HdpiUtils.glViewport(left, bottom, diameter, diameter);
-            drawMarkers(shapes, mobs, player, view.viewportHeight / diameter, rooms);
+            drawMarkers(shapes, mobs, player, view.viewportHeight / diameter, rooms, pacman);
         } finally {
             gl.glDisable(GL20.GL_STENCIL_TEST);
             HdpiUtils.glViewport(0, 0, screenWidth, screenHeight);
         }
         return screenHeight - objectivesBottom;
+    }
+
+    /** Fits the whole timed maze inside the circle in O(1) average and worst-case time and space. */
+    private OrthographicCamera updateOverview(int columns, int rows) {
+        float diameter = (float) Math.hypot(columns, rows) * 1.1f;
+        camera.viewportWidth = diameter;
+        camera.viewportHeight = diameter;
+        camera.position.set(columns / 2f, rows / 2f, 0f);
+        camera.update(false);
+        return camera;
     }
 
     /**
@@ -265,7 +282,7 @@ final class Minimap implements Disposable {
      * <p>Time: O(n) average and worst case for n mobs.<br>
      * Space: O(1) traversal state, plus renderer buffers.
      */
-    private void drawMarkers(ShapeRenderer shapes, List<Mob> mobs, Mob player, float unitsPerPixel, List<AdjoiningRoom> rooms) {
+    private void drawMarkers(ShapeRenderer shapes, List<Mob> mobs, Mob player, float unitsPerPixel, List<AdjoiningRoom> rooms, PacmanRun pacman) {
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
@@ -283,6 +300,17 @@ final class Minimap implements Disposable {
                 if (mob != room.session().player() && seam.contains(x, y)) {
                     drawMarker(shapes, x, y, MOB_COLOR, 3f * unitsPerPixel, unitsPerPixel);
                 }
+            }
+        }
+        if (pacman != null) {
+            for (var point : pacman.checkpoints()) {
+                if (pacman.hasOrb(point.x(), point.y())) {
+                    drawMarker(shapes, point.x() + 0.5f, point.y() + 0.5f, CHECKPOINT_COLOR, 4f * unitsPerPixel, unitsPerPixel);
+                }
+            }
+            if (pacman.exitUnlocked()) {
+                var exit = pacman.exit();
+                drawMarker(shapes, exit.x() + 0.5f, exit.y() + 0.5f, EXIT_COLOR, 4f * unitsPerPixel, unitsPerPixel);
             }
         }
         var marker = positionPlayerMarker(player.x(), player.y(), unitsPerPixel);

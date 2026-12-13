@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import org.AngelosAura.app.GameTuning.Setting;
 import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob.Stats;
 import org.AngelosAura.app.game.Mob.Waypoint;
+import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.TileCollisions.Hitbox;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player.Animation;
@@ -386,6 +388,8 @@ public final class GameAssets {
         var definition = selection.definition();
         if (definition.mazeSkeletonTexture() != null) {
             textures.put("skeleton", definition.mazeSkeletonTexture());
+        } else if (definition.pacman() != null) {
+            textures.put("skeleton", definition.pacman().skeletonTexture());
         } else if (definition.skeleton() != null) {
             textures.put("skeleton", definition.skeleton().texture());
         }
@@ -410,6 +414,32 @@ public final class GameAssets {
             return section.onSearchPath() ? List.of() : section.layout().hostilePositions(section.depth());
         }
         return definition.skeleton() == null ? List.of() : List.of(definition.skeleton().tile());
+    }
+
+    /** Returns the selected map's optional timed maze rules in O(1) time and space. */
+    public PacmanRun.Rules pacman() {
+        return selection.definition().pacman();
+    }
+
+    /**
+     * Lists the home tiles used as durable IDs for hostile mobs on the selected map.
+     *
+     * <p>Pacman's rovers are identified by the first tile in their unchanged patrol loop.
+     *
+     * <p>Time: O(n) average and worst case for n patrols and chasers.<br>
+     * Space: O(n) average and worst case for their home tiles.
+     */
+    public List<MapTeleport.Tile> hostilePositions() {
+        var rules = pacman();
+        if (rules == null) {
+            return skeletonPositions();
+        }
+        var homes = new ArrayList<>(rules.chaserSpawns());
+        for (var patrol : catPatrols()) {
+            var start = patrol.getFirst();
+            homes.add(new MapTeleport.Tile(start.x(), start.y()));
+        }
+        return List.copyOf(homes);
     }
 
     /** Returns the base player artwork path in O(1) time and space. */
@@ -802,7 +832,38 @@ public final class GameAssets {
             Path mazeSkeletonTexture,
             TreeMazePuzzle mazePuzzle,
             MapTeleport completionTeleport,
-            boolean showMinimap) {
+            boolean showMinimap,
+            PacmanRun.Rules pacman) {
+        /** Creates a map without timed maze rules in O(n) time and space for n authored entries, plus hash collision costs. */
+        public MapDefinition(
+                Path path,
+                boolean spawnCat,
+                int spawnAreaSize,
+                Map<Setting, Integer> tuning,
+                List<MapTeleport> teleports,
+                SkeletonSpawn skeleton,
+                List<List<Waypoint>> catPatrols,
+                PlayerSpawn playerSpawn,
+                Path mazeSkeletonTexture,
+                TreeMazePuzzle mazePuzzle,
+                MapTeleport completionTeleport,
+                boolean showMinimap) {
+            this(
+                    path,
+                    spawnCat,
+                    spawnAreaSize,
+                    tuning,
+                    teleports,
+                    skeleton,
+                    catPatrols,
+                    playerSpawn,
+                    mazeSkeletonTexture,
+                    mazePuzzle,
+                    completionTeleport,
+                    showMinimap,
+                    null);
+        }
+
         /**
          * Creates an authored map definition.
          *
@@ -886,6 +947,19 @@ public final class GameAssets {
             tuning = Map.copyOf(tuning);
             teleports = List.copyOf(teleports);
             catPatrols = catPatrols.stream().map(List::copyOf).toList();
+            if (pacman != null) {
+                if (path == null || skeleton != null || teleports.size() != 1 || pacman.checkpoints().contains(teleports.getFirst().tile())) {
+                    throw new IllegalArgumentException(
+                            "Pacman requires an authored map with one exit separate from its checkpoints and no extra skeleton");
+                }
+                var homes = new HashSet<>(pacman.chaserSpawns());
+                for (var route : catPatrols) {
+                    var start = route.getFirst();
+                    if (!homes.add(new MapTeleport.Tile(start.x(), start.y()))) {
+                        throw new IllegalArgumentException("Pacman hostiles must have distinct spawn tiles");
+                    }
+                }
+            }
         }
     }
 
@@ -974,7 +1048,7 @@ public final class GameAssets {
                     throw map.invalid("completionTeleport", "requires a tree-maze generator");
                 }
                 var config = map.fields.containsKey("config") ? map.reference(root, "config", null) : null;
-                var details = config == null ? null : new Config(config, Set.of("teleports", "skeleton", "catPatrols"), Map.of(), Map.of());
+                var details = config == null ? null : new Config(config, Set.of("teleports", "skeleton", "catPatrols", "pacman"), Map.of(), Map.of());
                 var skeleton = details == null ? null : loadSkeleton(root, details);
                 var tmx = map.reference(root, "tmx", null);
                 if (skeleton != null) {
@@ -1003,7 +1077,8 @@ public final class GameAssets {
                                 null,
                                 null,
                                 null,
-                                showMinimap));
+                                showMinimap,
+                                details == null ? null : loadPacman(root, details, tmx, bounds)));
             }
         }
         for (var entry : maps.entrySet()) {
@@ -1102,6 +1177,42 @@ public final class GameAssets {
         }
         var config = new Config(map.location + ": skeleton", entry, Set.of("x", "y", "texture"), Map.of(), Map.of());
         return new SkeletonSpawn(new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y")), config.reference(root, "texture", null));
+    }
+
+    /** Reads the optional Pacman rules in O(1) grid checks for the fixed number of points, plus config and bounds parsing. */
+    private static PacmanRun.Rules loadPacman(Path root, Config map, Path tmx, Map<Path, MapBounds> bounds) {
+        var entry = map.fields.get("pacman");
+        if (entry == null) {
+            return null;
+        }
+        var config =
+                new Config(
+                        map.location + ": pacman", entry, Set.of("checkpoints", "chaserSpawns", "skeletonTexture", "parSeconds"), Map.of(), Map.of());
+        var dimensions = bounds.computeIfAbsent(tmx, MapBounds::read);
+        return new PacmanRun.Rules(
+                loadPacmanTiles(config, "checkpoints", 5, dimensions),
+                loadPacmanTiles(config, "chaserSpawns", 4, dimensions),
+                config.reference(root, "skeletonTexture", null),
+                config.positiveInt("parSeconds", 50));
+    }
+
+    /** Parses a bounded list of in-map points in O(n) average and worst-case time and space for n points. */
+    private static List<MapTeleport.Tile> loadPacmanTiles(Config config, String name, int count, MapBounds dimensions) {
+        var entries = config.fields.get(name);
+        if (entries == null || !entries.isArray() || entries.size != count) {
+            throw config.invalid(name, "expected " + count + " tiles");
+        }
+        var tiles = new ArrayList<MapTeleport.Tile>(count);
+        for (var entry : entries) {
+            var point = new Config(config.location + ": " + name + "[" + tiles.size() + "]", entry, Set.of("x", "y"), Map.of(), Map.of());
+            int x = point.coordinate("x");
+            int y = point.coordinate("y");
+            if (!dimensions.contains(x, y)) {
+                throw config.invalid(name, "tile is outside the map");
+            }
+            tiles.add(new MapTeleport.Tile(x, y));
+        }
+        return tiles;
     }
 
     /**

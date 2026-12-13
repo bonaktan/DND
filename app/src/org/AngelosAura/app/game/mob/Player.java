@@ -46,6 +46,12 @@ public final class Player extends Mob {
     private final int rows;
     private final GameTuning tuning;
     private final Movement teleportCheck;
+    private Movement movementObserver;
+    private final Movement observedMovement =
+            (startX, startY, endX, endY) -> {
+                movementObserver.segment(startX, startY, endX, endY);
+                checkTeleport(startX, startY, endX, endY);
+            };
     private MapTeleport enteredTeleport;
     private Animation facing = Animation.WALK_FRONT;
     private int inputX;
@@ -101,6 +107,18 @@ public final class Player extends Mob {
         var teleport = enteredTeleport;
         enteredTeleport = null;
         return teleport;
+    }
+
+    /** Installs a listener for collision-resolved movement in O(1) average and worst-case time and space. */
+    public void observeMovement(Movement observer) {
+        movementObserver = observer;
+    }
+
+    /** Sends a resolved segment to the optional teleport listener in O(n) time for n triggers and O(1) space. */
+    private void checkTeleport(float startX, float startY, float endX, float endY) {
+        if (teleportCheck != null) {
+            teleportCheck.segment(startX, startY, endX, endY);
+        }
     }
 
     /** Clears movement and pending teleport state after placement while preserving facing. */
@@ -195,7 +213,7 @@ public final class Player extends Mob {
         float y = y() + (velocityY + nextVelocityY) * 0.5f * rampTime + nextVelocityY * cruiseTime;
         float clampedX = Math.clamp(x, 0f, columns - 1f);
         float clampedY = Math.clamp(y, 0f, rows - 1f);
-        moveTo(clampedX, clampedY, teleportCheck);
+        moveTo(clampedX, clampedY, movementObserver == null ? teleportCheck : observedMovement);
         velocityX = x() == clampedX ? stopAtEdge(nextVelocityX, x(), columns - 1f) : 0f;
         velocityY = y() == clampedY ? stopAtEdge(nextVelocityY, y(), rows - 1f) : 0f;
     }

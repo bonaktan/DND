@@ -40,6 +40,24 @@ class MapCollisionTest {
     private static final Path UNUSED_PATH = Path.of("unused");
     private static final float STEP = 0.25f;
 
+    /** Checks that only occupied tiles on the marked, visible puzzle layer become interactive doors. */
+    @Test
+    void extractsMemoizationDoorsFromTheMarkedTileLayer() {
+        var map = new TiledMap();
+        var marked = new TiledMapTileLayer(6, 4, 32, 32);
+        marked.getProperties().put("memoizationDoors", true);
+        marked.setCell(2, 3, new Cell().setTile(geometryTile(32)));
+        marked.setCell(5, 3, new Cell().setTile(geometryTile(32)));
+        var decorative = new TiledMapTileLayer(6, 4, 32, 32);
+        decorative.setCell(0, 3, new Cell().setTile(geometryTile(32)));
+        map.getLayers().add(marked);
+        map.getLayers().add(decorative);
+
+        assertEquals(List.of(new MapTeleport.Tile(2, 3), new MapTeleport.Tile(5, 3)), MapRenderer.memoizationDoors(map));
+        marked.setVisible(false);
+        assertTrue(MapRenderer.memoizationDoors(map).isEmpty());
+    }
+
     /**
      * Checks that tagged scenery layers use their configured offsets and sort from far to near.
      *

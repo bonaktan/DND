@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import org.AngelosAura.app.game.MapGeometry;
+import org.AngelosAura.app.game.MapTeleport.Tile;
 import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.TreeMaze;
 import org.AngelosAura.app.presentation.assets.GameTextures;
@@ -167,10 +168,35 @@ public final class MapRenderer implements Disposable {
      * Snapshots the loaded map's geometry so simulation can retain it after the renderer is disposed.
      *
      * <p>Time: O(n) average and worst case to scan n cells, plus collision indexing.<br>
-     * Space: O(1) for the snapshot reference, plus its collision indexes.
+     * Space: O(d) for d interactive doors, plus the collision indexes.
      */
     public MapGeometry geometry() {
-        return new MapGeometry(columns, rows, TileCollisions.from(map));
+        return new MapGeometry(columns, rows, TileCollisions.from(map), memoizationDoors(map));
+    }
+
+    /**
+     * Extracts interactive door tiles from visible layers marked for the memoization puzzle.
+     *
+     * <p>Reads occupied cells directly from the authored tile layer so moving a door in Tiled moves its interaction too.
+     *
+     * <p>Time: O(l + n) average and worst case for l layers and n cells in the marked layers.<br>
+     * Space: O(d) average and worst case for d occupied door cells.
+     */
+    static List<Tile> memoizationDoors(TiledMap map) {
+        var doors = new ArrayList<Tile>();
+        for (var layer : map.getLayers()) {
+            if (layer.isVisible() && layer instanceof TiledMapTileLayer tiles && Boolean.TRUE.equals(layer.getProperties().get("memoizationDoors"))) {
+                for (int y = 0; y < tiles.getHeight(); y++) {
+                    for (int x = 0; x < tiles.getWidth(); x++) {
+                        var cell = tiles.getCell(x, y);
+                        if (cell != null && cell.getTile() != null) {
+                            doors.add(new Tile(x, y));
+                        }
+                    }
+                }
+            }
+        }
+        return List.copyOf(doors);
     }
 
     /**

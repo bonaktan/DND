@@ -17,6 +17,7 @@ import java.util.Map;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.GameSession.SwordSwing;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
@@ -150,6 +151,10 @@ public final class WorldRenderer implements Disposable {
 
         var batch = mapRenderer.batch();
         terrainDrawCalls = batch.renderCalls;
+        if (session.pacman() != null) {
+            drawPacmanOrbs(batch, session.pacman());
+            terrainDrawCalls += batch.renderCalls;
+        }
         droppedItemDrawCalls = 0;
         if (!droppedItems.isEmpty()) {
             batch.begin();
@@ -224,11 +229,44 @@ public final class WorldRenderer implements Disposable {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
             float barY = mob.y() - barOffset;
-            if ((mob instanceof Skeleton || (mob != roomPlayer && mob.health() < mob.maxHealth())) && visible(mob.x(), barY, width, barHeight)) {
+            if ((session.isHostile(mob) || (mob != roomPlayer && mob.health() < mob.maxHealth())) && visible(mob.x(), barY, width, barHeight)) {
                 HealthBar.draw(shapes, mob, mob.x(), barY, width, barHeight);
             }
         }
         shapes.end();
+    }
+
+    /**
+     * Draws visible collectible orbs and emphasizes the five required checkpoint orbs.
+     *
+     * <p>Clamps grid traversal to the viewport and submits one shared texture for all pickups.
+     *
+     * <p>Time: O(n) average and worst case for n visible cells, plus the fixed checkpoint list.<br>
+     * Space: O(1) average and worst case beyond the sprite batch.
+     */
+    private void drawPacmanOrbs(Batch batch, PacmanRun run) {
+        int left = Math.max(0, (int) Math.floor(viewBounds.x));
+        int bottom = Math.max(0, (int) Math.floor(viewBounds.y));
+        int right = Math.min(columns() - 1, (int) Math.floor(viewBounds.x + viewBounds.width));
+        int top = Math.min(rows() - 1, (int) Math.floor(viewBounds.y + viewBounds.height));
+        Texture orb = itemTextures.experienceOrb();
+        batch.begin();
+        try {
+            for (int y = bottom; y <= top; y++) {
+                for (int x = left; x <= right; x++) {
+                    if (run.hasOrb(x, y)) {
+                        batch.draw(orb, x + 0.31f, y + 0.31f, 0.38f, 0.38f);
+                    }
+                }
+            }
+            for (var point : run.checkpoints()) {
+                if (run.hasOrb(point.x(), point.y()) && visible(point.x(), point.y(), 1f, 1f)) {
+                    batch.draw(orb, point.x() + 0.1f, point.y() + 0.1f, 0.8f, 0.8f);
+                }
+            }
+        } finally {
+            batch.end();
+        }
     }
 
     /**
@@ -282,8 +320,8 @@ public final class WorldRenderer implements Disposable {
      * <p>Time: O(n) average and worst case for n mobs and visited map layers and cells, plus drawing.<br>
      * Space: O(1) local state, plus map renderer scratch space.
      */
-    public int renderMinimap(WorldCamera camera, List<Mob> mobs, Mob player, List<AdjoiningRoom> rooms) {
-        return minimap.render(mapRenderer, shapes, camera, mobs, player, rooms);
+    public int renderMinimap(WorldCamera camera, GameSession session, List<AdjoiningRoom> rooms) {
+        return minimap.render(mapRenderer, shapes, camera, session.mobs(), session.player(), rooms, session.pacman());
     }
 
     /**

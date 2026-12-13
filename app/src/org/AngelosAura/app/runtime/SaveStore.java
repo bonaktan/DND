@@ -12,9 +12,13 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.MemoizationPuzzle;
+import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.SaveGame;
 import org.AngelosAura.app.game.SaveGame.Drop;
 import org.AngelosAura.app.game.SaveGame.InventoryState;
@@ -25,6 +29,7 @@ import org.AngelosAura.app.game.SaveGame.Stack;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
 import org.AngelosAura.app.game.content.TreeMazePuzzle;
 import org.AngelosAura.app.game.content.TreeMazePuzzle.Node;
+import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
 
 /**
  * Reads and atomically replaces the desktop game's single save slot.
@@ -35,7 +40,7 @@ import org.AngelosAura.app.game.content.TreeMazePuzzle.Node;
  * Space: O(n) average and worst case for parsed values and the decoded snapshot.
  */
 final class SaveStore {
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
     private final Path path;
 
     /** Uses the supplied save file within its own directory in O(n) time and space for a path of length n. */
@@ -77,7 +82,8 @@ final class SaveStore {
     /**
      * Reads the slot, validates the format version, and constructs an immutable snapshot.
      *
-     * <p>Checks field types and duplicate identifiers before the snapshot reaches the running game.
+     * <p>Checks field types and duplicate identifiers before the snapshot reaches the running game. Older saves can start timed runs in unexplored
+     * mazes. Visited mazes lack the history to qualify for a first-try reward.
      *
      * <p>Time: O(n) average and O(n²) worst case for n save bytes including hash lookups.<br>
      * Space: O(n) average and worst case for the parser and snapshot.
@@ -86,19 +92,29 @@ final class SaveStore {
         try {
             var root = new JsonReader().parse(Files.readString(path));
             int version = integer(field(root, "version"));
-            if (version != VERSION) {
+            boolean legacy = version == 1;
+            if (!legacy && version != VERSION) {
                 throw new IOException("Unsupported save version " + version);
             }
             var player = field(root, "player");
+            var maps = readRegistry(field(root, "maps"), SaveStore::readMap);
+            var visitedRoots = new HashSet<String>();
+            if (legacy) {
+                for (String id : maps.keySet()) {
+                    int separator = id.indexOf('/');
+                    visitedRoots.add(separator < 0 ? id : id.substring(0, separator));
+                }
+            }
             return new SaveGame(
                     new PlayerState(
                             string(field(player, "mapId")),
                             position(field(player, "position")),
                             position(field(player, "respawn")),
-                            integer(field(player, "health"))),
+                            integer(field(player, "health")),
+                            legacy ? 0 : integer(field(player, "earnedXp"))),
                     readInventory(field(root, "inventory")),
-                    readRegistry(field(root, "maps"), SaveStore::readMap),
-                    readRegistry(field(root, "mazes"), SaveStore::readMaze));
+                    maps,
+                    readRegistry(field(root, "mazes"), maze -> readMaze(maze, legacy, visitedRoots.contains(maze.name()))));
         } catch (SerializationException | IllegalArgumentException exception) {
             throw new IOException("Invalid save file", exception);
         }
@@ -113,7 +129,7 @@ final class SaveStore {
     private static void writeSnapshot(JsonWriter json, SaveGame save) throws IOException {
         json.object().set("version", VERSION);
         var player = save.player();
-        json.object("player").set("mapId", player.mapId()).set("health", player.health());
+        json.object("player").set("mapId", player.mapId()).set("health", player.health()).set("earnedXp", player.earnedXp());
         writePosition(json, "position", player.position());
         writePosition(json, "respawn", player.respawn());
         json.pop();
@@ -137,12 +153,34 @@ final class SaveStore {
             for (var skeleton : entry.getValue().skeletonHealth().entrySet()) {
                 json.object().set("x", skeleton.getKey().x()).set("y", skeleton.getKey().y()).set("health", skeleton.getValue()).pop();
             }
-            json.pop().pop();
+            json.pop();
+            var pacman = entry.getValue().pacman();
+            if (pacman != null) {
+                json.object("pacman").set("elapsedSeconds", pacman.elapsedSeconds()).set("completed", pacman.completed());
+                writeTiles(json, "collected", pacman.collected());
+                json.pop();
+            }
+            var memoization = entry.getValue().memoization();
+            if (memoization != null) {
+                json.object("memoization").set("seed", memoization.seed());
+                writeTiles(json, "doors", memoization.doorTiles());
+                json.array("unlocked");
+                for (int number : memoization.unlocked()) {
+                    json.value(number);
+                }
+                json.pop().pop();
+            }
+            json.pop();
         }
         json.pop().object("mazes");
         for (var entry : save.mazes().entrySet()) {
             var maze = entry.getValue();
-            json.object(entry.getKey()).set("solved", maze.solved()).set("target", maze.puzzle().target()).array("preorder");
+            json.object(entry.getKey())
+                    .set("solved", maze.solved())
+                    .set("clean", maze.progress().clean())
+                    .set("elapsedSeconds", maze.progress().elapsedSeconds())
+                    .set("target", maze.puzzle().target())
+                    .array("preorder");
             writeNode(json, maze.puzzle().root());
             json.pop().pop();
         }
@@ -157,6 +195,15 @@ final class SaveStore {
     /** Writes a named coordinate pair in O(1) time and space. */
     private static void writePosition(JsonWriter json, String name, PlayerSpawn position) throws IOException {
         json.array(name).value(position.x()).value(position.y()).pop();
+    }
+
+    /** Writes n tile pairs in O(n) average and worst-case time and O(1) auxiliary space. */
+    private static void writeTiles(JsonWriter json, String name, List<Tile> tiles) throws IOException {
+        json.array(name);
+        for (Tile tile : tiles) {
+            json.array().value(tile.x()).value(tile.y()).pop();
+        }
+        json.pop();
     }
 
     /**
@@ -209,7 +256,7 @@ final class SaveStore {
     }
 
     /**
-     * Reads ordered drops and associates skeleton health with spawn tiles.
+     * Reads ordered drops, hostile health by spawn tile, and optional puzzle progress.
      *
      * <p>Time: O(n) average and O(n²) worst case for n drops and skeletons.<br>
      * Space: O(n) average and worst case for both collections.
@@ -226,25 +273,75 @@ final class SaveStore {
                 throw new IllegalArgumentException("Duplicate saved skeleton spawn");
             }
         }
-        return new MapState(drops, skeletons);
+        var pacman = optionalField(map, "pacman");
+        var memoization = optionalField(map, "memoization");
+        return new MapState(drops, skeletons, pacman == null ? null : readPacman(pacman), memoization == null ? null : readMemoization(memoization));
+    }
+
+    /** Reads timed maze progress in O(n) time and space for n visited tiles. */
+    private static PacmanRun.Progress readPacman(JsonValue state) {
+        var collected = readTiles(field(state, "collected"));
+        var elapsed = field(state, "elapsedSeconds");
+        if (!elapsed.isNumber()) {
+            throw new IllegalArgumentException("Expected numeric Pacman elapsed time");
+        }
+        return new PacmanRun.Progress(collected, elapsed.asDouble(), bool(field(state, "completed")));
+    }
+
+    /** Reads a door layout seed and n unlocks and tile pairs in O(n) average time and space, plus duplicate validation. */
+    private static MemoizationPuzzle.Progress readMemoization(JsonValue state) {
+        var seed = field(state, "seed");
+        if (!seed.isLong()) {
+            throw new IllegalArgumentException("Expected an integer door puzzle seed");
+        }
+        var unlocked = new ArrayList<Integer>();
+        for (var number : array(field(state, "unlocked"))) {
+            unlocked.add(integer(number));
+        }
+        return new MemoizationPuzzle.Progress(seed.asLong(), readTiles(field(state, "doors")), unlocked);
+    }
+
+    /** Reads n integer tile pairs in O(n) average and worst-case time and space. */
+    private static List<Tile> readTiles(JsonValue values) {
+        var tiles = new ArrayList<Tile>();
+        for (var tile : array(values)) {
+            if (!tile.isArray() || tile.size != 2) {
+                throw new IllegalArgumentException("Expected a tile coordinate pair");
+            }
+            tiles.add(new Tile(integer(tile.child), integer(tile.last)));
+        }
+        return tiles;
     }
 
     /**
-     * Rebuilds a maze layout and reads its completion flag.
+     * Rebuilds a maze layout and reads its completion, timer, and reward eligibility.
      *
      * <p>Time: O(n) average and worst case for n tree entries.<br>
      * Space: O(n) average and worst case for the tree and temporary preorder list.
      */
-    private static MazeState readMaze(JsonValue maze) {
+    private static MazeState readMaze(JsonValue maze, boolean legacy, boolean visited) {
         var preorder = new ArrayList<Integer>();
         for (var node : array(field(maze, "preorder"))) {
             preorder.add(node.isNull() ? null : integer(node));
         }
-        var solved = field(maze, "solved");
-        if (!solved.isBoolean()) {
+        boolean solved = bool(field(maze, "solved"));
+        var puzzle = TreeMazePuzzle.fromPreorder(preorder, integer(field(maze, "target")));
+        if (legacy) {
+            return new MazeState(puzzle, new Progress(solved, !visited, 0));
+        }
+        var elapsed = field(maze, "elapsedSeconds");
+        if (!elapsed.isNumber()) {
+            throw new IllegalArgumentException("Expected numeric maze elapsed time");
+        }
+        return new MazeState(puzzle, new Progress(solved, bool(field(maze, "clean")), elapsed.asDouble()));
+    }
+
+    /** Requires a boolean field in O(1) average and worst-case time and space. */
+    private static boolean bool(JsonValue value) {
+        if (!value.isBoolean()) {
             throw new IllegalArgumentException("Expected boolean maze state");
         }
-        return new MazeState(TreeMazePuzzle.fromPreorder(preorder, integer(field(maze, "target"))), solved.asBoolean());
+        return value.asBoolean();
     }
 
     /** Reads the two fields of a stack in O(n) time for n object fields and O(1) auxiliary space. */
@@ -262,8 +359,17 @@ final class SaveStore {
 
     /** Finds a required, unique field in O(n) time for n object fields and O(1) auxiliary space. */
     private static JsonValue field(JsonValue object, String name) {
+        var result = optionalField(object, name);
+        if (result == null) {
+            throw new IllegalArgumentException("Missing save field " + name);
+        }
+        return result;
+    }
+
+    /** Finds an optional, unique field in O(n) time for n object fields and O(1) auxiliary space. */
+    private static JsonValue optionalField(JsonValue object, String name) {
+        JsonValue result = null;
         if (object.isObject()) {
-            JsonValue result = null;
             for (var child : object) {
                 if (name.equals(child.name())) {
                     if (result != null) {
@@ -272,11 +378,8 @@ final class SaveStore {
                     result = child;
                 }
             }
-            if (result != null) {
-                return result;
-            }
         }
-        throw new IllegalArgumentException("Missing save field " + name);
+        return result;
     }
 
     /** Requires an array in O(1) time and space. */

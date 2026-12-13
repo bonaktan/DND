@@ -8,7 +8,6 @@
     },
     "pacman": {
       "tmx": "map/pacman.tmx",
-      "showMinimap": false,
       "playerSpawn": { "x": 11, "y": 0 },
       "config": "map/pacman.json"
     },

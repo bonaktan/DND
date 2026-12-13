@@ -11,6 +11,7 @@ import org.AngelosAura.app.game.MapTeleport.Tile;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
 import org.AngelosAura.app.game.content.TreeMazePuzzle;
+import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
 
 /**
  * Captures the durable state of a run independently of the simulation and renderer.
@@ -56,18 +57,26 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
                 throw new IllegalArgumentException("The save is missing the maze layout for " + id);
             }
             map.drops().forEach(drop -> drop.stack().definition(restored));
-            if (!new HashSet<>(selection.skeletonPositions()).containsAll(map.skeletonHealth().keySet())) {
-                throw new IllegalArgumentException("A saved skeleton spawn is missing from " + id);
+            if (!new HashSet<>(selection.hostilePositions()).containsAll(map.skeletonHealth().keySet())) {
+                throw new IllegalArgumentException("A saved hostile spawn is missing from " + id);
+            }
+            if (map.pacman() != null && selection.pacman() == null) {
+                throw new IllegalArgumentException("The saved Pacman objectives are missing from " + id);
             }
         });
         return restored;
     }
 
-    /** Stores the active room, current origin, respawn origin, and health. */
-    public record PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health) {
-        /** Validates the player's identity, coordinates, and health in O(1) time and space. */
+    /** Stores the player's room, current and respawn origins, health, and earned XP. */
+    public record PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health, int earnedXp) {
+        /** Creates a player snapshot with no earned XP in O(1) time and space. */
+        public PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health) {
+            this(mapId, position, respawn, health, 0);
+        }
+
+        /** Validates the player's identity, coordinates, health, and earned XP in O(1) time and space. */
         public PlayerState {
-            if (mapId.isBlank() || !validPosition(position) || !validPosition(respawn) || health < 0) {
+            if (mapId.isBlank() || !validPosition(position) || !validPosition(respawn) || health < 0 || earnedXp < 0) {
                 throw new IllegalArgumentException("Invalid saved player state");
             }
         }
@@ -137,15 +146,25 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
     }
 
     /**
-     * Stores a room's ordered drops and the health of its skeletons, including defeated ones.
+     * Stores a room's ordered drops, hostile health, and optional puzzle progress.
      *
-     * <p>The spawn tile identifies a skeleton independently of its current position or index in the live mob list.
+     * <p>The spawn tile identifies a hostile independently of its current position or index in the live mob list.
      *
      * <p>Time: O(n) average and O(n²) worst case to copy n drops and skeleton entries.<br>
      * Space: O(n) average and worst case for the copies.
      */
-    public record MapState(List<Drop> drops, Map<Tile, Integer> skeletonHealth) {
-        /** Copies the room state and rejects negative skeleton health. */
+    public record MapState(List<Drop> drops, Map<Tile, Integer> skeletonHealth, PacmanRun.Progress pacman, MemoizationPuzzle.Progress memoization) {
+        /** Captures an untimed map in O(n) space and average time for n drops and hostiles, plus worst-case hash costs. */
+        public MapState(List<Drop> drops, Map<Tile, Integer> skeletonHealth) {
+            this(drops, skeletonHealth, null, null);
+        }
+
+        /** Captures timed maze progress in O(n) average time and space for n drops and hostiles, plus worst-case hash costs. */
+        public MapState(List<Drop> drops, Map<Tile, Integer> skeletonHealth, PacmanRun.Progress pacman) {
+            this(drops, skeletonHealth, pacman, null);
+        }
+
+        /** Copies the room state and rejects negative hostile health. */
         public MapState {
             drops = List.copyOf(drops);
             skeletonHealth = Map.copyOf(skeletonHealth);
@@ -155,11 +174,22 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
         }
     }
 
-    /** Holds an immutable maze layout and its completion flag. */
-    public record MazeState(TreeMazePuzzle puzzle, boolean solved) {
-        /** Requires a maze layout in O(1) time and space. */
+    /** Holds an immutable maze layout and its progress snapshot. */
+    public record MazeState(TreeMazePuzzle puzzle, Progress progress) {
+        /** Records a layout and completion flag before any timed play in O(1) time and space. */
+        public MazeState(TreeMazePuzzle puzzle, boolean solved) {
+            this(puzzle, new Progress(solved, true, 0));
+        }
+
+        /** Requires a maze layout and progress snapshot in O(1) time and space. */
         public MazeState {
             Objects.requireNonNull(puzzle);
+            Objects.requireNonNull(progress);
+        }
+
+        /** Returns the saved completion flag in O(1) time and space. */
+        public boolean solved() {
+            return progress.solved();
         }
     }
 

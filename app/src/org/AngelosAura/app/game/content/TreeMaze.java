@@ -19,11 +19,14 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
     public static final int TILE_SIZE = 24;
     public static final Tile ENTRY = new Tile(11, 24);
     public static final Tile END_SIGN = new Tile(27, 25);
+    static final double TARGET_RADIUS = 1.5;
 
     private static final int APPROACH_BOTTOM = 23;
     private static final int PATH_WIDTH = 4;
     private static final int LEFT_BOTTOM = 37;
     private static final int RIGHT_BOTTOM = 9;
+    private static final int STEM_START = 20;
+    private static final int STEM_END = 25;
     private static final int WEST_CROSSING = 10;
     private static final int EAST_CROSSING = 38;
     private static final Tile FORK_SIGN = new Tile(22, 25);
@@ -79,17 +82,55 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
             return false;
         }
         if (y >= APPROACH_BOTTOM && y < APPROACH_BOTTOM + PATH_WIDTH) {
-            return x <= (hasChildren() ? 24 : 28);
+            return x < (hasChildren() ? STEM_END : 29);
         }
         if (hasLeft && y >= APPROACH_BOTTOM + PATH_WIDTH && y < LEFT_BOTTOM) {
-            return x >= 20 && x <= 24;
+            return x >= STEM_START && x < STEM_END;
         }
         if (hasRight && y >= RIGHT_BOTTOM + PATH_WIDTH && y < APPROACH_BOTTOM) {
-            return x >= 20 && x <= 24;
+            return x >= STEM_START && x < STEM_END;
         }
-        return x >= 20
+        return x >= STEM_START
                 && ((hasLeft && y >= LEFT_BOTTOM && y < LEFT_BOTTOM + PATH_WIDTH)
                         || (hasRight && y >= RIGHT_BOTTOM && y < RIGHT_BOTTOM + PATH_WIDTH));
+    }
+
+    /**
+     * Reports when the player's center has moved a tile into the wrong side of a fork.
+     *
+     * <p>The tile of clearance keeps small adjustments along the shared approach from counting as a turn.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    boolean tookWrongArm(float x, float y, boolean targetLeft) {
+        float centerY = y + 0.5f;
+        return x + 0.5f >= STEM_START
+                && (targetLeft ? hasRight && centerY <= APPROACH_BOTTOM - 1 : hasLeft && centerY >= APPROACH_BOTTOM + PATH_WIDTH + 1);
+    }
+
+    /**
+     * Estimates the shortest point-player distance from the standard entrance to the target's reach radius.
+     *
+     * <p>The route cuts each bend at the two inside corners of the stem. Across a seam, the previous arm and next approach form a single straight
+     * corridor, so consecutive turns can share a lane or need a diagonal across it. The estimate ignores the collision footprint and turning inertia.
+     *
+     * <p>Time: O(d) average and worst case for d turns.<br>
+     * Space: O(1) average and worst case beyond the turn sequence.
+     */
+    static double minimumTravelDistance(String turns) {
+        double x = ENTRY.x() + 0.5;
+        double y = ENTRY.y() + 0.5;
+        double distance = 0;
+        for (int index = 0; index < turns.length(); index++) {
+            boolean left = turns.charAt(index) == 'L';
+            int approachEdge = left ? APPROACH_BOTTOM + PATH_WIDTH : APPROACH_BOTTOM;
+            int armEdge = left ? LEFT_BOTTOM : RIGHT_BOTTOM + PATH_WIDTH;
+            distance += Math.hypot(STEM_START - x, approachEdge - y) + Math.hypot(STEM_END - STEM_START, armEdge - approachEdge);
+            x = STEM_END + (WEST_CROSSING + 1 - EAST_CROSSING);
+            y = left ? APPROACH_BOTTOM : APPROACH_BOTTOM + PATH_WIDTH;
+        }
+        return Math.hypot(END_SIGN.x() + 0.5 - x, END_SIGN.y() + 0.5 - y) + distance - TARGET_RADIUS;
     }
 
     /** Returns whether the player is near the junction where skeletons can pursue. */

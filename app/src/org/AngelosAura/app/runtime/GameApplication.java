@@ -16,7 +16,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
 import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
@@ -24,17 +23,21 @@ import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.MapGeometry;
 import org.AngelosAura.app.game.MapTeleport;
+import org.AngelosAura.app.game.MemoizationPuzzle;
 import org.AngelosAura.app.game.SaveGame;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.TreeMaze;
 import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
+import org.AngelosAura.app.game.content.TreeMazeRun;
+import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
 import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.ui.InventoryHud;
 import org.AngelosAura.app.presentation.ui.MazePuzzleHud;
+import org.AngelosAura.app.presentation.ui.MemoizationHud;
 import org.AngelosAura.app.presentation.ui.MenuHud;
 import org.AngelosAura.app.presentation.world.MazeSeam;
 import org.AngelosAura.app.presentation.world.WorldCamera;
@@ -52,6 +55,7 @@ import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
  */
 public final class GameApplication extends ApplicationAdapter {
     private static final EventType FRAME_EVENT_TYPE = EventType.getEventType(FrameEvent.class);
+    private static final float MAZE_REWARD_SECONDS = 3f;
 
     private final DesktopWindow desktopWindow;
     private final GameAssets assets;
@@ -64,7 +68,7 @@ public final class GameApplication extends ApplicationAdapter {
     private final ForkJoinPool simulationWorkers = new ForkJoinPool(2);
     private final Map<String, GameSession> sessions = new HashMap<>();
     private final Map<String, MapState> pendingMapStates = new HashMap<>();
-    private final Set<String> solvedMazes = new HashSet<>();
+    private final Map<String, TreeMazeRun> mazeRuns = new HashMap<>();
     private final Map<MazeRendererKey, LoadedMap> mazeRenderers = new HashMap<>();
     private TeleportFade teleportFade = new TeleportFade();
     private GameMenus menus;
@@ -78,7 +82,14 @@ public final class GameApplication extends ApplicationAdapter {
     private GameSession gameSession;
     private GameAssets activeAssets;
     private Section activeMazeSection;
+    private TreeMazeRun activeMazeRun;
     private MazePuzzleHud mazePuzzleHud;
+    private MemoizationHud memoizationHud;
+    private final StringBuilder doorGuess = new StringBuilder(MemoizationPuzzle.MAX_DIGITS);
+    private int openDoor;
+    private boolean incorrectDoorGuess;
+    private int mazeRewardOrbs;
+    private float mazeRewardRemaining;
     private WorldCamera camera;
     private DebugPopups debugPopups;
     private ShapeRenderer fadeOverlay;
@@ -105,7 +116,7 @@ public final class GameApplication extends ApplicationAdapter {
      */
     @Override
     public void create() {
-        textures = new GameTextures(assets.items());
+        textures = new GameTextures(assets.items(), assetsRoot);
         inventoryHud = new InventoryHud(assetsRoot.resolve("UI"), textures);
         menus = new GameMenus(List.copyOf(assets.maps().keySet()), assets.mapId());
         menus.setSaveAvailable(saveStore.exists());
@@ -119,7 +130,8 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Opens the requested map and restores or creates its simulation session.
      *
-     * <p>Applies saved state before publishing a new run. Within the same maze it translates the player and camera by the same tile offset.
+     * <p>Applies saved state before publishing a new run. Within the same maze it translates the player and camera by the same tile offset and shares
+     * one timer and reward state across all rooms.
      *
      * <p>Time: O(1) average and O(n) worst-case session lookup for n visited maps, plus map loading, placement, and recovery of saved entries.<br>
      * Space: O(n) for retained sessions and pending snapshots, plus their contents and the renderer resources.
@@ -181,16 +193,12 @@ public final class GameApplication extends ApplicationAdapter {
             if (startRun) {
                 sessions.clear();
                 pendingMapStates.clear();
-                solvedMazes.clear();
+                mazeRuns.clear();
                 if (save != null) {
                     pendingMapStates.putAll(save.maps());
-                    save.mazes()
-                            .forEach((root, maze) -> {
-                                if (maze.solved()) {
-                                    solvedMazes.add(root);
-                                }
-                            });
+                    save.mazes().forEach((root, maze) -> mazeRuns.put(root, new TreeMazeRun(maze.progress())));
                 }
+                mazeRewardRemaining = 0f;
                 teleportFade = new TeleportFade();
             } else if (activeMazeSection != null && !gameSession.hasPersistentMapState()) {
                 sessions.remove(activeAssets.mapId());
@@ -202,9 +210,14 @@ public final class GameApplication extends ApplicationAdapter {
             sessions.put(id, session);
             activeAssets = mapAssets;
             activeMazeSection = mazeSection;
+            activeMazeRun = generated ? mazeRuns.computeIfAbsent(mapAssets.mazeRootId(), root -> new TreeMazeRun(Progress.NEW)) : null;
+            if (activeMazeRun != null) {
+                activeMazeRun.advance(mazeSection, session.player().x(), session.player().y(), 0f);
+            }
             adjoiningRooms = neighbors;
             gameSession = session;
             camera = nextCamera;
+            openDoor = 0;
         } catch (RuntimeException exception) {
             if (!generated) {
                 renderer.dispose();
@@ -314,7 +327,7 @@ public final class GameApplication extends ApplicationAdapter {
      * Advances and draws one desktop frame.
      *
      * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, map-enabled minimap, HUD,
-     * diagnostics, and fade. Reads maze completion from the simulation and records phase durations in rolling timing windows.
+     * diagnostics, and fade. A door scroll consumes gameplay input while visible. Records phase durations in rolling timing windows.
      *
      * <p>Time: Frame cost follows simulation and rendering. Each timing append is amortized O(1) and O(n) worst case for n buffered samples.<br>
      * Space: O(n) for timing window capacity, plus the simulation and render resources.
@@ -333,7 +346,9 @@ public final class GameApplication extends ApplicationAdapter {
                 frameEvent.startFrame(now);
             }
         }
-        updateMenuInput();
+        if (openDoor == 0) {
+            updateMenuInput();
+        }
         if (menus.screen() == GameMenus.Screen.MAIN) {
             Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -352,7 +367,7 @@ public final class GameApplication extends ApplicationAdapter {
                 openMap(activeAssets.forMap(destination.targetMap()), destination, null);
                 teleportFade.arrived(System.nanoTime());
             }
-        } else {
+        } else if (!updateDoorInput()) {
             updateGameplayInput();
             updateSimulation(dt);
         }
@@ -363,14 +378,27 @@ public final class GameApplication extends ApplicationAdapter {
             camera.follow(player.x(), player.y(), dt);
         }
         worldRenderer.render(camera, gameSession, adjoiningRooms);
-        int minimapHeight = activeAssets.showsMinimap() ? worldRenderer.renderMinimap(camera, gameSession.mobs(), player, adjoiningRooms) : 0;
+        int minimapHeight = activeAssets.showsMinimap() ? worldRenderer.renderMinimap(camera, gameSession, adjoiningRooms) : 0;
         inventoryHud.render(gameSession.inventory(), player);
-        if (activeMazeSection != null) {
-            String root = activeAssets.mazeRootId();
+        var pacman = gameSession.pacman();
+        if (activeMazeSection != null || pacman != null) {
             if (mazePuzzleHud == null) {
-                mazePuzzleHud = new MazePuzzleHud();
+                mazePuzzleHud = new MazePuzzleHud(textures);
             }
-            mazePuzzleHud.render(camera, activeMazeSection, solvedMazes.contains(root), adjoiningRooms);
+            if (pacman != null) {
+                mazePuzzleHud.renderPacman(pacman);
+            } else {
+                mazePuzzleHud.render(camera, activeMazeSection, activeMazeRun.snapshot(), adjoiningRooms);
+            }
+        }
+        var memoization = gameSession.memoization();
+        if (memoization != null) {
+            if (memoizationHud == null) {
+                memoizationHud = new MemoizationHud(textures);
+            }
+            if (openDoor == 0) {
+                memoizationHud.renderWorld(camera, memoization, gameSession.nearbyMemoizationDoor());
+            }
         }
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
@@ -404,12 +432,67 @@ public final class GameApplication extends ApplicationAdapter {
         if (teleportFade.opacity() > 0f) {
             renderTeleportFade();
         }
+        if (mazeRewardRemaining > 0f) {
+            mazePuzzleHud.renderReward(mazeRewardOrbs);
+        }
+        if (openDoor != 0) {
+            memoizationHud.renderScroll(memoization, openDoor, doorGuess.toString(), incorrectDoorGuess);
+        }
         if (menus.screen() == GameMenus.Screen.PAUSED) {
             menuHud.render("Paused", menus.entries(), menus.selected(), true, menuStatus);
         }
         if (frameEvent != null) {
             frameEvent.finishCallback(simulationStart, renderStart, renderEnd, worldRenderer.terrainDrawCalls(), showPerformance);
         }
+    }
+
+    /**
+     * Opens a nearby scroll or gives its password field exclusive gameplay input for the frame.
+     *
+     * <p>Accepts both digit rows, limits the edit buffer to six digits, and leaves the scroll open to confirm a successful unlock.
+     *
+     * <p>Time: O(d) average and worst case when checking d doors, plus terrain queries. Modal input takes O(1) with the fixed key count and buffer.
+     * <br>
+     * Space: O(1) beyond the door puzzle state.
+     */
+    private boolean updateDoorInput() {
+        boolean interact = Gdx.input.isKeyJustPressed(Input.Keys.E);
+        if (openDoor == 0) {
+            if (interact) {
+                openDoor = gameSession.nearbyMemoizationDoor();
+                doorGuess.setLength(0);
+                incorrectDoorGuess = false;
+            }
+            return openDoor != 0;
+        }
+        if (interact || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            openDoor = 0;
+            return true;
+        }
+
+        boolean confirm = Gdx.input.isKeyJustPressed(Input.Keys.ENTER) || Gdx.input.isKeyJustPressed(Input.Keys.NUMPAD_ENTER);
+        var puzzle = gameSession.memoization();
+        if (puzzle.rememberedAnswer(openDoor) != null) {
+            if (confirm) {
+                openDoor = 0;
+            }
+            return true;
+        }
+
+        if (Gdx.input.isKeyJustPressed(Input.Keys.BACKSPACE) && !doorGuess.isEmpty()) {
+            doorGuess.deleteCharAt(doorGuess.length() - 1);
+            incorrectDoorGuess = false;
+        }
+        for (int digit = 0; digit <= 9 && doorGuess.length() < MemoizationPuzzle.MAX_DIGITS; digit++) {
+            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_0 + digit) || Gdx.input.isKeyJustPressed(Input.Keys.NUMPAD_0 + digit)) {
+                doorGuess.append(digit);
+                incorrectDoorGuess = false;
+            }
+        }
+        if (confirm && !doorGuess.isEmpty()) {
+            incorrectDoorGuess = !puzzle.submit(openDoor, Integer.parseInt(doorGuess.toString()));
+        }
+        return true;
     }
 
     /**
@@ -464,7 +547,7 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Saves the paused run once its map transition has finished.
      *
-     * <p>Merges live room snapshots with saved rooms that have yet to be visited since loading.
+     * <p>Merges live room snapshots with saved rooms that have yet to be visited since loading, and records each maze's reward progress.
      *
      * <p>Time: O(n) average and O(n²) worst case for n saved entries, plus file I/O.<br>
      * Space: O(n) average and worst case for the snapshot.
@@ -482,7 +565,8 @@ public final class GameApplication extends ApplicationAdapter {
                     .maps()
                     .forEach((id, definition) -> {
                         if (definition.mazePuzzle() != null) {
-                            mazes.put(id, new MazeState(definition.mazePuzzle(), solvedMazes.contains(id)));
+                            var run = mazeRuns.get(id);
+                            mazes.put(id, new MazeState(definition.mazePuzzle(), run == null ? Progress.NEW : run.snapshot()));
                         }
                     });
             saveStore.write(new SaveGame(gameSession.savePlayer(activeAssets.mapId()), gameSession.inventory().saveState(), maps, mazes));
@@ -617,12 +701,14 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Advances the simulation and resolves teleports using the current run's catalog.
      *
-     * <p>Checks the maze goal after movement so the target sign can mark the puzzle solved and start the map transition in the same step.
+     * <p>Tracks the tree maze's branch choices and shows each timed maze's one-time reward when the player reaches its exit.
      *
-     * <p>Time: O(1) average and worst case to sample inputs, plus simulation, destination lookup, and any transition work.<br>
-     * Space: O(1) for input state, plus simulation and transition resources.
+     * <p>Time: O(1) average and worst case to sample inputs and track a turn, plus simulation, destination lookup, and O(d) work for a maze reward
+     * with d turns.<br>
+     * Space: O(1) for input state, plus simulation and transition resources and O(d) for a completed route.
      */
     private void updateSimulation(float dt) {
+        mazeRewardRemaining = Math.max(0f, mazeRewardRemaining - dt);
         int dx = 0;
         int dy = 0;
         if (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT)) {
@@ -638,11 +724,25 @@ public final class GameApplication extends ApplicationAdapter {
             dy--;
         }
         gameSession.update(dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
+        var pacman = gameSession.pacman();
+        boolean pacmanBonusPending = pacman != null && !pacman.completed();
         var teleport = gameSession.takeTeleport();
+        if (pacmanBonusPending && pacman.completed()) {
+            mazeRewardOrbs = pacman.timeBonus();
+            mazeRewardRemaining = MAZE_REWARD_SECONDS;
+        }
         var player = gameSession.player();
-        if (teleport == null && activeMazeSection != null && activeMazeSection.reachedTarget(player.x(), player.y())) {
-            solvedMazes.add(activeAssets.mazeRootId());
-            teleport = activeAssets.mazeCompletionTeleport();
+        if (activeMazeRun != null) {
+            activeMazeRun.advance(activeMazeSection, player.x(), player.y(), dt);
+            if (teleport == null && activeMazeSection.reachedTarget(player.x(), player.y())) {
+                if (!activeMazeRun.snapshot().solved()) {
+                    var puzzle = activeAssets.maps().get(activeAssets.mazeRootId()).mazePuzzle();
+                    mazeRewardOrbs = activeMazeRun.complete(puzzle, tuning);
+                    gameSession.collectExperienceOrbs(mazeRewardOrbs);
+                    mazeRewardRemaining = MAZE_REWARD_SECONDS;
+                }
+                teleport = activeAssets.mazeCompletionTeleport();
+            }
         }
         if (teleport != null) {
             var destination = activeAssets.forMap(teleport.targetMap());
@@ -682,6 +782,9 @@ public final class GameApplication extends ApplicationAdapter {
         inventoryHud.dispose();
         if (mazePuzzleHud != null) {
             mazePuzzleHud.dispose();
+        }
+        if (memoizationHud != null) {
+            memoizationHud.dispose();
         }
         textures.dispose();
         if (debugPopups != null) {

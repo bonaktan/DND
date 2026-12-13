@@ -107,7 +107,17 @@ belong to the map where they appeared.
 The Village door uses tiles `(32, 4)` and `(33, 4)` to enter the tree maze. The
 maze's optional `completionTeleport` in `game.json` uses `targetMap`, `targetX`,
 and `targetY` to send the player to Pacman when they approach the matching sign.
-Pacman's center tile at `(25, 14)` leads to Memoization.
+Pacman's center tile at `(25, 14)` leads to Memoization after all five checkpoints.
+Its `pacman` config sets five `checkpoints`, four ordered `chaserSpawns`, the
+`skeletonTexture`, and `parSeconds` for the time bonus. The chaser spawn order
+assigns Dijkstra, A*, breadth-first search, and greedy best-first search. The
+configured cat patrols are hostile on maps with these rules. Checkpoints and
+the exit must be reachable from the player spawn.
+
+In Memoization, mark the visible tile layer containing the puzzle doors with
+the Boolean `memoizationDoors` property. Occupied cells on the layer become
+interactive doors, numbered left to right. The scroll artwork is the existing
+`Scroll.ase` in the imported artwork directory.
 [Village triggers](map/village-teleports.json) · [Maze exit](game.json) · [Pacman trigger](map/pacman.json)
 
 The same map config can set a `skeleton` with `x` and `y` tile coordinates

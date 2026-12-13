@@ -136,6 +136,12 @@ public final class Cat extends Mob {
         return route.remaining();
     }
 
+    /** Restarts the patrol after repositioning in O(1) average and worst-case time and space. */
+    public void resetPatrol() {
+        route = null;
+        nextCheckpoint = 1;
+    }
+
     /**
      * Advances the cat along successive segments toward its next destination.
      *

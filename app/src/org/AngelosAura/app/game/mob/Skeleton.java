@@ -2,6 +2,7 @@ package org.AngelosAura.app.game.mob;
 
 import java.util.List;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.Navigation.Search;
 
 /**
  * Pursues the player with direct steering and collision-aware detours.
@@ -13,13 +14,28 @@ import org.AngelosAura.app.game.Mob;
  */
 public final class Skeleton extends Mob {
     private static final float SPEED = 2.5f;
+    private final Search search;
+    private final float replanInterval;
+    private float replanRemaining;
 
     private Waypoint goal;
     private Route route;
 
-    /** Creates a full-health skeleton at the supplied origin. */
+    /** Creates a full-health skeleton with Dijkstra detours in O(1) time and space. */
     public Skeleton(float x, float y) {
+        this(x, y, Search.DIJKSTRA, 0f);
+    }
+
+    /** Creates a full-health skeleton with the selected detour search in O(1) time and space. */
+    public Skeleton(float x, float y, Search search) {
+        this(x, y, search, 0.2f);
+    }
+
+    /** Sets the route strategy and detour refresh interval in O(1) time and space. */
+    private Skeleton(float x, float y, Search search, float replanInterval) {
         super(x, y, new Stats(60, 0));
+        this.search = search;
+        this.replanInterval = replanInterval;
     }
 
     /** Leaves movement to the session's combat step so the chase uses updated player coordinates. */
@@ -46,19 +62,22 @@ public final class Skeleton extends Mob {
     public void clearChase() {
         goal = null;
         route = null;
+        replanRemaining = 0f;
     }
 
     /**
      * Moves toward the target, planning a detour if terrain blocks the approach.
      *
-     * <p>Keeps a route for the same target tile and replans if the tile changes or a segment is blocked. A clear direct approach stops at melee
-     * distance. If a detour cannot bring the skeleton closer, its ordinary movement sweep can still approach or slide along the obstruction.
+     * <p>Keeps a route for the same target tile and replans if the tile changes or a segment is blocked. Pacman pursuers limit detour refreshes to
+     * one every fifth of a second while following a valid route. A clear direct approach stops at melee distance. If a detour cannot bring the
+     * skeleton closer, its ordinary movement sweep can still approach or slide along the obstruction.
      *
      * <p>Time: O(s) average and worst case for s attempted route segments, plus collision queries and an O(n log n) worst-case search for n tiles
      * when replanning.<br>
      * Space: O(r) for r retained waypoints, and O(n) scratch while searching.
      */
     public void chase(Mob target, float seconds, float stopDistance) {
+        replanRemaining = Math.max(0f, replanRemaining - seconds);
         float dx = target.x() - x();
         float dy = target.y() - y();
         float distance = (float) Math.hypot(dx, dy);
@@ -76,9 +95,10 @@ public final class Skeleton extends Mob {
             var nextGoal = routeTarget(target.x(), target.y());
             if (nextGoal == null) {
                 clearChase();
-            } else if (!nextGoal.equals(goal)) {
+            } else if (!nextGoal.equals(goal) && (replanRemaining == 0f || route == null || !route.hasNext())) {
                 goal = nextGoal;
-                route = new Route(findRoute(goal, false));
+                route = new Route(findRoute(goal, search));
+                replanRemaining = replanInterval;
             }
             if (route != null && route.hasNext()) {
                 if (route.advance(budget) < 0f) {

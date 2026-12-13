@@ -24,6 +24,8 @@ import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
  */
 public final class GameTextures implements Disposable {
     private final Map<String, ItemArtwork> artwork;
+    private final Path experienceOrb;
+    private final Path memoizationScroll;
     private final Map<Path, TextureAssets> textures = new HashMap<>();
     private final Map<List<TextureFrame>, TextureAssets> animations = new HashMap<>();
     private final Map<MazeTexture, TextureAssets> mazeTextures = new HashMap<>();
@@ -44,8 +46,20 @@ public final class GameTextures implements Disposable {
      * <p>Time: O(n) average and O(n^2) worst-case hash bound for n items.<br>
      * Space: O(n) for the snapshot.
      */
-    public GameTextures(Map<String, ItemArtwork> artwork) {
+    public GameTextures(Map<String, ItemArtwork> artwork, Path assetsRoot) {
         this.artwork = Map.copyOf(artwork);
+        experienceOrb = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/exp orb.ase");
+        memoizationScroll = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/Scroll.ase");
+    }
+
+    /** Returns the shared orb sprite in O(1) average cache lookup time and O(1) space, plus loading on a miss. */
+    public Texture experienceOrb() {
+        return load(experienceOrb).current();
+    }
+
+    /** Returns the authored scroll in O(1) average cache lookup time and O(1) space, plus loading on a miss. */
+    public Texture memoizationScroll() {
+        return load(memoizationScroll).first();
     }
 
     /** Resolves the inventory artwork for the item and returns its current frame. */

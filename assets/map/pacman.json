@@ -2,6 +2,23 @@
   "teleports": [
     { "x": 25, "y": 14, "targetMap": "memoization", "targetX": 20, "targetY": 2 }
   ],
+  "pacman": {
+    "skeletonTexture": "Characters & NPC Mobs/Skeleton Idle.png",
+    "parSeconds": 50,
+    "checkpoints": [
+      { "x": 1, "y": 2 },
+      { "x": 5, "y": 23 },
+      { "x": 43, "y": 26 },
+      { "x": 49, "y": 8 },
+      { "x": 34, "y": 6 }
+    ],
+    "chaserSpawns": [
+      { "x": 23, "y": 14 },
+      { "x": 24, "y": 14 },
+      { "x": 26, "y": 14 },
+      { "x": 27, "y": 14 }
+    ]
+  },
   "catPatrols": [
     [
       { "x": 16, "y": 12 },
