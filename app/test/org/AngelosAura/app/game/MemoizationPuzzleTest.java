@@ -3,7 +3,6 @@ package org.AngelosAura.app.game;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -49,10 +48,10 @@ final class MemoizationPuzzleTest {
                     }
                     int answer = solve(door, answers);
                     assertTrue(answer >= 0 && answer <= 999_999);
-                    assertNull(puzzle.rememberedAnswer(door.number()));
+                    assertFalse(puzzle.isUnlocked(door.number()));
                     assertFalse(puzzle.submit(door.number(), answer == 999_999 ? answer - 1 : answer + 1));
                     assertTrue(puzzle.submit(door.number(), answer));
-                    assertEquals(answer, puzzle.rememberedAnswer(door.number()));
+                    assertTrue(puzzle.isUnlocked(door.number()));
                     answers.put(door.number(), answer);
                 }
                 assertNotEquals(before, answers.size(), "Each pass must solve a remaining door");
@@ -88,7 +87,7 @@ final class MemoizationPuzzleTest {
         restored.restorePlayer(session.savePlayer("village"));
         assertEquals(puzzle.doors(), restored.memoization().doors());
         assertEquals(1, restored.memoization().unlockedCount());
-        assertEquals(answer, restored.memoization().rememberedAnswer(base.number()));
+        assertTrue(restored.memoization().isUnlocked(base.number()));
         assertEquals(base.number(), restored.nearbyMemoizationDoor());
     }
 

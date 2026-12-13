@@ -125,6 +125,33 @@ public class Inventory {
         return false;
     }
 
+    /**
+     * Updates a quest-item stack, returning false when a new stack needs a free slot.
+     *
+     * <p>Matches the item by ID so a restored stack stays in its original slot. Zero removes the stack.
+     *
+     * <p>Time: O(n) average and worst case for n inventory slots.<br>
+     * Space: O(1) average and worst case.
+     */
+    boolean setQuestItemCount(String id, int count) {
+        for (int i = 0; i < items.length; i++) {
+            if (id.equals(items[i].id())) {
+                if (count == 0) {
+                    items[i] = EMPTY_SLOT;
+                } else {
+                    items[i].qty = count;
+                }
+                return true;
+            }
+        }
+        if (count == 0) {
+            return true;
+        }
+        var item = new Item(id, false);
+        item.qty = count;
+        return addItem(item);
+    }
+
     /** Sets the selected index after validating a one-based slot number. */
     public void selectItem(int requestedSlot) {
         if (requestedSlot < 1 || requestedSlot > items.length) {

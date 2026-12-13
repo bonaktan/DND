@@ -14,13 +14,13 @@ Press **Shift+F4** to toggle a map inset showing each mob's remaining route, cur
 
 Enter the tree maze through the Village door at `(32, 4)` or `(33, 4)`. Read the target at the top of the screen and compare it with the number at each junction. Take the upper path for a smaller target and the lower path for a larger one. The matching number is at a dead end, four to ten turns from the entrance. Approach it to teleport to Pacman.
 
-Reach the target on your first try to collect up to **10 XP orbs**, worth **1 XP** each. Faster runs earn more orbs based on the estimated travel time for that maze's route. Taking a wrong branch forfeits the reward, even if you turn back before the next room. The timer pauses with the game and continues from your saved time when you load.
+Take the correct path on your first try at a junction to spawn XP orbs on the approach to the next junction or target sign. Walk over them to collect them. The first correct choice drops **1 XP**, and each consecutive correct choice adds one more orb to the next drop. A wrong turn resets the streak. Finishing awards up to **10 bonus XP** based on your time. The benchmark adds one second per decision to the theoretical shortest traversal at the current movement settings. The timer pauses with the game, and saves keep the timer, streak, and uncollected orbs.
 
 ### Pacman
 
-Start Pacman with **240 level XP**. Brushing an orb costs **1 XP**. Collect the **five Emerald Keys** marked in gold on the minimap, then return to the center exit at `(25, 14)` to enter Memoization. Keep the XP you have left and earn up to **10 bonus XP** based on your time. The timer, keys, and orb history survive saves and respawns.
+Start Pacman with **240 level XP**. Brushing an orb costs **1 XP**. Collect the **five Emerald Keys** marked in gold on the minimap to open the gate into the center box. The keys stack in an inventory slot and are used when you finish. If you die, the gate closes and the keys you were carrying respawn in random reachable locations. Keys still on the ground stay where they are. Step onto the center exit at `(25, 14)` to enter Memoization. Keep the XP you have left and earn up to **10 bonus XP** based on your time. The timer, keys, and orb history survive saves. The timer and orb history also carry through respawns.
 
-The three rovers attack when you get close. Four skeletons start in the center and pursue you using Dijkstra, A*, breadth-first search, and greedy best-first search.
+Three skeletons patrol the maze, chase and attack when they spot you nearby, and return to their patrols when you get away. Four skeletons start in the center and pursue you using Dijkstra, A*, breadth-first search, and greedy best-first search. Two aim ahead in your direction of travel and switch to direct pursuit up close. Defeated center chasers respawn after five seconds.
 
 ### Memoization
 

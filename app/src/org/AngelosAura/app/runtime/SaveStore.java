@@ -12,7 +12,6 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -40,7 +39,7 @@ import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
  * Space: O(n) average and worst case for parsed values and the decoded snapshot.
  */
 final class SaveStore {
-    private static final int VERSION = 2;
+    private static final int VERSION = 4;
     private final Path path;
 
     /** Uses the supplied save file within its own directory in O(n) time and space for a path of length n. */
@@ -82,8 +81,7 @@ final class SaveStore {
     /**
      * Reads the slot, validates the format version, and constructs an immutable snapshot.
      *
-     * <p>Checks field types and duplicate identifiers before the snapshot reaches the running game. Older saves can start timed runs in unexplored
-     * mazes. Visited mazes lack the history to qualify for a first-try reward.
+     * <p>Checks field types and duplicate identifiers before the snapshot reaches the running game. Older saves start with an empty pickup history.
      *
      * <p>Time: O(n) average and O(n²) worst case for n save bytes including hash lookups.<br>
      * Space: O(n) average and worst case for the parser and snapshot.
@@ -93,18 +91,11 @@ final class SaveStore {
             var root = new JsonReader().parse(Files.readString(path));
             int version = integer(field(root, "version"));
             boolean legacy = version == 1;
-            if (!legacy && version != VERSION) {
+            if (version < 1 || version > VERSION) {
                 throw new IOException("Unsupported save version " + version);
             }
             var player = field(root, "player");
             var maps = readRegistry(field(root, "maps"), SaveStore::readMap);
-            var visitedRoots = new HashSet<String>();
-            if (legacy) {
-                for (String id : maps.keySet()) {
-                    int separator = id.indexOf('/');
-                    visitedRoots.add(separator < 0 ? id : id.substring(0, separator));
-                }
-            }
             return new SaveGame(
                     new PlayerState(
                             string(field(player, "mapId")),
@@ -114,7 +105,7 @@ final class SaveStore {
                             legacy ? 0 : integer(field(player, "earnedXp"))),
                     readInventory(field(root, "inventory")),
                     maps,
-                    readRegistry(field(root, "mazes"), maze -> readMaze(maze, legacy, visitedRoots.contains(maze.name()))));
+                    readRegistry(field(root, "mazes"), maze -> readMaze(maze, version)));
         } catch (SerializationException | IllegalArgumentException exception) {
             throw new IOException("Invalid save file", exception);
         }
@@ -158,6 +149,8 @@ final class SaveStore {
             if (pacman != null) {
                 json.object("pacman").set("elapsedSeconds", pacman.elapsedSeconds()).set("completed", pacman.completed());
                 writeTiles(json, "collected", pacman.collected());
+                writeTiles(json, "keySpawns", pacman.keySpawns());
+                writeTiles(json, "carriedKeys", pacman.carriedKeys());
                 json.pop();
             }
             var memoization = entry.getValue().memoization();
@@ -177,11 +170,15 @@ final class SaveStore {
             var maze = entry.getValue();
             json.object(entry.getKey())
                     .set("solved", maze.solved())
-                    .set("clean", maze.progress().clean())
                     .set("elapsedSeconds", maze.progress().elapsedSeconds())
+                    .set("streak", maze.progress().streak())
                     .set("target", maze.puzzle().target())
                     .array("preorder");
             writeNode(json, maze.puzzle().root());
+            json.pop().array("pickups");
+            for (int xp : maze.progress().pickups()) {
+                json.value(xp);
+            }
             json.pop().pop();
         }
         json.pop().pop();
@@ -278,14 +275,24 @@ final class SaveStore {
         return new MapState(drops, skeletons, pacman == null ? null : readPacman(pacman), memoization == null ? null : readMemoization(memoization));
     }
 
-    /** Reads timed maze progress in O(n) time and space for n visited tiles. */
+    /**
+     * Reads timed maze progress and the current key positions.
+     *
+     * <p>Time: O(n) average and worst case for n visited tiles and a fixed number of keys.<br>
+     * Space: O(n) average and worst case.
+     */
     private static PacmanRun.Progress readPacman(JsonValue state) {
         var collected = readTiles(field(state, "collected"));
         var elapsed = field(state, "elapsedSeconds");
         if (!elapsed.isNumber()) {
             throw new IllegalArgumentException("Expected numeric Pacman elapsed time");
         }
-        return new PacmanRun.Progress(collected, elapsed.asDouble(), bool(field(state, "completed")));
+        return new PacmanRun.Progress(
+                collected,
+                readTiles(field(state, "keySpawns")),
+                readTiles(field(state, "carriedKeys")),
+                elapsed.asDouble(),
+                bool(field(state, "completed")));
     }
 
     /** Reads a door layout seed and n unlocks and tile pairs in O(n) average time and space, plus duplicate validation. */
@@ -314,26 +321,33 @@ final class SaveStore {
     }
 
     /**
-     * Rebuilds a maze layout and reads its completion, timer, and reward eligibility.
+     * Rebuilds a maze layout and reads its timer, streak, and remaining XP.
      *
-     * <p>Time: O(n) average and worst case for n tree entries.<br>
-     * Space: O(n) average and worst case for the tree and temporary preorder list.
+     * <p>Time: O(n + d) average and worst case for n tree entries and d decided forks.<br>
+     * Space: O(n + d) average and worst case for the tree, preorder list, and reward history.
      */
-    private static MazeState readMaze(JsonValue maze, boolean legacy, boolean visited) {
+    private static MazeState readMaze(JsonValue maze, int version) {
         var preorder = new ArrayList<Integer>();
         for (var node : array(field(maze, "preorder"))) {
             preorder.add(node.isNull() ? null : integer(node));
         }
         boolean solved = bool(field(maze, "solved"));
         var puzzle = TreeMazePuzzle.fromPreorder(preorder, integer(field(maze, "target")));
-        if (legacy) {
-            return new MazeState(puzzle, new Progress(solved, !visited, 0));
+        if (version == 1) {
+            return new MazeState(puzzle, new Progress(solved, 0, 0, List.of()));
         }
         var elapsed = field(maze, "elapsedSeconds");
         if (!elapsed.isNumber()) {
             throw new IllegalArgumentException("Expected numeric maze elapsed time");
         }
-        return new MazeState(puzzle, new Progress(solved, bool(field(maze, "clean")), elapsed.asDouble()));
+        if (version == 2) {
+            return new MazeState(puzzle, new Progress(solved, elapsed.asDouble(), 0, List.of()));
+        }
+        var pickups = new ArrayList<Integer>();
+        for (var pickup : array(field(maze, "pickups"))) {
+            pickups.add(integer(pickup));
+        }
+        return new MazeState(puzzle, new Progress(solved, elapsed.asDouble(), integer(field(maze, "streak")), pickups));
     }
 
     /** Requires a boolean field in O(1) average and worst-case time and space. */

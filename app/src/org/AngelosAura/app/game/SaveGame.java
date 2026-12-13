@@ -176,9 +176,14 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
 
     /** Holds an immutable maze layout and its progress snapshot. */
     public record MazeState(TreeMazePuzzle puzzle, Progress progress) {
-        /** Records a layout and completion flag before any timed play in O(1) time and space. */
+        /**
+         * Records a layout and completion flag with an empty reward history.
+         *
+         * <p>Time: O(1) average and worst case.<br>
+         * Space: O(1) average and worst case.
+         */
         public MazeState(TreeMazePuzzle puzzle, boolean solved) {
-            this(puzzle, new Progress(solved, true, 0));
+            this(puzzle, new Progress(solved, 0, 0, List.of()));
         }
 
         /** Requires a maze layout and progress snapshot in O(1) time and space. */

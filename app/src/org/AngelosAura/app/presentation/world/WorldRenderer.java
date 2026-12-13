@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Disposable;
@@ -18,7 +19,9 @@ import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.GameSession.SwordSwing;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.PacmanRun;
+import org.AngelosAura.app.game.content.TreeMaze;
 import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
+import org.AngelosAura.app.game.content.TreeMazeRun;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.AngelosAura.app.presentation.assets.GameTextures;
@@ -91,15 +94,15 @@ public final class WorldRenderer implements Disposable {
      * Draws the active world and fills visible maze crossings with clipped views of their neighbors.
      *
      * <p>Reuses the active projection and translates its center for each room. Scissors isolate the adjoining halves, including when two rooms reuse
-     * the same renderer. The adjoining pass sorts the translated player and sword against its local scenery.
+     * the same renderer. Each pass draws its room's ground XP and sorts the translated player and sword against local scenery.
      *
      * <p>Time: O(n + v log v) average upper bound and worst case for n visited scene entries and v visible actors, plus drawing.<br>
      * Space: O(v) reusable scene scratch plus fixed camera and clip state.
      */
-    public void render(WorldCamera camera, GameSession session, List<AdjoiningRoom> rooms) {
+    public void render(WorldCamera camera, GameSession session, List<AdjoiningRoom> rooms, TreeMazeRun maze, Section section) {
         var view = camera.apply(tileSize());
         ScreenUtils.clear(Color.BLACK);
-        renderScene(view, session, session, 0, 0);
+        renderScene(view, session, session, 0, 0, maze == null ? 0 : maze.pendingXp(section));
         int terrainCalls = terrainDrawCalls;
         int itemCalls = droppedItemDrawCalls;
         int actorCalls = mobDrawCalls;
@@ -113,7 +116,7 @@ public final class WorldRenderer implements Disposable {
                 Gdx.gl.glScissor((int) seamClip.x, (int) seamClip.y, (int) seamClip.width, (int) seamClip.height);
                 ScreenUtils.clear(Color.BLACK);
                 seam.translateView(view, adjoiningView);
-                room.renderer().renderScene(adjoiningView, room.session(), session, seam.dx(), seam.dy());
+                room.renderer().renderScene(adjoiningView, room.session(), session, seam.dx(), seam.dy(), maze.pendingXp(room.section()));
                 terrainCalls += room.renderer().terrainDrawCalls;
                 itemCalls += room.renderer().droppedItemDrawCalls;
                 actorCalls += room.renderer().mobDrawCalls;
@@ -135,7 +138,7 @@ public final class WorldRenderer implements Disposable {
      * <p>Time: O(n + v log v) average upper bound and worst case for n scene entries and v visible actors, plus drawing.<br>
      * Space: O(v) for the reusable actor list and sorting scratch.
      */
-    private void renderScene(OrthographicCamera view, GameSession session, GameSession activeSession, int dx, int dy) {
+    private void renderScene(OrthographicCamera view, GameSession session, GameSession activeSession, int dx, int dy, int mazeXp) {
         int tileSize = mapRenderer.tileSize();
         var mobs = session.mobs();
         var droppedItems = session.droppedItems();
@@ -154,6 +157,9 @@ public final class WorldRenderer implements Disposable {
         if (session.pacman() != null) {
             drawPacmanPickups(batch, session.pacman());
             terrainDrawCalls += batch.renderCalls;
+        }
+        if (mazeXp > 0) {
+            drawTreeMazePickup(batch, mazeXp);
         }
         droppedItemDrawCalls = 0;
         if (!droppedItems.isEmpty()) {
@@ -237,9 +243,40 @@ public final class WorldRenderer implements Disposable {
     }
 
     /**
-     * Draws visible collectible orbs and draws the five required keys.
+     * Draws one ground orb per point of pending maze XP.
      *
-     * <p>Clamps grid traversal to the viewport and submits one shared texture for all pickups.
+     * <p>Centers a compact cluster over the pickup area on the approach.
+     *
+     * <p>Time: O(n) average and worst case for n visible orbs.<br>
+     * Space: O(1) average and worst case beyond the sprite batch.
+     */
+    private void drawTreeMazePickup(SpriteBatch batch, int xp) {
+        var tile = TreeMaze.XP_PICKUP;
+        if (!visible(tile.x() - 0.6f, tile.y() - 1.4f, 2.2f, 2.8f)) {
+            return;
+        }
+        var orb = itemTextures.experienceOrb();
+        batch.begin();
+        try {
+            int rows = (xp + 1) / 2;
+            for (int index = 0; index < xp; index++) {
+                int row = index / 2;
+                int column = index % 2;
+                int countInRow = Math.min(2, xp - row * 2);
+                float x = tile.x() + 0.5f + (column - (countInRow - 1) / 2f) * 0.6f;
+                float y = tile.y() + (row - (rows - 1) / 2f) * 0.48f;
+                batch.draw(orb, x - 0.19f, y - 0.19f, 0.38f, 0.38f);
+            }
+        } finally {
+            batch.end();
+        }
+        terrainDrawCalls += batch.renderCalls;
+    }
+
+    /**
+     * Draws visible pickups and the solid center block while the exit is locked.
+     *
+     * <p>Clamps grid traversal to the viewport and draws the wall in place of the orb on the locked exit tile.
      *
      * <p>Time: O(n) average and worst case for n visible cells, plus the fixed checkpoint list.<br>
      * Space: O(1) average and worst case beyond the sprite batch.
@@ -251,11 +288,13 @@ public final class WorldRenderer implements Disposable {
         int top = Math.min(rows() - 1, (int) Math.floor(viewBounds.y + viewBounds.height));
         Texture orb = itemTextures.experienceOrb();
         Texture key = itemTextures.pacmanKey();
+        var exit = run.gate();
+        Texture block = !run.exitUnlocked() && visible(exit.x(), exit.y(), 1f, 1f) ? itemTextures.pacmanExitBlock() : null;
         batch.begin();
         try {
             for (int y = bottom; y <= top; y++) {
                 for (int x = left; x <= right; x++) {
-                    if (run.hasOrb(x, y)) {
+                    if (run.hasOrb(x, y) && (block == null || x != exit.x() || y != exit.y())) {
                         batch.draw(orb, x + 0.31f, y + 0.31f, 0.38f, 0.38f);
                     }
                 }
@@ -264,6 +303,9 @@ public final class WorldRenderer implements Disposable {
                 if (run.hasKey(point) && visible(point.x(), point.y(), 1f, 1f)) {
                     batch.draw(key, point.x() + 0.1f, point.y() + 0.1f, 0.8f, 0.8f);
                 }
+            }
+            if (block != null) {
+                batch.draw(block, exit.x(), exit.y(), 1f, 1f);
             }
         } finally {
             batch.end();

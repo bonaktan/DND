@@ -1187,13 +1187,27 @@ public final class GameAssets {
         }
         var config =
                 new Config(
-                        map.location + ": pacman", entry, Set.of("checkpoints", "chaserSpawns", "skeletonTexture", "parSeconds"), Map.of(), Map.of());
+                        map.location + ": pacman",
+                        entry,
+                        Set.of("checkpoints", "chaserSpawns", "skeletonTexture", "parSeconds", "gate"),
+                        Map.of(),
+                        Map.of());
         var dimensions = bounds.computeIfAbsent(tmx, MapBounds::read);
+        var gateEntry = config.fields.get("gate");
+        MapTeleport.Tile gate = null;
+        if (gateEntry != null) {
+            var point = new Config(config.location + ": gate", gateEntry, Set.of("x", "y"), Map.of(), Map.of());
+            gate = new MapTeleport.Tile(point.coordinate("x"), point.coordinate("y"));
+            if (!dimensions.contains(gate.x(), gate.y())) {
+                throw config.invalid("gate", "tile is outside the map");
+            }
+        }
         return new PacmanRun.Rules(
                 loadPacmanTiles(config, "checkpoints", 5, dimensions),
                 loadPacmanTiles(config, "chaserSpawns", 4, dimensions),
                 config.reference(root, "skeletonTexture", null),
-                config.positiveInt("parSeconds", 50));
+                config.positiveInt("parSeconds", 50),
+                gate);
     }
 
     /** Parses a bounded list of in-map points in O(n) average and worst-case time and space for n points. */

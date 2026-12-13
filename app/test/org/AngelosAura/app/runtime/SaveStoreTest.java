@@ -72,7 +72,7 @@ class SaveStoreTest {
                         maze.savePlayer(room),
                         inventory.saveState(),
                         Map.of(room, maze.saveMap(), "village", village.saveMap()),
-                        Map.of("maze", new MazeState(puzzle, new Progress(true, true, 51.5))));
+                        Map.of("maze", new MazeState(puzzle, new Progress(true, 51.5, 2, List.of(0, 2)))));
 
         var path = directory.resolve("profile").resolve("save.json");
         var firstStore = new SaveStore(path);
@@ -145,9 +145,31 @@ class SaveStoreTest {
                 """);
         var saved = new SaveStore(path).read();
         assertEquals(0, saved.player().earnedXp());
-        assertEquals(new Progress(false, false, 0), saved.mazes().get("maze").progress());
+        assertEquals(Progress.NEW, saved.mazes().get("maze").progress());
         assertEquals(Progress.NEW, saved.mazes().get("unvisited").progress());
         assertTrue(saved.mazes().get("finished").solved());
+    }
+
+    /** Preserves elapsed time from version two and starts the new reward history empty. */
+    @Test
+    void migratesTimedMazeSave() throws IOException {
+        var path = directory.resolve("save.json");
+        Files.writeString(
+                path,
+                """
+                {
+                  "version": 2,
+                  "player": {"mapId": "maze", "health": 55, "earnedXp": 7, "position": [11, 24], "respawn": [11, 24]},
+                  "inventory": {"selectedSlot": 1, "slots": [null, null, null, null, null, null, null, null]},
+                  "maps": {"maze": {"drops": [], "skeletons": []}},
+                  "mazes": {
+                    "maze": {"solved": false, "clean": false, "elapsedSeconds": 23.5, "target": 1, "preorder": [2, 1, null, null, null]}
+                  }
+                }
+                """);
+        var saved = new SaveStore(path).read();
+        assertEquals(7, saved.player().earnedXp());
+        assertEquals(new Progress(false, 23.5, 0, List.of()), saved.mazes().get("maze").progress());
     }
 
     /** Checks that timing and visited tile coordinates survive writing and reading a Pacman snapshot. */
@@ -155,7 +177,13 @@ class SaveStoreTest {
     void roundTripsPacmanProgress() throws IOException {
         var store = new SaveStore(directory.resolve("save.json"));
         var session = new GameSession(10, 10);
-        var progress = new PacmanRun.Progress(List.of(new Tile(2, 4), new Tile(3, 4)), 28.75, false);
+        var progress =
+                new PacmanRun.Progress(
+                        List.of(new Tile(2, 4), new Tile(3, 4)),
+                        List.of(new Tile(4, 4), new Tile(5, 4), new Tile(6, 4), new Tile(7, 4), new Tile(8, 4)),
+                        List.of(new Tile(6, 4)),
+                        28.75,
+                        false);
         var map = new MapState(List.of(), Map.of(new Tile(5, 5), 0), progress);
         var snapshot = new SaveGame(session.savePlayer("pacman"), session.inventory().saveState(), Map.of("pacman", map), Map.of());
         store.write(snapshot);
@@ -179,8 +207,8 @@ class SaveStoreTest {
     void rejectsInvalidSaveFilesAndMissingContent() throws IOException {
         var path = directory.resolve("save.json");
         var store = new SaveStore(path);
-        Files.writeString(path, "{\"version\":3}");
-        assertEquals("Unsupported save version 3", assertThrows(IOException.class, store::read).getMessage());
+        Files.writeString(path, "{\"version\":5}");
+        assertEquals("Unsupported save version 5", assertThrows(IOException.class, store::read).getMessage());
         Files.writeString(path, "{\"version\":1,\"version\":2}");
         assertEquals("Invalid save file", assertThrows(IOException.class, store::read).getMessage());
 

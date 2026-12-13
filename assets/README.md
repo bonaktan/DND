@@ -111,8 +111,9 @@ Pacman's center tile at `(25, 14)` leads to Memoization after all five checkpoin
 Its `pacman` config sets five `checkpoints`, four ordered `chaserSpawns`, the
 `skeletonTexture`, and `parSeconds` for the time bonus. The chaser spawn order
 assigns Dijkstra, A*, breadth-first search, and greedy best-first search. The
-configured cat patrols are hostile on maps with these rules. Checkpoints and
-the exit must be reachable from the player spawn.
+configured patrol routes spawn hostile skeletons on maps with these rules. The
+optional `gate` tile blocks player access until the five keys are collected.
+Checkpoints and the exit must be reachable from the player spawn.
 
 In Memoization, mark the visible tile layer containing the puzzle doors with
 the Boolean `memoizationDoors` property. Occupied cells on the layer become

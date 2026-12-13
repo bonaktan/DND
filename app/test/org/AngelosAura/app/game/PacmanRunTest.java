@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.AngelosAura.app.GameTuning;
@@ -19,7 +20,6 @@ import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
 import org.AngelosAura.app.game.content.GameAssets.MapDefinition;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
-import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.junit.jupiter.api.Test;
 
@@ -41,17 +41,22 @@ final class PacmanRunTest {
         session.update(1, 0, 0.25f);
         assertNull(session.takeTeleport());
         assertEquals(0, session.pacman().reachedCheckpoints());
-        assertFalse(session.pacman().hasOrb(EXIT.x(), EXIT.y()));
+        assertEquals(8f, session.player().x());
+        assertTrue(session.pacman().hasOrb(EXIT.x(), EXIT.y()));
 
         session.arriveAt(new Tile(0, 1));
         session.update(1, 0, 0.25f);
         assertEquals(1, session.pacman().reachedCheckpoints());
+        assertEquals(PacmanRun.KEY_ITEM_ID, session.inventory().itemAt(2).id());
+        assertEquals(1, session.inventory().itemAt(2).qty);
+        assertFalse(session.inventory().itemAt(2).droppable());
         var map = session.saveMap();
         var player = session.savePlayer("arena");
         assertEquals(0, player.earnedXp());
         assertEquals(initialXp - session.pacman().collectedOrbs(), session.pacman().remainingXp());
 
-        var restored = new GameSession(GEOMETRY, tuning, assets, null, null);
+        var savedInventory = Inventory.fromSave(session.inventory().saveState(), assets);
+        var restored = new GameSession(GEOMETRY, tuning, assets, savedInventory, null);
         restored.restoreMap(map, assets);
         restored.restorePlayer(player);
         assertEquals(0.5, restored.pacman().elapsedSeconds());
@@ -62,9 +67,13 @@ final class PacmanRunTest {
         assertNull(restored.takeTeleport());
         restored.update(1, 0, 0.25f);
         assertEquals(5, restored.pacman().reachedCheckpoints());
+        assertEquals(5, restored.inventory().itemAt(2).qty);
+        assertNull(restored.takeTeleport());
+        restored.update(1, 0, 0.25f);
         assertNotNull(restored.takeTeleport());
         assertEquals(restored.pacman().remainingXp() + 10, restored.player().xp());
         assertTrue(restored.pacman().completed());
+        assertNull(restored.inventory().itemAt(2));
 
         var finished = new GameSession(GEOMETRY, tuning, assets, null, null);
         finished.restoreMap(restored.saveMap(), assets);
@@ -76,13 +85,97 @@ final class PacmanRunTest {
         assertEquals(restored.pacman().elapsedSeconds(), finished.pacman().elapsedSeconds());
     }
 
+    /** Checks that a lethal attack rerolls carried keys and leaves untouched keys and orb history in place. */
+    @Test
+    void deathRerollsOnlyCarriedKeysAndKeepsTheOrbPenalty() {
+        var assets = assets();
+        var session = new GameSession(GEOMETRY, new GameTuning(), assets, null, null);
+        var carried = CHECKPOINTS.subList(0, 2);
+        var untouched = CHECKPOINTS.subList(2, CHECKPOINTS.size());
+        assertTrue(session.inventory().setQuestItemCount(PacmanRun.KEY_ITEM_ID, carried.size()));
+        var progress = new PacmanRun.Progress(List.of(new Tile(0, 1)), CHECKPOINTS, carried, 12, false);
+        session.restoreMap(new SaveGame.MapState(List.of(), Map.of(), progress), assets);
+        assertEquals(2, session.inventory().itemAt(2).qty);
+
+        var player = session.player();
+        var rover = session.mobs().get(1);
+        player.place(player.movementCollisions(), rover.x(), rover.y());
+        player.takeDamage(player.maxHealth() - 1);
+        session.update(0, 0, 0.01f);
+        assertEquals(player.maxHealth(), player.health());
+        var maze = session.pacman();
+        assertFalse(maze.exitUnlocked());
+        assertEquals(0, maze.reachedCheckpoints());
+        assertEquals(untouched, maze.checkpoints().subList(2, CHECKPOINTS.size()));
+        assertTrue(carried.stream().noneMatch(maze.checkpoints()::contains));
+        assertEquals(5, new HashSet<>(maze.checkpoints()).size());
+        assertTrue(maze.checkpoints().stream().allMatch(maze::hasKey));
+        assertNull(session.inventory().itemAt(2));
+        assertFalse(maze.hasOrb(0, 1));
+        assertTrue(maze.elapsedSeconds() > 12);
+
+        var restored = new GameSession(GEOMETRY, new GameTuning(), assets, null, null);
+        restored.restoreMap(session.saveMap(), assets);
+        assertEquals(maze.checkpoints(), restored.pacman().checkpoints());
+        assertTrue(maze.checkpoints().stream().allMatch(restored.pacman()::hasKey));
+    }
+
+    /** Checks that rerolled keys cannot appear past a closed gate and still work on cells with orb history. */
+    @Test
+    void rerollCanUseTouchedOrbCellsButCannotCrossLockedGate() {
+        var checkpoints = List.of(new Tile(2, 0), new Tile(3, 0), new Tile(4, 0), new Tile(5, 0), new Tile(6, 0));
+        var gate = new Tile(8, 0);
+        var exit = new Tile(10, 0);
+        var rules = new PacmanRun.Rules(checkpoints, HOMES, Path.of("fixture"), 2, gate);
+        var inventory = new Inventory();
+        var run = new PacmanRun(11, 1, TileCollisions.MobCollisions.EMPTY, 0, 0, rules, exit, inventory);
+        run.collectAlong(2, 0, 3, 0, TileCollisions.EMPTY);
+        run.collectAlong(7, 0, 7, 0, TileCollisions.EMPTY);
+        run.resetKeys(TileCollisions.EMPTY.withSolidTile(gate).forMob(List.of()), 0, 0);
+        assertEquals(new HashSet<>(List.of(new Tile(1, 0), new Tile(7, 0))), new HashSet<>(run.checkpoints().subList(0, 2)));
+        assertEquals(checkpoints.subList(2, 5), run.checkpoints().subList(2, 5));
+        assertEquals(1, run.collectedOrbs());
+        run.collectAlong(7, 0, 7, 0, TileCollisions.EMPTY);
+        assertEquals(1, run.reachedCheckpoints());
+        assertEquals(1, run.collectedOrbs());
+    }
+
+    /** Checks that a key stays at its spawn when a new stack will not fit. */
+    @Test
+    void leavesKeysOnTheGroundWhenInventoryIsFull() {
+        var inventory = new Inventory();
+        for (int i = 0; i < inventory.slotCount(); i++) {
+            assertTrue(inventory.addItem(new Item("fixture-item", true)));
+        }
+        var run = new PacmanRun(25, 12, TileCollisions.MobCollisions.EMPTY, 0, 1, assets().pacman(), EXIT, inventory);
+        var first = CHECKPOINTS.getFirst();
+        run.collectAlong(first.x(), first.y(), first.x(), first.y(), TileCollisions.EMPTY);
+        assertTrue(run.hasKey(first));
+        inventory.removeSelectedItem();
+        run.collectAlong(first.x(), first.y(), first.x(), first.y(), TileCollisions.EMPTY);
+        assertFalse(run.hasKey(first));
+        assertEquals(PacmanRun.KEY_ITEM_ID, inventory.selectedItem().id());
+    }
+
+    /** Checks contact with a wider orb outside the old combined reach, with key reach unchanged. */
+    @Test
+    void widerOrbReceivesAContactThatStillMissesAKey() {
+        var run = new PacmanRun(25, 12, TileCollisions.MobCollisions.EMPTY, 0, 1, assets().pacman(), EXIT, new Inventory());
+        run.collectAlong(2, 1.78f, 3, 1.78f, TileCollisions.EMPTY);
+        assertFalse(run.hasOrb(2, 1));
+        assertTrue(run.hasKey(CHECKPOINTS.getFirst()));
+        run.collectAlong(8, 1.82f, 8, 1.82f, TileCollisions.EMPTY);
+        assertTrue(run.hasOrb(8, 1));
+    }
+
     /** Checks that rovers use melee combat and all four distant center hostiles begin pursuing immediately. */
     @Test
     void roversHurtThePlayerAndFourCenterMobsChase() {
         var session = new GameSession(GEOMETRY, new GameTuning(), assets(), null, null);
-        var chasers = session.mobs().stream().filter(Skeleton.class::isInstance).toList();
+        var chasers = session.mobs().subList(2, session.mobs().size());
         assertEquals(HOMES, chasers.stream().map(mob -> new Tile((int) mob.x(), (int) mob.y())).toList());
-        var rover = session.mobs().stream().filter(Cat.class::isInstance).findFirst().orElseThrow();
+        var rover = session.mobs().get(1);
+        assertTrue(rover instanceof Skeleton);
         assertTrue(session.isHostile(rover));
         session.update(0, 0, 0.25f);
         for (int i = 0; i < chasers.size(); i++) {
@@ -94,11 +187,92 @@ final class PacmanRunTest {
         assertTrue(rover.health() < rover.maxHealth());
     }
 
+    /** Checks that saved defeated chasers return after the delay, while defeated rovers stay out. */
+    @Test
+    void defeatedChasersRespawnAtTheirOriginalHome() {
+        var assets = assets();
+        var session = new GameSession(GEOMETRY, new GameTuning(), assets, null, null);
+        var chaser = session.mobs().get(2);
+        var rover = session.mobs().get(1);
+        var home = HOMES.getFirst();
+        session.restoreMap(new SaveGame.MapState(List.of(), Map.of(home, 0, new Tile(18, 1), 0)), assets);
+        for (int frame = 0; frame < 19; frame++) {
+            session.update(0, 0, 0.25f);
+        }
+        assertFalse(session.mobs().contains(chaser));
+        session.update(0, 0, 0.25f);
+        assertTrue(session.mobs().contains(chaser));
+        assertFalse(session.mobs().contains(rover));
+        assertEquals(home.x(), chaser.x());
+        assertEquals(home.y(), chaser.y());
+        assertEquals(chaser.maxHealth(), chaser.health());
+    }
+
+    /** Checks that two chasers lead a moving player and rovers resume their route after escape. */
+    @Test
+    void leadsMovingPlayerAndResumesInterruptedRoverPatrol() {
+        var session = new GameSession(GEOMETRY, new GameTuning(Map.of(PLAYER_SPEED, 4, PLAYER_ACCELERATION, 80)), assets(), null, null);
+        var chasers = session.mobs().subList(2, session.mobs().size());
+        session.update(0, 1, 0.25f);
+        assertTrue(chasers.get(1).y() > chasers.get(0).y());
+        assertTrue(chasers.get(3).y() > chasers.get(2).y());
+
+        var rover = session.mobs().get(1);
+        session.arriveAt(new Tile(16, 1));
+        float patrolX = rover.x();
+        session.update(0, 0, 0.25f);
+        assertTrue(rover.x() < patrolX);
+        float pursuitX = rover.x();
+        session.arriveAt(new Tile(0, 1));
+        session.update(0, 0, 0.25f);
+        assertTrue(rover.x() > pursuitX);
+    }
+
+    /** Tests that a distinct gate tile blocks the entrance and opens when restored keys are complete. */
+    @Test
+    void gatesTheEntranceInsteadOfTheExitTile() {
+        var assets = assets(new Tile(9, 2));
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
+        var session = new GameSession(GEOMETRY, tuning, assets, null, null);
+        session.arriveAt(new Tile(9, 3));
+        session.update(0, -1, 0.25f);
+        assertEquals(3f, session.player().y());
+        assertNull(session.takeTeleport());
+
+        var keys = new PacmanRun.Progress(List.of(), CHECKPOINTS, CHECKPOINTS, 0, false);
+        assertTrue(session.inventory().setQuestItemCount(PacmanRun.KEY_ITEM_ID, CHECKPOINTS.size()));
+        session.restoreMap(new SaveGame.MapState(List.of(), Map.of(), keys), assets);
+        session.arriveAt(new Tile(9, 3));
+        session.update(0, -1, 0.25f);
+        assertNotNull(session.takeTeleport());
+    }
+
+    /** Checks that the ambusher enters direct pursuit, keeps it at midrange, and resumes leading after escape. */
+    @Test
+    void ambusherUsesHysteresisAroundDirectPursuit() {
+        var session = new GameSession(GEOMETRY, new GameTuning(Map.of(PLAYER_SPEED, 4, PLAYER_ACCELERATION, 80)), assets(), null, null);
+        var ambusher = session.mobs().get(3);
+        ambusher.place(ambusher.movementCollisions(), 10f, 8f);
+        session.arriveAt(new Tile(8, 8));
+        session.update(1, 0, 0.1f);
+        assertTrue(ambusher.x() < 10f);
+
+        ambusher.place(ambusher.movementCollisions(), 10f, 8f);
+        session.arriveAt(new Tile(10, 5));
+        session.update(1, 0, 0.1f);
+        assertTrue(ambusher.x() < 10.06f);
+
+        ambusher.place(ambusher.movementCollisions(), 10f, 8f);
+        session.arriveAt(new Tile(10, 3));
+        session.update(1, 0, 0.1f);
+        assertTrue(ambusher.x() > 10.08f);
+    }
+
     /** Checks diagonal collection, idempotence, and slower scoring without a graphics runtime. */
     @Test
     void wideOrbPickupCatchesDiagonalGrazesAndLeavesDistantKeys() {
         var rules = assets().pacman();
-        var run = new PacmanRun(25, 12, TileCollisions.MobCollisions.EMPTY, 0, 1, rules, EXIT);
+        var run = new PacmanRun(25, 12, TileCollisions.MobCollisions.EMPTY, 0, 1, rules, EXIT, new Inventory());
         run.collectAlong(0, 1, 3, 4, TileCollisions.EMPTY);
         int after = run.remainingXp();
         run.collectAlong(3, 4, 0, 1, TileCollisions.EMPTY);
@@ -114,8 +288,13 @@ final class PacmanRunTest {
 
     /** Builds an asset-free map catalog for the fixed test grid in O(1) time and space. */
     private static GameAssets assets() {
+        return assets(null);
+    }
+
+    /** Creates the test catalog with an optional distinct gate tile in O(1) time and space. */
+    private static GameAssets assets(Tile gate) {
         var art = Path.of("fixture");
-        var rules = new PacmanRun.Rules(CHECKPOINTS, HOMES, art, 2);
+        var rules = new PacmanRun.Rules(CHECKPOINTS, HOMES, art, 2, gate);
         var map =
                 new MapDefinition(
                         art,
@@ -136,7 +315,7 @@ final class PacmanRunTest {
                 Map.of("arena", map),
                 art,
                 art,
-                Map.of("guard-sword", new ItemArtwork(art, art, true)),
+                Map.of("guard-sword", new ItemArtwork(art, art, true), PacmanRun.KEY_ITEM_ID, new ItemArtwork(art, art, false)),
                 "guard-sword",
                 Map.of(),
                 Stats.DEFAULT,

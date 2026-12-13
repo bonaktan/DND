@@ -3,100 +3,179 @@ package org.AngelosAura.app.game.content;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
 
 /**
- * Tracks one generated maze's active play time and eligibility for its one-time XP reward.
+ * Tracks the tree maze's timer, first choices, and XP pickups.
  *
- * <p>A wrong turn permanently forfeits the reward. At completion, the ratio of ideal travel time to actual play time scales the orb count.
+ * <p>The correct route is unique, so the list index identifies the depth of each decided fork. Each entry holds the XP still on the ground in its
+ * correct child room, with zero marking a failed or already collected reward.
  *
- * <p>Time: O(1) average and worst case per frame, with O(d) work at completion for a route of d turns.<br>
- * Space: O(1) for the run and O(d) for the temporary route at completion.
+ * <p>Time: O(1) amortized average and O(d) worst case to observe a turn for d decided forks.<br>
+ * Space: O(d) average and worst case for the reward history.
  */
 public final class TreeMazeRun {
-    private static final int MAX_ORBS = 10;
+    private static final int MAX_BONUS = 10;
+    private static final double DECISION_SECONDS = 1.0;
 
+    private final List<Integer> pickups;
     private boolean solved;
-    private boolean clean;
     private double elapsedSeconds;
+    private int streak;
 
-    /** Stores the maze's completion, eligibility, and active play time in O(1) average and worst-case space. */
-    public record Progress(boolean solved, boolean clean, double elapsedSeconds) {
-        public static final Progress NEW = new Progress(false, true, 0);
+    /**
+     * Stores the timer, completion, streak, and uncollected rewards indexed by the fork that earned them.
+     *
+     * <p>Time: O(d) average and worst case for d decided forks.<br>
+     * Space: O(d) average and worst case for the immutable list.
+     */
+    public record Progress(boolean solved, double elapsedSeconds, int streak, List<Integer> pickups) {
+        public static final Progress NEW = new Progress(false, 0, 0, List.of());
 
-        /** Validates the elapsed time in O(1) average and worst-case time and space. */
+        /**
+         * Copies and validates the saved maze progress.
+         *
+         * <p>Time: O(d) average and worst case for d decided forks.<br>
+         * Space: O(d) average and worst case for the immutable copy.
+         */
         public Progress {
-            if (!Double.isFinite(elapsedSeconds) || elapsedSeconds < 0) {
-                throw new IllegalArgumentException("Invalid maze elapsed time");
+            if (!Double.isFinite(elapsedSeconds) || elapsedSeconds < 0 || streak < 0 || streak > pickups.size()) {
+                throw new IllegalArgumentException("Invalid maze progress");
+            }
+            pickups = List.copyOf(pickups);
+            for (int depth = 0; depth < pickups.size(); depth++) {
+                int xp = pickups.get(depth);
+                if (xp < 0 || xp > depth + 1) {
+                    throw new IllegalArgumentException("Invalid maze XP pickup");
+                }
             }
         }
     }
 
-    /** Starts or restores a run in O(1) average and worst-case time and space. */
+    /**
+     * Starts or restores a maze run.
+     *
+     * <p>Time: O(d) average and worst case for d decided forks.<br>
+     * Space: O(d) average and worst case for the mutable reward history.
+     */
     public TreeMazeRun(Progress progress) {
         solved = progress.solved();
-        clean = progress.clean();
         elapsedSeconds = progress.elapsedSeconds();
+        streak = progress.streak();
+        pickups = new ArrayList<>(progress.pickups());
     }
 
     /**
-     * Advances the timer and checks the player's position for a wrong turn.
+     * Observes the player's turn and returns any XP picked up at their current position.
      *
-     * <p>A zero-duration observation checks a room upon entry or restore, before its first simulation frame.
+     * <p>A wrong arm resets the streak even before the player crosses into its room. The first committed turn determines whether a fork can award XP.
+     * Older saves can enter a deeper room with no reward history, so its ancestors count as decided without spawning retroactive pickups.
+     *
+     * <p>Time: O(1) amortized average and O(d) worst case for d decided forks.<br>
+     * Space: O(1) average and worst case beyond the reward history.
+     */
+    public int advance(Section section, float previousX, float x, float y, float seconds) {
+        int depth = section.depth();
+        if (!solved) {
+            if (seconds > 0 && Float.isFinite(seconds)) {
+                elapsedSeconds += seconds;
+            }
+            if (!section.onSearchPath()) {
+                streak = 0;
+            } else {
+                while (pickups.size() < depth) {
+                    pickups.add(0);
+                }
+                boolean targetLeft = section.target() < section.value();
+                if (section.layout().tookArm(x, y, !targetLeft)) {
+                    streak = 0;
+                    if (pickups.size() == depth) {
+                        pickups.add(0);
+                    }
+                } else if (pickups.size() == depth && section.layout().tookArm(x, y, targetLeft)) {
+                    pickups.add(++streak);
+                }
+            }
+        }
+        return TreeMaze.touchesXp(previousX, x) && pendingXp(section) > 0 ? pickups.set(depth - 1, 0) : 0;
+    }
+
+    /**
+     * Returns the XP currently on the ground in the given room.
      *
      * <p>Time: O(1) average and worst case.<br>
      * Space: O(1) average and worst case.
      */
-    public void advance(Section section, float x, float y, float seconds) {
-        if (solved) {
-            return;
-        }
-        if (seconds > 0 && Float.isFinite(seconds)) {
-            elapsedSeconds += seconds;
-        }
-        clean = clean && section.onSearchPath() && !section.layout().tookWrongArm(x, y, section.target() < section.value());
-    }
-
-    /** Captures the timer and eligibility in O(1) average and worst-case time and space. */
-    public Progress snapshot() {
-        return new Progress(solved, clean, elapsedSeconds);
+    public int pendingXp(Section section) {
+        int depth = section.depth();
+        return section.onSearchPath() && depth > 0 && depth <= pickups.size() ? pickups.get(depth - 1) : 0;
     }
 
     /**
-     * Marks the maze solved and returns its one-time reward after the target is reached.
+     * Reports whether the player has found the target.
      *
-     * <p>Rounds fractional orbs up so clean finishes always award at least one orb and leave a small margin for a perfect score.
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    public boolean solved() {
+        return solved;
+    }
+
+    /**
+     * Returns active play time in seconds.
      *
-     * <p>Time: O(d) average and worst case for a clean route of d turns, otherwise O(1).<br>
-     * Space: O(d) for the temporary route.
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    public double elapsedSeconds() {
+        return elapsedSeconds;
+    }
+
+    /**
+     * Captures the current run state.
+     *
+     * <p>Time: O(d) average and worst case for d decided forks.<br>
+     * Space: O(d) average and worst case for the snapshot.
+     */
+    public Progress snapshot() {
+        return new Progress(solved, elapsedSeconds, streak, pickups);
+    }
+
+    /**
+     * Freezes the timer at the target and returns the one-time speed bonus.
+     *
+     * <p>Full credit allows the theoretical traversal time plus a decision allowance per fork. Slower runs earn a proportional bonus rounded up.
+     *
+     * <p>Time: O(d) average and worst case for a target at depth d, plus tuning lookups.<br>
+     * Space: O(d) average and worst case for the route.
      */
     public int complete(TreeMazePuzzle puzzle, GameTuning tuning) {
         if (solved) {
             return 0;
         }
         solved = true;
-        if (!clean) {
-            return 0;
-        }
-        double idealSeconds = minimumSeconds(puzzle, tuning);
-        double pace = idealSeconds / Math.max(idealSeconds, elapsedSeconds);
-        return (int) Math.ceil(MAX_ORBS * pace);
+        double parSeconds = parSeconds(puzzle, tuning);
+        return (int) Math.ceil(MAX_BONUS * (parSeconds / Math.max(parSeconds, elapsedSeconds)));
     }
 
     /**
-     * Estimates the fastest traversal from rest with the current speed and acceleration.
+     * Estimates traversal time from rest and adds a decision allowance for the search depth.
      *
-     * <p>Integrates the initial acceleration ramp up to cruising speed, then applies that speed to the remaining route.
+     * <p>Integrates acceleration up to cruising speed and uses cruising speed for any remaining distance.
      *
-     * <p>Time: O(d) average and worst case for a route of d turns, plus the tuning lookups.<br>
-     * Space: O(d) average and worst case for the turn sequence.
+     * <p>Time: O(d) average and worst case for d turns, plus tuning lookups.<br>
+     * Space: O(d) average and worst case for the route.
      */
-    static double minimumSeconds(TreeMazePuzzle puzzle, GameTuning tuning) {
-        double distance = TreeMaze.minimumTravelDistance(puzzle.targetTurns());
+    static double parSeconds(TreeMazePuzzle puzzle, GameTuning tuning) {
+        String turns = puzzle.targetTurns();
+        double distance = TreeMaze.minimumTravelDistance(turns);
         double speed = tuning.get(PLAYER_SPEED);
         double acceleration = tuning.get(PLAYER_ACCELERATION);
         double rampDistance = speed * speed / (2 * acceleration);
-        return distance <= rampDistance ? Math.sqrt(2 * distance / acceleration) : (distance + rampDistance) / speed;
+        double travelSeconds = distance <= rampDistance ? Math.sqrt(2 * distance / acceleration) : (distance + rampDistance) / speed;
+        return travelSeconds + turns.length() * DECISION_SECONDS;
     }
 }

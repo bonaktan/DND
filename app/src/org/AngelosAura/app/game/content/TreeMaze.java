@@ -27,6 +27,7 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
     private static final int RIGHT_BOTTOM = 9;
     private static final int STEM_START = 20;
     private static final int STEM_END = 25;
+    public static final Tile XP_PICKUP = new Tile(STEM_START - 3, APPROACH_BOTTOM + PATH_WIDTH / 2);
     private static final int WEST_CROSSING = 10;
     private static final int EAST_CROSSING = 38;
     private static final Tile FORK_SIGN = new Tile(22, 25);
@@ -96,17 +97,28 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
     }
 
     /**
-     * Reports when the player's center has moved a tile into the wrong side of a fork.
+     * Reports whether the player's center has moved a tile into the selected arm.
      *
-     * <p>The tile of clearance keeps small adjustments along the shared approach from counting as a turn.
+     * <p>The tile of clearance keeps adjustments on the shared approach from counting as a turn.
      *
      * <p>Time: O(1) average and worst case.<br>
      * Space: O(1) average and worst case.
      */
-    boolean tookWrongArm(float x, float y, boolean targetLeft) {
+    boolean tookArm(float x, float y, boolean left) {
         float centerY = y + 0.5f;
-        return x + 0.5f >= STEM_START
-                && (targetLeft ? hasRight && centerY <= APPROACH_BOTTOM - 1 : hasLeft && centerY >= APPROACH_BOTTOM + PATH_WIDTH + 1);
+        return x + 0.5f >= STEM_START && (left ? hasLeft && centerY >= APPROACH_BOTTOM + PATH_WIDTH + 1 : hasRight && centerY <= APPROACH_BOTTOM - 1);
+    }
+
+    /**
+     * Checks whether the player crosses the pickup area during a movement step.
+     *
+     * <p>The area spans the only walkable corridor at this X coordinate. Checking both endpoints catches steps that pass over the pickup.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    static boolean touchesXp(float previousX, float x) {
+        return Math.min(previousX, x) <= XP_PICKUP.x() + 0.85f && Math.max(previousX, x) >= XP_PICKUP.x() - 0.85f;
     }
 
     /**

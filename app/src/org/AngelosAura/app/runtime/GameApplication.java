@@ -214,7 +214,8 @@ public final class GameApplication extends ApplicationAdapter {
             activeMazeSection = mazeSection;
             activeMazeRun = generated ? mazeRuns.computeIfAbsent(mapAssets.mazeRootId(), root -> new TreeMazeRun(Progress.NEW)) : null;
             if (activeMazeRun != null) {
-                activeMazeRun.advance(mazeSection, session.player().x(), session.player().y(), 0f);
+                var player = session.player();
+                session.collectExperienceOrbs(activeMazeRun.advance(mazeSection, player.x(), player.x(), player.y(), 0f));
             }
             adjoiningRooms = neighbors;
             gameSession = session;
@@ -379,7 +380,7 @@ public final class GameApplication extends ApplicationAdapter {
         if (menus.screen() == GameMenus.Screen.PLAYING) {
             camera.follow(player.x(), player.y(), dt);
         }
-        worldRenderer.render(camera, gameSession, adjoiningRooms);
+        worldRenderer.render(camera, gameSession, adjoiningRooms, activeMazeRun, activeMazeSection);
         int minimapHeight = activeAssets.showsMinimap() ? worldRenderer.renderMinimap(camera, gameSession, adjoiningRooms) : 0;
         var pacman = gameSession.pacman();
         if (activeMazeSection != null || pacman != null) {
@@ -389,7 +390,7 @@ public final class GameApplication extends ApplicationAdapter {
             if (pacman != null) {
                 mazePuzzleHud.renderPacman(pacman);
             } else {
-                mazePuzzleHud.render(camera, activeMazeSection, activeMazeRun.snapshot(), adjoiningRooms);
+                mazePuzzleHud.render(camera, activeMazeSection, activeMazeRun, adjoiningRooms);
             }
         }
         var memoization = gameSession.memoization();
@@ -479,7 +480,7 @@ public final class GameApplication extends ApplicationAdapter {
 
         boolean confirm = Gdx.input.isKeyJustPressed(Input.Keys.ENTER) || Gdx.input.isKeyJustPressed(Input.Keys.NUMPAD_ENTER);
         var puzzle = gameSession.memoization();
-        if (puzzle.rememberedAnswer(openDoor) != null) {
+        if (puzzle.isUnlocked(openDoor)) {
             if (confirm) {
                 openDoor = 0;
             }
@@ -506,6 +507,8 @@ public final class GameApplication extends ApplicationAdapter {
                 password = password * 10 + digit;
             }
             incorrectDoorGuess = !puzzle.submit(openDoor, password);
+            Arrays.fill(doorDigits, 0);
+            selectedTumbler = 0;
         }
         return true;
     }
@@ -716,11 +719,10 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Advances the simulation and resolves teleports using the current run's catalog.
      *
-     * <p>Tracks the tree maze's branch choices and shows each timed maze's one-time reward when the player reaches its exit.
+     * <p>Collects tree maze ground XP and displays one-time speed bonuses at both maze exits.
      *
-     * <p>Time: O(1) average and worst case to sample inputs and track a turn, plus simulation, destination lookup, and O(d) work for a maze reward
-     * with d turns.<br>
-     * Space: O(1) for input state, plus simulation and transition resources and O(d) for a completed route.
+     * <p>Time: O(1) amortized average and O(d) worst case for reward tracking or a finish with d forks, plus simulation and destination lookup.<br>
+     * Space: O(1) for input state, plus simulation, transition resources, and the maze reward history.
      */
     private void updateSimulation(float dt) {
         mazeRewardRemaining = Math.max(0f, mazeRewardRemaining - dt);
@@ -738,6 +740,8 @@ public final class GameApplication extends ApplicationAdapter {
         if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
             dy--;
         }
+        var player = gameSession.player();
+        float previousX = player.x();
         gameSession.update(dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
         var pacman = gameSession.pacman();
         boolean pacmanBonusPending = pacman != null && !pacman.completed();
@@ -746,11 +750,10 @@ public final class GameApplication extends ApplicationAdapter {
             mazeRewardOrbs = pacman.timeBonus();
             mazeRewardRemaining = MAZE_REWARD_SECONDS;
         }
-        var player = gameSession.player();
         if (activeMazeRun != null) {
-            activeMazeRun.advance(activeMazeSection, player.x(), player.y(), dt);
+            gameSession.collectExperienceOrbs(activeMazeRun.advance(activeMazeSection, previousX, player.x(), player.y(), dt));
             if (teleport == null && activeMazeSection.reachedTarget(player.x(), player.y())) {
-                if (!activeMazeRun.snapshot().solved()) {
+                if (!activeMazeRun.solved()) {
                     var puzzle = activeAssets.maps().get(activeAssets.mazeRootId()).mazePuzzle();
                     mazeRewardOrbs = activeMazeRun.complete(puzzle, tuning);
                     gameSession.collectExperienceOrbs(mazeRewardOrbs);

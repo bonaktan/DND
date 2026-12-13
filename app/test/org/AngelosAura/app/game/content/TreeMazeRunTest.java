@@ -1,74 +1,108 @@
 package org.AngelosAura.app.game.content;
 
-import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
-import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
-import java.util.Map;
+import java.util.List;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
 import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
 import org.junit.jupiter.api.Test;
 
-/** Exercises reward scaling and first-try eligibility with in-memory maze layouts. */
+/** Exercises tree maze choices and ground XP with in-memory layouts. */
 class TreeMazeRunTest {
-    private final GameTuning tuning = new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 60));
-
-    /** Checks that travel time tracks the generated route and active movement tuning. */
+    /** Checks that successive first choices spawn increasing pickups, including in the target room. */
     @Test
-    void estimatesTravelByRouteAndMovementSettings() {
-        var alternating = puzzle(3);
-        var sameDirection = puzzle(1);
-        assertTrue(TreeMazeRun.minimumSeconds(alternating, tuning) > TreeMazeRun.minimumSeconds(puzzle(2), tuning));
-        assertTrue(TreeMazeRun.minimumSeconds(sameDirection, tuning) > TreeMazeRun.minimumSeconds(alternating, tuning));
-
-        var faster = new GameTuning(Map.of(PLAYER_SPEED, 12, PLAYER_ACCELERATION, 60));
-        var slowerRamp = new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 2));
-        assertTrue(TreeMazeRun.minimumSeconds(alternating, faster) < TreeMazeRun.minimumSeconds(alternating, tuning));
-        assertTrue(TreeMazeRun.minimumSeconds(alternating, slowerRamp) > TreeMazeRun.minimumSeconds(alternating, tuning));
-    }
-
-    /** Checks that frozen time, speed, and one-time credit survive restoring a clean run. */
-    @Test
-    void rewardsFastFinishesAndOnlyPaysOnce() {
-        var puzzle = puzzle(3);
-        double ideal = TreeMazeRun.minimumSeconds(puzzle, tuning);
-        var fast = new TreeMazeRun(new Progress(false, true, ideal));
-        assertEquals(10, fast.complete(puzzle, tuning));
-        var restored = new TreeMazeRun(fast.snapshot());
-        assertEquals(0, restored.complete(puzzle, tuning));
-        var target = puzzle.section("LR");
-        restored.advance(target, target.layout().sign().x(), target.layout().sign().y(), 10f);
-        assertEquals(ideal, restored.snapshot().elapsedSeconds());
-        assertEquals(5, new TreeMazeRun(new Progress(false, true, ideal * 2)).complete(puzzle, tuning));
-        assertEquals(1, new TreeMazeRun(new Progress(false, true, ideal * 100)).complete(puzzle, tuning));
-    }
-
-    /** Checks that entering a wrong arm disqualifies both turn directions even before crossing to another room. */
-    @Test
-    void wrongArmForfeitsRewardAcrossBacktrackingAndRestore() {
-        for (int target : new int[] {3, 5}) {
-            var puzzle = puzzle(target);
-            var root = puzzle.section("");
-            var wrong = target < root.value() ? "maze/R" : "maze/L";
-            var arm = root.layout().teleports("maze").stream().filter(exit -> exit.targetMap().equals(wrong)).findFirst().orElseThrow();
+    void spawnsAndCollectsIncreasingXpOnTheCorrectRoute() {
+        for (boolean left : new boolean[] {true, false}) {
+            var puzzle = puzzle(left ? 1 : 15);
+            String arm = left ? "L" : "R";
             var run = new TreeMazeRun(Progress.NEW);
-            run.advance(root, TreeMaze.ENTRY.x(), TreeMaze.ENTRY.y(), 1f);
-            assertTrue(run.snapshot().clean());
-            run.advance(root, arm.tile().x() - 1, arm.tile().y(), 0.5f);
-            assertFalse(run.snapshot().clean());
-            var restored = new TreeMazeRun(run.snapshot());
-            restored.advance(root, TreeMaze.ENTRY.x(), TreeMaze.ENTRY.y(), 1f);
-            assertEquals(2.5, restored.snapshot().elapsedSeconds());
-            assertEquals(0, restored.complete(puzzle, tuning));
-            assertTrue(restored.snapshot().solved());
+            for (int depth = 0; depth < 3; depth++) {
+                var parent = puzzle.section(arm.repeat(depth));
+                var child = puzzle.section(arm.repeat(depth + 1));
+                assertEquals(0, run.pendingXp(child));
+                takeArm(run, parent, left);
+                assertEquals(depth + 1, run.pendingXp(child));
+                var restored = new TreeMazeRun(run.snapshot());
+                assertEquals(0, restored.advance(child, TreeMaze.ENTRY.x(), TreeMaze.ENTRY.x(), TreeMaze.ENTRY.y(), 1f));
+                assertTrue(child.layout().isFloor(TreeMaze.XP_PICKUP.x(), TreeMaze.XP_PICKUP.y()));
+                assertEquals(depth + 1, restored.advance(child, TreeMaze.XP_PICKUP.x() - 1, TreeMaze.XP_PICKUP.x() + 1, TreeMaze.XP_PICKUP.y(), 1f));
+                run = new TreeMazeRun(restored.snapshot());
+                assertEquals(0, run.pendingXp(child));
+                takeArm(run, parent, left);
+                assertEquals(0, run.pendingXp(child));
+            }
+            var target = puzzle.section(arm.repeat(3));
+            assertEquals(10, run.complete(puzzle, new GameTuning()));
+            run.advance(target, target.layout().sign().x(), target.layout().sign().x(), target.layout().sign().y(), 10f);
+            assertTrue(run.solved());
+            assertEquals(6, run.elapsedSeconds());
         }
+    }
+
+    /** Checks that a wrong first choice resets the streak and that retrying the fork yields no reward. */
+    @Test
+    void wrongFirstChoiceResetsStreakWithoutRemovingExistingXp() {
+        var puzzle = puzzle(1);
+        var run = new TreeMazeRun(Progress.NEW);
+        var root = puzzle.section("");
+        var second = puzzle.section("L");
+        var third = puzzle.section("LL");
+        takeArm(run, root, true);
+        takeArm(run, second, false);
+        assertEquals(0, run.snapshot().streak());
+        var restored = new TreeMazeRun(run.snapshot());
+        assertEquals(1, restored.pendingXp(second));
+        assertEquals(0, restored.pendingXp(puzzle.section("R")));
+        takeArm(restored, second, true);
+        assertEquals(0, restored.pendingXp(third));
+        takeArm(restored, third, true);
+        assertEquals(1, restored.pendingXp(puzzle.section("LLL")));
+    }
+
+    /** Checks that taking a wrong arm while backtracking resets the streak without replacing the original drop. */
+    @Test
+    void wrongTurnAtPreviouslyDecidedForkResetsStreak() {
+        var puzzle = puzzle(1);
+        var run = new TreeMazeRun(Progress.NEW);
+        var root = puzzle.section("");
+        takeArm(run, root, true);
+        takeArm(run, root, false);
+        takeArm(run, root, true);
+        takeArm(run, puzzle.section("L"), true);
+        assertEquals(1, run.pendingXp(puzzle.section("L")));
+        assertEquals(1, run.pendingXp(puzzle.section("LL")));
+    }
+
+    /** Checks the finish bonus at par and slower times, including saved progress after a wrong turn. */
+    @Test
+    void paysTheTimedBonusOnceAndAdjustsParForTargetDepth() {
+        var puzzle = puzzle(1);
+        var tuning = new GameTuning();
+        double par = TreeMazeRun.parSeconds(puzzle, tuning);
+        assertTrue(par > TreeMazeRun.parSeconds(puzzle(2), tuning));
+        var fast = new TreeMazeRun(new Progress(false, par, 0, List.of()));
+        assertEquals(10, fast.complete(puzzle, tuning));
+        var slow = new TreeMazeRun(new Progress(false, par * 2, 0, List.of(0)));
+        assertEquals(5, slow.complete(puzzle, tuning));
+        assertEquals(0, new TreeMazeRun(slow.snapshot()).complete(puzzle, tuning));
+    }
+
+    /** Observes a committed turn within a room in O(1) time and space for its fixed set of crossings. */
+    private static void takeArm(TreeMazeRun run, Section section, boolean left) {
+        String target = left ? "maze/L" : "maze/R";
+        var arm = section.layout().teleports("maze").stream().filter(exit -> exit.targetMap().equals(target)).findFirst().orElseThrow();
+        assertEquals(0, run.advance(section, arm.tile().x() - 1, arm.tile().x() - 1, arm.tile().y(), 0f));
     }
 
     /** Builds a fixed search tree in O(1) time and space with no production assets. */
     private static TreeMazePuzzle puzzle(int target) {
-        return TreeMazePuzzle.fromPreorder(Arrays.asList(4, 2, 1, null, null, 3, null, null, 6, 5, null, null, 7, null, null), target);
+        return TreeMazePuzzle.fromPreorder(
+                Arrays.asList(
+                        8, 4, 2, 1, null, null, 3, null, null, 6, 5, null, null, 7, null, null, 12, 10, 9, null, null, 11, null, null, 14, 13, null,
+                        null, 15, null, null),
+                target);
     }
 }

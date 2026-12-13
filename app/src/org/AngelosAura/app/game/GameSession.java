@@ -42,15 +42,23 @@ public final class GameSession {
     private static final float SKELETON_NOTICE_RANGE = 4f;
     private static final float SKELETON_REACH = 0.85f;
     private static final float SKELETON_COOLDOWN = 0.9f;
+    private static final float PACMAN_RESPAWN_SECONDS = 5f;
+    private static final float AMBUSH_CLOSE_RANGE = 2.5f;
+    private static final float AMBUSH_RESUME_RANGE = 4f;
+    private static final float ROVER_NOTICE_RANGE = 3.5f;
+    private static final float ROVER_LOSE_RANGE = 7f;
+    private static final float ROVER_LOSE_SIGHT_SECONDS = 1.25f;
     private static final List<Search> PACMAN_CHASES = List.of(Search.DIJKSTRA, Search.A_STAR, Search.BREADTH_FIRST, Search.GREEDY_BEST_FIRST);
+    private static final List<Float> PACMAN_CHASE_LEADS = List.of(0f, 2f, 0f, 4f);
 
     private final int columns;
     private final int rows;
-    private final TileCollisions collisions;
+    private TileCollisions collisions;
     private final Navigation navigation;
     private final Player player;
     private final Inventory inventory;
-    private final MobCollisions playerCollisions;
+    private final List<Hitbox> playerHitboxes;
+    private MobCollisions playerCollisions;
     private final List<Mob> mobs = new ArrayList<>();
     private final List<Mob> mobView = Collections.unmodifiableList(mobs);
     private final List<DroppedItem> droppedItems = new ArrayList<>();
@@ -60,6 +68,7 @@ public final class GameSession {
     private final List<HostileEncounter> hostiles = new ArrayList<>();
     private final List<HostileEncounter> readyHostiles = new ArrayList<>();
     private PacmanRun pacman;
+    private PacmanExitTerrain pacmanExitTerrain;
     private MemoizationPuzzle memoization;
     private boolean mazeEncounter;
     private float swordCooldown;
@@ -108,6 +117,7 @@ public final class GameSession {
         this.columns = columns;
         this.rows = rows;
         this.collisions = collisions;
+        this.playerHitboxes = playerHitboxes;
         navigation = new Navigation(columns, rows);
         this.inventory = inventory;
         entryPosition = arrival;
@@ -204,21 +214,23 @@ public final class GameSession {
         }
         var rules = assets.pacman();
         if (rules != null) {
-            pacman = new PacmanRun(columns, rows, playerCollisions, player.x(), player.y(), rules, assets.teleports().getFirst().tile());
-            player.observeMovement((x, y, endX, endY) -> pacman.collectAlong(x, y, endX, endY, collisions));
-            var catCollisions = collisions.forMob(assets.catHitboxes());
+            pacman = new PacmanRun(columns, rows, playerCollisions, player.x(), player.y(), rules, assets.teleports().getFirst().tile(), inventory);
+            pacmanExitTerrain = new PacmanExitTerrain(collisions, collisions.withSolidTile(pacman.gate()));
+            refreshPacmanExit();
+            player.observeMovement((x, y, endX, endY) -> pacman.collectAlong(x, y, endX, endY, this.collisions));
+            // The entrance blocks the player, but the skeletons must be able to leave their spawn box.
+            var skeletonCollisions = collisions.forMob(List.of());
             for (var patrol : assets.catPatrols()) {
                 var start = patrol.getFirst();
-                var cat = Cat.spawnPatrolling(patrol, columns, rows, tuning, assets.catStats(), catCollisions);
-                addHostile(cat, new Tile(start.x(), start.y()), catCollisions);
+                addHostile(new Skeleton(patrol), new Tile(start.x(), start.y()), skeletonCollisions, 0f, true);
             }
-            var skeletonCollisions = collisions.forMob(List.of());
             for (int index = 0; index < rules.chaserSpawns().size(); index++) {
                 var home = rules.chaserSpawns().get(index);
                 if (skeletonCollisions.blocks(home.x(), home.y())) {
                     throw new IllegalArgumentException("Pacman chaser spawn is blocked at " + home);
                 }
-                addHostile(new Skeleton(home.x(), home.y(), PACMAN_CHASES.get(index)), home, skeletonCollisions);
+                addHostile(
+                        new Skeleton(home.x(), home.y(), PACMAN_CHASES.get(index)), home, skeletonCollisions, PACMAN_CHASE_LEADS.get(index), false);
             }
         } else if (assets.spawnCat()) {
             var catCollisions = collisions.forMob(assets.catHitboxes());
@@ -250,10 +262,36 @@ public final class GameSession {
         }
     }
 
-    /** Registers an attacker and its home in amortized O(1) time, plus placement and any O(n) array resize for n mobs. */
-    private void addHostile(Mob mob, Tile home, MobCollisions footprint) {
+    /**
+     * Applies the center gate to terrain queries and the player’s movement footprint.
+     *
+     * <p>Switches collision snapshots when the gate changes state. Skeletons keep their ungated routes out of the spawn box.
+     *
+     * <p>Time: O(1) per unchanged frame, otherwise follows footprint indexing and player placement.<br>
+     * Space: O(n) for rebuilt footprint indexes with n terrain rectangles and a bounded number of hitboxes.
+     */
+    private void refreshPacmanExit() {
+        var terrain = pacman.exitUnlocked() ? pacmanExitTerrain.open() : pacmanExitTerrain.blocked();
+        if (collisions == terrain) {
+            return;
+        }
+        collisions = terrain;
+        playerCollisions = terrain.forMob(playerHitboxes);
+        placeMob(player, playerCollisions);
+    }
+
+    /** Holds the open and locked terrain snapshots in O(1) references. */
+    private record PacmanExitTerrain(TileCollisions open, TileCollisions blocked) {}
+
+    /** Registers an ordinary skeleton, with the same placement and registration costs as other hostiles. */
+    private void addHostile(Skeleton mob, Tile home, MobCollisions footprint) {
+        addHostile(mob, home, footprint, 0f, false);
+    }
+
+    /** Registers a skeleton and its behavior in O(n) time for n live mobs, plus placement. */
+    private void addHostile(Skeleton mob, Tile home, MobCollisions footprint, float lead, boolean rover) {
         addIndependentMob(mob, footprint);
-        hostiles.add(new HostileEncounter(mob, home, footprint));
+        hostiles.add(new HostileEncounter(mob, home, footprint, lead, rover));
     }
 
     /** Returns the active Pacman objectives, when present, in O(1) time and space. */
@@ -273,7 +311,7 @@ public final class GameSession {
 
     /** Identifies pursuers and Pacman's hostile rovers in O(1) average and worst-case time and space. */
     public boolean isHostile(Mob mob) {
-        return mob instanceof Skeleton || (pacman != null && mob instanceof Cat);
+        return mob instanceof Skeleton;
     }
 
     /** Returns the controlled mob for rendering and status display. */
@@ -450,6 +488,7 @@ public final class GameSession {
         mobs.removeIf(mob -> isHostile(mob) && mob.health() == 0);
         if (pacman != null && state.pacman() != null) {
             pacman.restore(state.pacman());
+            refreshPacmanExit();
         }
         if (memoization != null && state.memoization() != null) {
             memoization = memoization.restore(state.memoization());
@@ -632,14 +671,19 @@ public final class GameSession {
             swingSword();
         }
         attackPending = false;
+        float startX = player.x();
+        float startY = player.y();
         int mobsAtStepStart = mobs.size();
         if (workers == null || mobsAtStepStart <= 2 || !independentMobsOnly) {
             simulateMobs(0, mobsAtStepStart, elapsed);
         } else {
             workers.submit(() -> simulateParallel(elapsed, mobsAtStepStart)).join();
         }
+        if (pacman != null) {
+            refreshPacmanExit();
+        }
         if (player.health() > 0) {
-            updateHostiles(elapsed);
+            updateHostiles(elapsed, player.x() - startX, player.y() - startY);
         }
     }
 
@@ -673,28 +717,42 @@ public final class GameSession {
      * Advances living pursuers and gives the nearest ready attacker first priority.
      *
      * <p>Collects eligible attackers in encounter order while taking the minimum squared distance. Ties and the remaining attacks use encounter
-     * order. Pacman's skeletons chase across the entire map and its rovers attack while following their patrols.
+     * order. Pacman's skeletons pursue and respawn after defeat. Its rovers switch between patrol and pursuit.
      *
      * <p>Time: O(n) average and worst case for n encounters, plus movement, path queries, and any defeat placements.<br>
      * Space: O(n) for the reusable ready-attacker list at peak occupancy.
      */
-    private void updateHostiles(float elapsed) {
+    private void updateHostiles(float elapsed, float movementX, float movementY) {
         boolean inRangeOfEncounter = !mazeEncounter || TreeMaze.inEncounterArea(player.x(), player.y());
+        float movement = (float) Math.hypot(movementX, movementY);
         readyHostiles.clear();
         HostileEncounter closest = null;
         float closestDistance = Float.POSITIVE_INFINITY;
         for (var encounter : hostiles) {
             var mob = encounter.mob;
             if (mob.health() == 0) {
+                if (pacman != null && !encounter.rover) {
+                    encounter.respawnRemaining -= elapsed;
+                    if (encounter.respawnRemaining <= 0f) {
+                        mob.clearChase();
+                        placeMob(mob, encounter.footprint, encounter.start.x(), encounter.start.y());
+                        mob.restoreHealth();
+                        encounter.directPursuit = false;
+                        encounter.cooldown = SKELETON_COOLDOWN;
+                        encounter.respawnRemaining = PACMAN_RESPAWN_SECONDS;
+                        mobs.add(mob);
+                    }
+                }
                 continue;
             }
             encounter.cooldown = Math.max(0f, encounter.cooldown - elapsed);
-            if (mob instanceof Skeleton skeleton) {
-                if (pacman == null && (!inRangeOfEncounter || distanceSquared(mob) > SKELETON_NOTICE_RANGE * SKELETON_NOTICE_RANGE)) {
-                    skeleton.clearChase();
-                    continue;
-                }
-                skeleton.chase(player, elapsed, SKELETON_REACH * 0.8f);
+            if (encounter.rover) {
+                updateRover(encounter, elapsed);
+            } else if (pacman != null || (inRangeOfEncounter && distanceSquared(mob) <= SKELETON_NOTICE_RANGE * SKELETON_NOTICE_RANGE)) {
+                chasePlayer(encounter, elapsed, movementX, movementY, movement);
+            } else {
+                mob.clearChase();
+                continue;
             }
             float distance = distanceSquared(mob);
             if (encounter.cooldown == 0f && distance <= SKELETON_REACH * SKELETON_REACH && clearMeleePath(mob)) {
@@ -716,6 +774,59 @@ public final class GameSession {
     }
 
     /**
+     * Chooses direct pursuit or an interception target for a skeleton.
+     *
+     * <p>Distinct entry and exit radii keep an ambusher in direct pursuit until the player has pulled away. Terrain clips the interception target.
+     *
+     * <p>Time: O(1) for the mode decision and projection, plus collision queries and pursuit.<br>
+     * Space: O(1) for the mode and target, plus route scratch.
+     */
+    private void chasePlayer(HostileEncounter encounter, float elapsed, float movementX, float movementY, float movement) {
+        var skeleton = encounter.mob;
+        if (encounter.lead > 0f) {
+            float range = encounter.directPursuit ? AMBUSH_RESUME_RANGE : AMBUSH_CLOSE_RANGE;
+            boolean direct = distanceSquared(skeleton) <= range * range;
+            if (direct != encounter.directPursuit) {
+                encounter.directPursuit = direct;
+                skeleton.clearChase();
+            }
+            if (!direct && movement > 0f) {
+                float targetX = Math.clamp(player.x() + encounter.lead * movementX / movement, 0f, columns - 1f);
+                float targetY = Math.clamp(player.y() + encounter.lead * movementY / movement, 0f, rows - 1f);
+                var target = playerCollisions.move(player.x(), player.y(), targetX, targetY, null);
+                skeleton.chase(target.x(), target.y(), elapsed, 0f);
+                return;
+            }
+        }
+        skeleton.chase(player, elapsed, SKELETON_REACH * 0.8f);
+    }
+
+    /**
+     * Switches a rover between its patrol and a nearby player.
+     *
+     * <p>A wider escape radius prevents flickering at the detection boundary, and brief breaks in sight allow a chase around corners.
+     *
+     * <p>Time: O(1) average and worst case for state checks, plus sight, movement, and any route search.<br>
+     * Space: O(1) for encounter state, plus route and collision scratch.
+     */
+    private void updateRover(HostileEncounter encounter, float elapsed) {
+        var rover = encounter.mob;
+        float distance = distanceSquared(rover);
+        if (encounter.pursuing) {
+            encounter.unseenSeconds = clearMeleePath(rover) ? 0f : encounter.unseenSeconds + elapsed;
+            encounter.pursuing = distance <= ROVER_LOSE_RANGE * ROVER_LOSE_RANGE && encounter.unseenSeconds < ROVER_LOSE_SIGHT_SECONDS;
+        } else if (distance <= ROVER_NOTICE_RANGE * ROVER_NOTICE_RANGE && clearMeleePath(rover)) {
+            encounter.pursuing = true;
+            encounter.unseenSeconds = 0f;
+        }
+        if (encounter.pursuing) {
+            rover.chase(player, elapsed, SKELETON_REACH * 0.8f);
+        } else {
+            rover.patrol(elapsed);
+        }
+    }
+
+    /**
      * Measures squared distance to the player for range comparisons.
      *
      * <p>Time: O(1) average and worst case.<br>
@@ -728,9 +839,10 @@ public final class GameSession {
     }
 
     /**
-     * Applies a ready attack and resets the encounter if the player is defeated.
+     * Applies a ready attack and resets the encounter and Pacman keys after a defeat.
      *
-     * <p>Time: O(1) average and worst case on a surviving hit. Player defeat takes O(n) encounter visits plus placements for n skeletons.<br>
+     * <p>Time: O(1) average and worst case on a surviving hit. Player defeat visits n skeletons and may scan m maze tiles in O(n + m), plus collision
+     * queries and placements.<br>
      * Space: O(1) extra state beyond placement scratch.
      */
     private boolean attackWith(HostileEncounter encounter) {
@@ -741,14 +853,17 @@ public final class GameSession {
         }
         player.restoreHealth();
         arriveAt(entryPosition);
+        if (pacman != null) {
+            pacman.resetKeys(pacmanExitTerrain.blocked().forMob(playerHitboxes), player.x(), player.y());
+            refreshPacmanExit();
+        }
         for (var survivor : hostiles) {
             if (survivor.mob.health() > 0) {
                 survivor.mob.restoreHealth();
-                if (survivor.mob instanceof Skeleton skeleton) {
-                    skeleton.clearChase();
-                } else if (survivor.mob instanceof Cat cat) {
-                    cat.resetPatrol();
-                }
+                survivor.mob.resetPatrol();
+                survivor.pursuing = false;
+                survivor.directPursuit = false;
+                survivor.unseenSeconds = 0f;
                 placeMob(survivor.mob, survivor.footprint, survivor.start.x(), survivor.start.y());
                 survivor.cooldown = SKELETON_COOLDOWN;
             }
@@ -758,16 +873,24 @@ public final class GameSession {
 
     /** Stores a hostile's home, terrain footprint, and attack timer in O(1) space. */
     private static final class HostileEncounter {
-        private final Mob mob;
+        private final Skeleton mob;
         private final MapTeleport.Tile start;
         private final MobCollisions footprint;
+        private final float lead;
+        private final boolean rover;
+        private boolean directPursuit;
         private float cooldown;
+        private float respawnRemaining = PACMAN_RESPAWN_SECONDS;
+        private boolean pursuing;
+        private float unseenSeconds;
 
         /** Initializes an attacker with its home tile and footprint in O(1) time and space. */
-        private HostileEncounter(Mob mob, MapTeleport.Tile start, MobCollisions footprint) {
+        private HostileEncounter(Skeleton mob, Tile start, MobCollisions footprint, float lead, boolean rover) {
             this.mob = mob;
             this.start = start;
             this.footprint = footprint;
+            this.lead = lead;
+            this.rover = rover;
         }
     }
 

@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
-import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
+import org.AngelosAura.app.game.content.TreeMazeRun;
 import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
@@ -61,12 +61,12 @@ public final class MazePuzzleHud implements Disposable {
     }
 
     /**
-     * Projects room values above their signs and displays the objective, timer, and XP eligibility.
+     * Projects room values above their signs and displays the objective and timer.
      *
      * <p>Time: O(n) average and worst case for n displayed characters.<br>
      * Space: O(n) average and worst case for the labels and glyph layout.
      */
-    public void render(WorldCamera camera, Section section, Progress progress, List<AdjoiningRoom> rooms) {
+    public void render(WorldCamera camera, Section section, TreeMazeRun run, List<AdjoiningRoom> rooms) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         font.getData().setScale(Math.clamp(height / 540f, 1.25f, 2.5f));
@@ -84,9 +84,9 @@ public final class MazePuzzleHud implements Disposable {
                     drawValue(camera, room.section(), x, y, width, height);
                 }
             }
-            drawCentered((progress.solved() ? "Found " : "Find ") + section.target(), width / 2, height - 12);
-            String time = String.format(Locale.ROOT, "%.1f s", progress.elapsedSeconds());
-            drawCentered(progress.clean() ? time : time + "   No XP", width / 2, height - 17 - Math.round(font.getLineHeight()));
+            drawCentered((run.solved() ? "Found " : "Find ") + section.target(), width / 2, height - 12);
+            String time = String.format(Locale.ROOT, "%.1f s", run.elapsedSeconds());
+            drawCentered(time, width / 2, height - 17 - Math.round(font.getLineHeight()));
         } finally {
             batch.end();
         }

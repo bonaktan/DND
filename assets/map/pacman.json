@@ -5,6 +5,7 @@
   "pacman": {
     "skeletonTexture": "Characters & NPC Mobs/Skeleton Idle.png",
     "parSeconds": 50,
+    "gate": { "x": 25, "y": 12 },
     "checkpoints": [
       { "x": 1, "y": 2 },
       { "x": 5, "y": 23 },

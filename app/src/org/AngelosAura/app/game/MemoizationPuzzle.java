@@ -229,9 +229,9 @@ public final class MemoizationPuzzle {
         return true;
     }
 
-    /** Returns the remembered password or null for a locked door in O(1) time and space. */
-    public Integer rememberedAnswer(int number) {
-        return unlocked.get(number - 1) ? answers[number - 1] : null;
+    /** Reports whether the door is unlocked in O(1) time and space. */
+    public boolean isUnlocked(int number) {
+        return unlocked.get(number - 1);
     }
 
     /** Returns the solved count in O(n) worst-case time for n doors and O(1) space. */

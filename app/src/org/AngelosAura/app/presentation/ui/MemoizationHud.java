@@ -10,8 +10,6 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
-import java.util.Locale;
-import java.util.StringJoiner;
 import org.AngelosAura.app.game.MemoizationPuzzle;
 import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.world.WorldCamera;
@@ -65,7 +63,7 @@ public final class MemoizationHud implements Disposable {
                 float x = (0.5f + (door.tile().x() + 0.75f - camera.x()) / camera.viewColumns()) * width;
                 float y = (0.5f + (door.tile().y() + NAMEPLATE_Y - camera.y()) / camera.viewRows()) * height;
                 if (x >= 0 && x <= width && y >= 0 && y <= height) {
-                    boolean solved = puzzle.rememberedAnswer(door.number()) != null;
+                    boolean solved = puzzle.isUnlocked(door.number());
                     String name = MemoizationPuzzle.romanNumber(door.number());
                     layout.setText(font, name);
                     float top = y + layout.height / 2f;
@@ -90,7 +88,7 @@ public final class MemoizationHud implements Disposable {
     }
 
     /**
-     * Presents one clue, any remembered operands, and editable password feedback.
+     * Presents the clue, editable tumblers, and unlock feedback.
      *
      * <p>Fits the authored scroll to the viewport without stretching it and keeps text inside the central parchment.
      *
@@ -106,7 +104,7 @@ public final class MemoizationHud implements Disposable {
         float panelHeight = panel.height;
         float center = panel.x + panelWidth * 0.39f;
         var door = puzzle.door(number);
-        Integer answer = puzzle.rememberedAnswer(number);
+        boolean unlocked = puzzle.isUnlocked(number);
 
         shapes.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -126,37 +124,26 @@ public final class MemoizationHud implements Disposable {
             text("Door " + MemoizationPuzzle.romanNumber(number), center, panel.y + panelHeight * 0.76f, INK);
             text("Password = " + door.expression(), center, panel.y + panelHeight * 0.64f, INK);
 
-            var remembered = new StringJoiner("    ");
-            for (int reference : door.references()) {
-                Integer value = puzzle.rememberedAnswer(reference);
-                if (value != null) {
-                    remembered.add("Door " + MemoizationPuzzle.romanNumber(reference) + " = " + value);
-                }
-            }
             font.getData().setScale(scale * 0.86f);
-            if (remembered.length() > 0) {
-                text(remembered.toString(), center, panel.y + panelHeight * 0.52f, INK);
-            } else if (!door.references().isEmpty()) {
+            if (!door.references().isEmpty()) {
                 text("Use the passwords from the named doors", center, panel.y + panelHeight * 0.52f, INK);
             }
             font.getData().setScale(scale);
-            if (answer == null) {
-                text(incorrect ? "Incorrect password" : "Set the six tumblers", center, panel.y + panelHeight * 0.34f, incorrect ? ERROR_INK : INK);
-            } else {
+            if (unlocked) {
                 text("Unlocked", center, panel.y + panelHeight * 0.34f, SOLVED_INK);
-            }
-            font.getData().setScale(panelHeight / 218f);
-            String solvedDigits = answer == null ? null : String.format(Locale.ROOT, "%06d", answer);
-            for (int index = 0; index < MemoizationPuzzle.MAX_DIGITS; index++) {
-                float x = panel.x + panelWidth * TUMBLER_X / SCROLL_WIDTH;
-                float rowCenter = TUMBLER_TOP + TUMBLER_HEIGHT * (index + 0.5f);
-                float y = panel.y + panelHeight * (1f - rowCenter / SCROLL_HEIGHT) + font.getCapHeight() / 2f;
-                String digit = solvedDigits == null ? Integer.toString(digits[index]) : solvedDigits.substring(index, index + 1);
-                text(digit, x, y, answer != null ? SOLVED_INK : index == selected ? ERROR_INK : INK);
+            } else {
+                text(incorrect ? "Incorrect password" : "Set the six tumblers", center, panel.y + panelHeight * 0.34f, incorrect ? ERROR_INK : INK);
+                font.getData().setScale(panelHeight / 218f);
+                for (int index = 0; index < MemoizationPuzzle.MAX_DIGITS; index++) {
+                    float x = panel.x + panelWidth * TUMBLER_X / SCROLL_WIDTH;
+                    float rowCenter = TUMBLER_TOP + TUMBLER_HEIGHT * (index + 0.5f);
+                    float y = panel.y + panelHeight * (1f - rowCenter / SCROLL_HEIGHT) + font.getCapHeight() / 2f;
+                    text(Integer.toString(digits[index]), x, y, index == selected ? ERROR_INK : INK);
+                }
             }
             font.getData().setScale(scale * 0.86f);
             label(
-                    answer == null ? "Up / Down  Select     Left / Right  Turn     Enter  Submit     Esc  Close" : "Enter / Esc  Close",
+                    unlocked ? "Enter / Esc  Close" : "Up / Down  Select     Left / Right  Turn     Enter  Submit     Esc  Close",
                     width / 2f,
                     panel.y + panelHeight * 0.08f,
                     Color.WHITE);

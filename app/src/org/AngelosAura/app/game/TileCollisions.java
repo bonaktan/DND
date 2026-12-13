@@ -11,6 +11,7 @@ import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.LongMap;
 import java.util.ArrayList;
 import java.util.List;
+import org.AngelosAura.app.game.MapTeleport.Tile;
 
 /**
  * Supplies terrain collision queries for a tiled map.
@@ -35,6 +36,7 @@ public final class TileCollisions {
     private record Block(float left, float bottom, float right, float top) {}
 
     private final List<Block> blocks;
+    private final float tileSize;
     private final float mobScale;
     private final MobCollisions defaultMob;
     private final MobCollisions pointCollisions;
@@ -49,9 +51,17 @@ public final class TileCollisions {
      */
     private TileCollisions(List<Block> blocks, float tileSize) {
         this.blocks = List.copyOf(blocks);
+        this.tileSize = tileSize;
         pointCollisions = new MobCollisions(this.blocks);
         mobScale = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         defaultMob = expandFor(List.of(new Hitbox(0f, 0f, 1f, 1f)), 1f);
+    }
+
+    /** Builds a collision snapshot with one additional solid tile in O(n) average and O(n²) worst-case time and O(n) space for n rectangles. */
+    TileCollisions withSolidTile(Tile tile) {
+        var blocked = new ArrayList<>(blocks);
+        blocked.add(new Block(tile.x(), tile.y(), tile.x() + 1f, tile.y() + 1f));
+        return new TileCollisions(blocked, tileSize);
     }
 
     /**

@@ -20,6 +20,9 @@ public final class Skeleton extends Mob {
 
     private Waypoint goal;
     private Route route;
+    private List<Waypoint> patrol = List.of();
+    private int nextCheckpoint = 1;
+    private Route patrolRoute;
 
     /** Creates a full-health skeleton with Dijkstra detours in O(1) time and space. */
     public Skeleton(float x, float y) {
@@ -29,6 +32,12 @@ public final class Skeleton extends Mob {
     /** Creates a full-health skeleton with the selected detour search in O(1) time and space. */
     public Skeleton(float x, float y, Search search) {
         this(x, y, search, 0.2f);
+    }
+
+    /** Creates a hostile patrol with an ordered loop in O(p) time and space for p checkpoints. */
+    public Skeleton(List<Waypoint> patrol) {
+        this(patrol.getFirst().x(), patrol.getFirst().y(), Search.DIJKSTRA, 0.2f);
+        this.patrol = List.copyOf(patrol);
     }
 
     /** Sets the route strategy and detour refresh interval in O(1) time and space. */
@@ -50,7 +59,7 @@ public final class Skeleton extends Mob {
      */
     @Override
     public List<Waypoint> plannedRoute() {
-        return route == null ? List.of() : route.remaining();
+        return route != null ? route.remaining() : patrolRoute == null ? List.of() : patrolRoute.remaining();
     }
 
     /**
@@ -65,6 +74,42 @@ public final class Skeleton extends Mob {
         replanRemaining = 0f;
     }
 
+    /** Returns a repositioned skeleton to its initial patrol state in O(1) time and space. */
+    public void resetPatrol() {
+        clearChase();
+        patrolRoute = null;
+        nextCheckpoint = 1;
+    }
+
+    /**
+     * Resumes the authored patrol at its next waypoint after a chase.
+     *
+     * <p>Reuses the shared route cache when the skeleton is at a checkpoint and replans from its current position after a pursuit.
+     *
+     * <p>Time: O(s) for s attempted route segments, plus collision checks and O(n log n) for a route search over n tiles.<br>
+     * Space: O(n) worst case for the route and search state.
+     */
+    public void patrol(float seconds) {
+        clearChase();
+        var checkpoint = patrol.get(nextCheckpoint);
+        if (x() == checkpoint.x() && y() == checkpoint.y()) {
+            nextCheckpoint = (nextCheckpoint + 1) % patrol.size();
+            patrolRoute = null;
+        }
+        if (patrolRoute == null) {
+            var start = patrol.get(Math.floorMod(nextCheckpoint - 1, patrol.size()));
+            patrolRoute = new Route(findPatrolLeg(start, patrol.get(nextCheckpoint)));
+        }
+        if (patrolRoute.advance(3f * seconds) < 0f) {
+            patrolRoute = null;
+        }
+    }
+
+    /** Pursues the supplied actor using the coordinate-based chase, with the same route costs. */
+    public void chase(Mob target, float seconds, float stopDistance) {
+        chase(target.x(), target.y(), seconds, stopDistance);
+    }
+
     /**
      * Moves toward the target, planning a detour if terrain blocks the approach.
      *
@@ -76,10 +121,11 @@ public final class Skeleton extends Mob {
      * when replanning.<br>
      * Space: O(r) for r retained waypoints, and O(n) scratch while searching.
      */
-    public void chase(Mob target, float seconds, float stopDistance) {
+    public void chase(float targetX, float targetY, float seconds, float stopDistance) {
+        patrolRoute = null;
         replanRemaining = Math.max(0f, replanRemaining - seconds);
-        float dx = target.x() - x();
-        float dy = target.y() - y();
+        float dx = targetX - x();
+        float dy = targetY - y();
         float distance = (float) Math.hypot(dx, dy);
         if (distance == 0f) {
             clearChase();
@@ -92,7 +138,7 @@ public final class Skeleton extends Mob {
         if (movementCollisions().clearPath(x(), y(), x() + dx * fraction, y() + dy * fraction)) {
             clearChase();
         } else {
-            var nextGoal = routeTarget(target.x(), target.y());
+            var nextGoal = routeTarget(targetX, targetY);
             if (nextGoal == null) {
                 clearChase();
             } else if (!nextGoal.equals(goal) && (replanRemaining == 0f || route == null || !route.hasNext())) {

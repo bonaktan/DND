@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.AngelosAura.app.game.Item;
+import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 
@@ -25,7 +26,7 @@ import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 public final class GameTextures implements Disposable {
     private final Map<String, ItemArtwork> artwork;
     private final Path experienceOrb;
-    private final Path pacmanKey;
+    private final Path pacmanExitBlock;
     private final Path memoizationScroll;
     private final Map<Path, TextureAssets> textures = new HashMap<>();
     private final Map<List<TextureFrame>, TextureAssets> animations = new HashMap<>();
@@ -49,7 +50,7 @@ public final class GameTextures implements Disposable {
      */
     public GameTextures(Map<String, ItemArtwork> artwork, Path assetsRoot) {
         this.artwork = Map.copyOf(artwork);
-        pacmanKey = assetsRoot.resolve("Items/Free 40 loot icons pixel art/1 Icons/Icons_07.png");
+        pacmanExitBlock = assetsRoot.resolve("textures/terrain/Wooden Wall.ase");
         experienceOrb = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/exp orb.ase");
         memoizationScroll = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/Scroll.ase");
     }
@@ -59,9 +60,19 @@ public final class GameTextures implements Disposable {
         return load(experienceOrb).current();
     }
 
-    /** Returns the Emerald Key sprite in O(1) average lookup time and O(1) space, plus loading on a miss. */
+    /**
+     * Resolves the ground key sprite from the same item definition as its inventory icon.
+     *
+     * <p>Time: O(1) average and O(n) worst case for n item definitions and cache entries, plus loading on a miss.<br>
+     * Space: O(1) lookup state, plus newly cached artwork.
+     */
     public Texture pacmanKey() {
-        return load(pacmanKey).first();
+        return load(artworkFor(PacmanRun.KEY_ITEM_ID).dropped()).first();
+    }
+
+    /** Returns the existing wall tile for the center exit in O(1) average lookup time and space, plus loading on a miss. */
+    public Texture pacmanExitBlock() {
+        return load(pacmanExitBlock).first();
     }
 
     /** Returns the authored scroll in O(1) average cache lookup time and O(1) space, plus loading on a miss. */
@@ -71,12 +82,12 @@ public final class GameTextures implements Disposable {
 
     /** Resolves the inventory artwork for the item and returns its current frame. */
     public Texture inventory(Item item) {
-        return load(artworkFor(item).inventory()).current();
+        return load(artworkFor(item.id()).inventory()).current();
     }
 
     /** Resolves the dropped artwork for the item and returns its current frame. */
     public Texture dropped(Item item) {
-        return load(artworkFor(item).dropped()).current();
+        return load(artworkFor(item.id()).dropped()).current();
     }
 
     /**
@@ -126,10 +137,10 @@ public final class GameTextures implements Disposable {
      * <p>Time: O(1) average and O(n) worst case for n items with bounded ID lengths.<br>
      * Space: O(1) lookup state.
      */
-    private ItemArtwork artworkFor(Item item) {
-        ItemArtwork definition = artwork.get(item.id());
+    private ItemArtwork artworkFor(String id) {
+        ItemArtwork definition = artwork.get(id);
         if (definition == null) {
-            throw new IllegalArgumentException("Unknown item ID '" + item.id() + "'");
+            throw new IllegalArgumentException("Unknown item ID '" + id + "'");
         }
         return definition;
     }
