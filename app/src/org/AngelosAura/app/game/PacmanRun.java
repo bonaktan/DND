@@ -12,13 +12,17 @@ import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 /**
  * Tracks timed maze objectives and collectable XP on the player's reachable tile grid.
  *
- * <p>Bit sets index the reachable cells and the cells already collected. Five authored cells double as mandatory checkpoints.
+ * <p>Bit sets index the reachable cells and the cells already collected. Five authored cells hold mandatory keys.
  *
- * <p>Time: O(n) grid work at setup for n map tiles, plus collision queries. Collection takes O(s) average and worst case for s crossed cells.<br>
+ * <p>Time: O(n) grid work at setup for n map tiles, plus collision queries. Collection takes O(s) average and worst case for s cells in the swept
+ * bounds.<br>
  * Space: O(n) average and worst case for the grid.
  */
 public final class PacmanRun {
     private static final int MAX_BONUS = 10;
+    private static final int STARTING_XP = 240;
+    private static final double ORB_REACH = 0.76;
+    private static final double KEY_REACH = 0.5;
 
     /** Holds the five checkpoints, four chaser homes, and the time benchmark for a maze. */
     public record Rules(List<Tile> checkpoints, List<Tile> chaserSpawns, Path skeletonTexture, int parSeconds) {
@@ -53,6 +57,7 @@ public final class PacmanRun {
     private final Rules rules;
     private final Tile exit;
     private final BitSet orbCells;
+    private final BitSet keyCells = new BitSet();
     private final BitSet collected;
     private final int orbCount;
     private int collectedCount;
@@ -74,9 +79,12 @@ public final class PacmanRun {
         this.exit = exit;
         orbCells = findOrbCells(collisions, x, y);
         collected = new BitSet(Math.multiplyExact(columns, rows));
-        orbCount = orbCells.cardinality();
+        orbCount = orbCells.cardinality() - rules.checkpoints().size();
         if (!hasOrb(exit.x(), exit.y()) || rules.checkpoints().stream().anyMatch(point -> !hasOrb(point.x(), point.y()))) {
-            throw new IllegalArgumentException("Pacman checkpoints and exit must be reachable from the entrance");
+            throw new IllegalArgumentException("Pacman keys and exit must be reachable from the entrance");
+        }
+        for (Tile key : rules.checkpoints()) {
+            keyCells.set(key.y() * columns + key.x());
         }
     }
 
@@ -129,51 +137,62 @@ public final class PacmanRun {
     }
 
     /**
-     * Collects each orb touched by the anchor center along a resolved movement segment.
+     * Collects pickups near the swept player center using map-local radii.
      *
-     * <p>Walks intersections with integer grid lines in segment order. At a grid corner, both axes advance together so side cells aren't collected.
+     * <p>Checks cells inside the segment bounds, projects each pickup onto the segment, and uses terrain visibility to prevent pickups through walls.
      *
-     * <p>Time: O(n) average and worst case for n crossed cells.<br>
-     * Space: O(1) average and worst case.
+     * <p>Time: O(n) average and worst case for n cells in the expanded bounds, plus terrain queries.<br>
+     * Space: O(1) beyond collision scratch.
      */
-    int collectAlong(float startX, float startY, float endX, float endY) {
-        double x0 = startX + 0.5d;
-        double y0 = startY + 0.5d;
-        double dx = endX - (double) startX;
-        double dy = endY - (double) startY;
-        int x = (int) Math.floor(x0);
-        int y = (int) Math.floor(y0);
-        int lastX = (int) Math.floor(endX + 0.5d);
-        int lastY = (int) Math.floor(endY + 0.5d);
-        int stepX = Integer.compare(lastX, x);
-        int stepY = Integer.compare(lastY, y);
-        int before = collectedCount;
-        for (; ; ) {
-            if (hasOrb(x, y)) {
-                collected.set(y * columns + x);
-                collectedCount++;
-            }
-            if (x == lastX && y == lastY) {
-                return collectedCount - before;
-            }
-            double nextX = x == lastX ? Double.POSITIVE_INFINITY : (x + (stepX > 0 ? 1 : 0) - x0) / dx;
-            double nextY = y == lastY ? Double.POSITIVE_INFINITY : (y + (stepY > 0 ? 1 : 0) - y0) / dy;
-            if (nextX <= nextY) {
-                x += stepX;
-            }
-            if (nextY <= nextX) {
-                y += stepY;
+    void collectAlong(float startX, float startY, float endX, float endY, TileCollisions terrain) {
+        double dx = (double) endX - startX;
+        double dy = (double) endY - startY;
+        double lengthSquared = dx * dx + dy * dy;
+        int bottom = Math.max(0, (int) Math.ceil(Math.min(startY, endY) - ORB_REACH));
+        int top = Math.min(rows - 1, (int) Math.floor(Math.max(startY, endY) + ORB_REACH));
+        int left = Math.max(0, (int) Math.ceil(Math.min(startX, endX) - ORB_REACH));
+        int right = Math.min(columns - 1, (int) Math.floor(Math.max(startX, endX) + ORB_REACH));
+        for (int y = bottom; y <= top; y++) {
+            for (int x = left; x <= right; x++) {
+                int index = y * columns + x;
+                if (!orbCells.get(index) || collected.get(index)) {
+                    continue;
+                }
+                double t = lengthSquared == 0 ? 0 : Math.clamp(((x - startX) * dx + (y - startY) * dy) / lengthSquared, 0, 1);
+                double nearX = startX + t * dx;
+                double nearY = startY + t * dy;
+                double reach = keyCells.get(index) ? KEY_REACH : ORB_REACH;
+                if (Math.hypot(x - nearX, y - nearY) <= reach
+                        && terrain.clearPath((float) (nearX + 0.5), (float) (nearY + 0.5), x + 0.5f, y + 0.5f)) {
+                    collected.set(index);
+                    collectedCount++;
+                }
             }
         }
     }
 
-    /** Returns whether a cell has an uncollected orb in O(1) average and worst-case time and space. */
+    /** Reports whether an ordinary orb remains at the cell in O(1) time and space. */
     public boolean hasOrb(int x, int y) {
+        return hasPickup(x, y) && !keyCells.get(y * columns + x);
+    }
+
+    /** Reports whether a required key remains at its authored cell in O(1) time and space. */
+    public boolean hasKey(Tile tile) {
+        return hasPickup(tile.x(), tile.y()) && keyCells.get(tile.y() * columns + tile.x());
+    }
+
+    /** Checks the reachable and collected grids in O(1) time and space. */
+    private boolean hasPickup(int x, int y) {
         if (x < 0 || x >= columns || y < 0 || y >= rows) {
             return false;
         }
         int index = y * columns + x;
         return orbCells.get(index) && !collected.get(index);
+    }
+
+    /** Returns the remaining level XP in O(1) time and space for the fixed key count. */
+    public int remainingXp() {
+        return Math.max(0, STARTING_XP - collectedOrbs());
     }
 
     /** Returns the five checkpoint cells in O(1) time and space. */
@@ -204,7 +223,7 @@ public final class PacmanRun {
 
     /** Returns collected and total orb counts in O(1) average and worst-case time and space. */
     public int collectedOrbs() {
-        return collectedCount;
+        return collectedCount - reachedCheckpoints();
     }
 
     /** Returns the number of reachable orb cells in O(1) average and worst-case time and space. */
@@ -250,7 +269,7 @@ public final class PacmanRun {
         collected.clear();
         collectedCount = 0;
         for (Tile tile : progress.collected()) {
-            if (hasOrb(tile.x(), tile.y())) {
+            if (hasPickup(tile.x(), tile.y())) {
                 collected.set(tile.y() * columns + tile.x());
                 collectedCount++;
             }

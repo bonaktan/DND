@@ -304,7 +304,7 @@ final class Minimap implements Disposable {
         }
         if (pacman != null) {
             for (var point : pacman.checkpoints()) {
-                if (pacman.hasOrb(point.x(), point.y())) {
+                if (pacman.hasKey(point)) {
                     drawMarker(shapes, point.x() + 0.5f, point.y() + 0.5f, CHECKPOINT_COLOR, 4f * unitsPerPixel, unitsPerPixel);
                 }
             }

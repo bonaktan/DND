@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 
 /** Checks independent solvability, six-digit passwords, and durable door progress. */
 final class MemoizationPuzzleTest {
-    private static final Pattern EQUATION = Pattern.compile("(Door [0-9]+|[0-9]+) ([+x/\\-]) (Door [0-9]+|[0-9]+)");
+    private static final Pattern EQUATION = Pattern.compile("(\\[Door [IVXLCDM]+\\]|[0-9]+) ([+x/\\-]) (\\[Door [IVXLCDM]+\\]|[0-9]+)");
     private static final List<Tile> DOORS = IntStream.range(0, 12).mapToObj(index -> new Tile(2 + index * 3, 4)).toList();
 
     /**
@@ -112,6 +112,14 @@ final class MemoizationPuzzleTest {
 
     /** Resolves a printed operand using known passwords in O(1) average time and O(1) space, with bounded text parsing. */
     private static int operand(String operand, Map<Integer, Integer> answers) {
-        return operand.startsWith("Door ") ? answers.get(Integer.parseInt(operand.substring(5))) : Integer.parseInt(operand);
+        if (!operand.startsWith("[")) {
+            return Integer.parseInt(operand);
+        }
+        String numeral = operand.substring(6, operand.length() - 1);
+        return answers.entrySet().stream()
+                .filter(entry -> MemoizationPuzzle.romanNumber(entry.getKey()).equals(numeral))
+                .findFirst()
+                .orElseThrow()
+                .getValue();
     }
 }

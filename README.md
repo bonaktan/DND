@@ -18,13 +18,13 @@ Reach the target on your first try to collect up to **10 XP orbs**, worth **1 XP
 
 ### Pacman
 
-Collect **1 XP** from each orb you pass over. Visit the **five checkpoints** marked in gold on the minimap in any order, then return to the center exit at `(25, 14)` to enter Memoization. The exit awards up to **10 bonus XP** based on your time. The timer, checkpoint progress, and collected orbs survive saves and respawns.
+Start Pacman with **240 level XP**. Brushing an orb costs **1 XP**. Collect the **five Emerald Keys** marked in gold on the minimap, then return to the center exit at `(25, 14)` to enter Memoization. Keep the XP you have left and earn up to **10 bonus XP** based on your time. The timer, keys, and orb history survive saves and respawns.
 
 The three rovers attack when you get close. Four skeletons start in the center and pursue you using Dijkstra, A*, breadth-first search, and greedy best-first search.
 
 ### Memoization
 
-Walk up to a numbered door and press **E** to read its scroll. One door has a standalone arithmetic clue. Every other clue uses answers from one or two other doors, so reuse passwords you've already solved. Type up to six digits and press **Enter** to unlock the door. Press **Esc** to close the scroll. The clues and unlocked doors persist when you save the run.
+Walk up to a numbered door and press **E** to read its scroll. One door has a standalone arithmetic clue. Every other clue uses answers from one or two other doors, so reuse passwords you've already solved. Use the scroll arrows to turn the six tumblers, or select one with **Up/Down** and turn it with **Left/Right**. Press **Enter** to unlock the door. Press **Esc** to close the scroll. The clues and unlocked doors persist when you save the run.
 
 ## Combat
 

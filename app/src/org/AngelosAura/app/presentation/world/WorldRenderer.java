@@ -152,7 +152,7 @@ public final class WorldRenderer implements Disposable {
         var batch = mapRenderer.batch();
         terrainDrawCalls = batch.renderCalls;
         if (session.pacman() != null) {
-            drawPacmanOrbs(batch, session.pacman());
+            drawPacmanPickups(batch, session.pacman());
             terrainDrawCalls += batch.renderCalls;
         }
         droppedItemDrawCalls = 0;
@@ -237,19 +237,20 @@ public final class WorldRenderer implements Disposable {
     }
 
     /**
-     * Draws visible collectible orbs and emphasizes the five required checkpoint orbs.
+     * Draws visible collectible orbs and draws the five required keys.
      *
      * <p>Clamps grid traversal to the viewport and submits one shared texture for all pickups.
      *
      * <p>Time: O(n) average and worst case for n visible cells, plus the fixed checkpoint list.<br>
      * Space: O(1) average and worst case beyond the sprite batch.
      */
-    private void drawPacmanOrbs(Batch batch, PacmanRun run) {
+    private void drawPacmanPickups(Batch batch, PacmanRun run) {
         int left = Math.max(0, (int) Math.floor(viewBounds.x));
         int bottom = Math.max(0, (int) Math.floor(viewBounds.y));
         int right = Math.min(columns() - 1, (int) Math.floor(viewBounds.x + viewBounds.width));
         int top = Math.min(rows() - 1, (int) Math.floor(viewBounds.y + viewBounds.height));
         Texture orb = itemTextures.experienceOrb();
+        Texture key = itemTextures.pacmanKey();
         batch.begin();
         try {
             for (int y = bottom; y <= top; y++) {
@@ -260,8 +261,8 @@ public final class WorldRenderer implements Disposable {
                 }
             }
             for (var point : run.checkpoints()) {
-                if (run.hasOrb(point.x(), point.y()) && visible(point.x(), point.y(), 1f, 1f)) {
-                    batch.draw(orb, point.x() + 0.1f, point.y() + 0.1f, 0.8f, 0.8f);
+                if (run.hasKey(point) && visible(point.x(), point.y(), 1f, 1f)) {
+                    batch.draw(key, point.x() + 0.1f, point.y() + 0.1f, 0.8f, 0.8f);
                 }
             }
         } finally {

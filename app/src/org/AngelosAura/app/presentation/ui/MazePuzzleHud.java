@@ -46,7 +46,7 @@ public final class MazePuzzleHud implements Disposable {
         font.getData().setScale(Math.clamp(height / 640f, 1f, 1.8f));
         batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         String counts =
-                "Checkpoints %d/%d   Orbs %d/%d".formatted(run.reachedCheckpoints(), run.checkpoints().size(), run.collectedOrbs(), run.totalOrbs());
+                "Keys %d/%d   Orbs touched %d/%d".formatted(run.reachedCheckpoints(), run.checkpoints().size(), run.collectedOrbs(), run.totalOrbs());
         String objective = run.exitUnlocked() ? "   Center exit open" : "";
         batch.begin();
         try {

@@ -205,7 +205,7 @@ public final class GameSession {
         var rules = assets.pacman();
         if (rules != null) {
             pacman = new PacmanRun(columns, rows, playerCollisions, player.x(), player.y(), rules, assets.teleports().getFirst().tile());
-            player.observeMovement((x, y, endX, endY) -> collectExperienceOrbs(pacman.collectAlong(x, y, endX, endY)));
+            player.observeMovement((x, y, endX, endY) -> pacman.collectAlong(x, y, endX, endY, collisions));
             var catCollisions = collisions.forMob(assets.catHitboxes());
             for (var patrol : assets.catPatrols()) {
                 var start = patrol.getFirst();
@@ -281,14 +281,17 @@ public final class GameSession {
         return player;
     }
 
-    /** Consumes a resolved teleport and checks Pacman's exit and time bonus in O(1) time and space. */
+    /** Consumes a resolved teleport and awards Pacman's remaining XP and time bonus once in O(1) time and space. */
     public MapTeleport takeTeleport() {
         var teleport = player.takeTeleport();
         if (teleport != null && pacman != null) {
             if (!pacman.exitUnlocked()) {
                 return null;
             }
-            collectExperienceOrbs(pacman.finish());
+            int bonus = pacman.finish();
+            if (bonus > 0) {
+                collectExperienceOrbs(pacman.remainingXp() + bonus);
+            }
         }
         return teleport;
     }
@@ -622,7 +625,7 @@ public final class GameSession {
         float elapsed = Math.min(seconds, MAX_SIMULATION_SECONDS);
         if (pacman != null) {
             pacman.advance(seconds);
-            collectExperienceOrbs(pacman.collectAlong(player.x(), player.y(), player.x(), player.y()));
+            pacman.collectAlong(player.x(), player.y(), player.x(), player.y(), collisions);
         }
         swordCooldown = Math.max(0f, swordCooldown - elapsed);
         if (attackPending && swordCooldown == 0f && player.health() > 0) {

@@ -36,6 +36,7 @@ final class PacmanRunTest {
         var assets = assets();
         var tuning = new GameTuning(Map.of(PLAYER_SPEED, 30, PLAYER_ACCELERATION, 100));
         var session = new GameSession(GEOMETRY, tuning, assets, null, null);
+        int initialXp = session.pacman().remainingXp();
         session.arriveAt(new Tile(8, 1));
         session.update(1, 0, 0.25f);
         assertNull(session.takeTeleport());
@@ -47,20 +48,22 @@ final class PacmanRunTest {
         assertEquals(1, session.pacman().reachedCheckpoints());
         var map = session.saveMap();
         var player = session.savePlayer("arena");
-        assertEquals(player.earnedXp(), session.pacman().collectedOrbs());
+        assertEquals(0, player.earnedXp());
+        assertEquals(initialXp - session.pacman().collectedOrbs(), session.pacman().remainingXp());
 
         var restored = new GameSession(GEOMETRY, tuning, assets, null, null);
         restored.restoreMap(map, assets);
         restored.restorePlayer(player);
         assertEquals(0.5, restored.pacman().elapsedSeconds());
-        assertFalse(restored.pacman().hasOrb(3, 1));
+        assertFalse(restored.pacman().hasKey(new Tile(3, 1)));
+        assertEquals(session.pacman().remainingXp(), restored.pacman().remainingXp());
         restored.update(1, 0, 0.25f);
         assertEquals(4, restored.pacman().reachedCheckpoints());
         assertNull(restored.takeTeleport());
         restored.update(1, 0, 0.25f);
         assertEquals(5, restored.pacman().reachedCheckpoints());
         assertNotNull(restored.takeTeleport());
-        assertEquals(restored.pacman().collectedOrbs() + 10, restored.player().xp());
+        assertEquals(restored.pacman().remainingXp() + 10, restored.player().xp());
         assertTrue(restored.pacman().completed());
 
         var finished = new GameSession(GEOMETRY, tuning, assets, null, null);
@@ -93,15 +96,18 @@ final class PacmanRunTest {
 
     /** Checks diagonal collection, idempotence, and slower scoring without a graphics runtime. */
     @Test
-    void diagonalCrossingsLeaveNeighborOrbsAndSlowRunsEarnLess() {
+    void wideOrbPickupCatchesDiagonalGrazesAndLeavesDistantKeys() {
         var rules = assets().pacman();
         var run = new PacmanRun(25, 12, TileCollisions.MobCollisions.EMPTY, 0, 1, rules, EXIT);
-        assertEquals(4, run.collectAlong(0, 1, 3, 4));
-        assertEquals(0, run.collectAlong(3, 4, 0, 1));
-        assertTrue(run.hasOrb(1, 1));
-        assertTrue(run.hasOrb(0, 2));
+        run.collectAlong(0, 1, 3, 4, TileCollisions.EMPTY);
+        int after = run.remainingXp();
+        run.collectAlong(3, 4, 0, 1, TileCollisions.EMPTY);
+        assertEquals(after, run.remainingXp());
+        assertFalse(run.hasOrb(1, 1));
+        assertFalse(run.hasOrb(0, 2));
+        assertTrue(run.hasKey(CHECKPOINTS.getFirst()));
         assertEquals(0, run.finish());
-        run.collectAlong(3, 1, 7, 1);
+        run.collectAlong(3, 1, 7, 1, TileCollisions.EMPTY);
         run.advance(4f);
         assertEquals(5, run.finish());
     }

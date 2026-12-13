@@ -12,6 +12,7 @@ import com.badlogic.gdx.math.Matrix4;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -85,7 +86,8 @@ public final class GameApplication extends ApplicationAdapter {
     private TreeMazeRun activeMazeRun;
     private MazePuzzleHud mazePuzzleHud;
     private MemoizationHud memoizationHud;
-    private final StringBuilder doorGuess = new StringBuilder(MemoizationPuzzle.MAX_DIGITS);
+    private final int[] doorDigits = new int[MemoizationPuzzle.MAX_DIGITS];
+    private int selectedTumbler;
     private int openDoor;
     private boolean incorrectDoorGuess;
     private int mazeRewardOrbs;
@@ -379,7 +381,6 @@ public final class GameApplication extends ApplicationAdapter {
         }
         worldRenderer.render(camera, gameSession, adjoiningRooms);
         int minimapHeight = activeAssets.showsMinimap() ? worldRenderer.renderMinimap(camera, gameSession, adjoiningRooms) : 0;
-        inventoryHud.render(gameSession.inventory(), player);
         var pacman = gameSession.pacman();
         if (activeMazeSection != null || pacman != null) {
             if (mazePuzzleHud == null) {
@@ -397,9 +398,14 @@ public final class GameApplication extends ApplicationAdapter {
                 memoizationHud = new MemoizationHud(textures);
             }
             if (openDoor == 0) {
-                memoizationHud.renderWorld(camera, memoization, gameSession.nearbyMemoizationDoor());
+                memoizationHud.renderWorld(
+                        camera,
+                        memoization,
+                        gameSession.nearbyMemoizationDoor(),
+                        inventoryHud.statsBounds(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), gameSession.inventory().slotCount()));
             }
         }
+        inventoryHud.render(gameSession.inventory(), player, pacman == null ? player.xp() : pacman.remainingXp());
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
         simulationTimes.record(renderStart, renderStart - simulationStart);
@@ -436,7 +442,7 @@ public final class GameApplication extends ApplicationAdapter {
             mazePuzzleHud.renderReward(mazeRewardOrbs);
         }
         if (openDoor != 0) {
-            memoizationHud.renderScroll(memoization, openDoor, doorGuess.toString(), incorrectDoorGuess);
+            memoizationHud.renderScroll(memoization, openDoor, doorDigits, selectedTumbler, incorrectDoorGuess);
         }
         if (menus.screen() == GameMenus.Screen.PAUSED) {
             menuHud.render("Paused", menus.entries(), menus.selected(), true, menuStatus);
@@ -449,7 +455,7 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Opens a nearby scroll or gives its password field exclusive gameplay input for the frame.
      *
-     * <p>Accepts both digit rows, limits the edit buffer to six digits, and leaves the scroll open to confirm a successful unlock.
+     * <p>Rotates one of six digits per input and leaves the scroll open to confirm a successful unlock.
      *
      * <p>Time: O(d) average and worst case when checking d doors, plus terrain queries. Modal input takes O(1) with the fixed key count and buffer.
      * <br>
@@ -460,7 +466,8 @@ public final class GameApplication extends ApplicationAdapter {
         if (openDoor == 0) {
             if (interact) {
                 openDoor = gameSession.nearbyMemoizationDoor();
-                doorGuess.setLength(0);
+                Arrays.fill(doorDigits, 0);
+                selectedTumbler = 0;
                 incorrectDoorGuess = false;
             }
             return openDoor != 0;
@@ -479,18 +486,26 @@ public final class GameApplication extends ApplicationAdapter {
             return true;
         }
 
-        if (Gdx.input.isKeyJustPressed(Input.Keys.BACKSPACE) && !doorGuess.isEmpty()) {
-            doorGuess.deleteCharAt(doorGuess.length() - 1);
-            incorrectDoorGuess = false;
-        }
-        for (int digit = 0; digit <= 9 && doorGuess.length() < MemoizationPuzzle.MAX_DIGITS; digit++) {
-            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_0 + digit) || Gdx.input.isKeyJustPressed(Input.Keys.NUMPAD_0 + digit)) {
-                doorGuess.append(digit);
-                incorrectDoorGuess = false;
+        int selection = (Gdx.input.isKeyJustPressed(Input.Keys.DOWN) ? 1 : 0) - (Gdx.input.isKeyJustPressed(Input.Keys.UP) ? 1 : 0);
+        selectedTumbler = Math.floorMod(selectedTumbler + selection, doorDigits.length);
+        int turn = (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT) ? 1 : 0) - (Gdx.input.isKeyJustPressed(Input.Keys.LEFT) ? 1 : 0);
+        if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
+            var click = MemoizationHud.tumblerAt(Gdx.input.getX(), Gdx.input.getY(), Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            if (click != null) {
+                selectedTumbler = click.index();
+                turn = click.direction();
             }
         }
-        if (confirm && !doorGuess.isEmpty()) {
-            incorrectDoorGuess = !puzzle.submit(openDoor, Integer.parseInt(doorGuess.toString()));
+        if (turn != 0) {
+            doorDigits[selectedTumbler] = Math.floorMod(doorDigits[selectedTumbler] + turn, 10);
+            incorrectDoorGuess = false;
+        }
+        if (confirm) {
+            int password = 0;
+            for (int digit : doorDigits) {
+                password = password * 10 + digit;
+            }
+            incorrectDoorGuess = !puzzle.submit(openDoor, password);
         }
         return true;
     }

@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Disposable;
 import java.nio.file.Path;
 import org.AngelosAura.app.game.Inventory;
@@ -77,7 +78,7 @@ public final class InventoryHud implements Disposable {
      * <p>Time: O(n + d) average and worst case for n slots and d stat digits, plus item texture loads.<br>
      * Space: O(d) for the stat layout and O(1) slot traversal state.
      */
-    public void render(Inventory inventory, Mob player) {
+    public void render(Inventory inventory, Mob player, int xp) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         int count = inventory.slotCount();
@@ -99,10 +100,24 @@ public final class InventoryHud implements Disposable {
                     batch.draw(itemTextures.inventory(item), x, 0, size, size);
                 }
             }
-            drawStats(player, width, height, size);
+            drawStats(player, xp, width, height, size);
         } finally {
             batch.end();
         }
+    }
+
+    /** Returns the stats panel bounds in O(1) time and space for world label occlusion. */
+    public Rectangle statsBounds(int width, int height, int slots) {
+        int slotSize = Math.min(MAX_SLOT_SIZE, Math.min(width / slots, height));
+        Texture panel = stats.first();
+        float scale = statsScale(width, height, slotSize);
+        return new Rectangle(0, height - panel.getHeight() * scale, panel.getWidth() * scale, panel.getHeight() * scale);
+    }
+
+    /** Fits the stats texture above the inventory in O(1) time and space. */
+    private float statsScale(int width, int height, int slotSize) {
+        Texture panel = stats.first();
+        return Math.min(MAX_PANEL_SCALE, Math.min((float) width / panel.getWidth(), (float) (height - slotSize) / panel.getHeight()));
     }
 
     /**
@@ -113,9 +128,9 @@ public final class InventoryHud implements Disposable {
      * <p>Time: O(d) average and worst case for d stat digits.<br>
      * Space: O(d) for the reused stat layout.
      */
-    private void drawStats(Mob player, int width, int height, int slotSize) {
+    private void drawStats(Mob player, int xp, int width, int height, int slotSize) {
         Texture panel = stats.first();
-        float scale = Math.min(MAX_PANEL_SCALE, Math.min((float) width / panel.getWidth(), (float) (height - slotSize) / panel.getHeight()));
+        float scale = statsScale(width, height, slotSize);
         if (scale <= 0f) {
             return;
         }
@@ -136,7 +151,7 @@ public final class InventoryHud implements Disposable {
                     false);
         }
         drawStat(player.level(), 20 * scale, height - 27 * scale, 24 * scale, scale);
-        drawStat(player.xp(), 74 * scale, height - 47 * scale, 48 * scale, scale);
+        drawStat(xp, 74 * scale, height - 47 * scale, 48 * scale, scale);
     }
 
     /**

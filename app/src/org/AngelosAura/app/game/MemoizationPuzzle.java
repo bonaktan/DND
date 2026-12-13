@@ -21,6 +21,8 @@ import org.AngelosAura.app.game.MapTeleport.Tile;
 public final class MemoizationPuzzle {
     public static final int MAX_DIGITS = 6;
     private static final int MAX_ANSWER = 999_999;
+    private static final int[] ROMAN_VALUES = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
+    private static final String[] ROMAN_SYMBOLS = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
     private static final float REACH = 1.65f;
 
     /** Holds a numbered tile, its clue, and up to two prerequisite door numbers in O(1) space for the fixed-size clue. */
@@ -166,9 +168,21 @@ public final class MemoizationPuzzle {
         }
     }
 
+    /** Formats a positive door number in O(n) time and space for n Roman numeral characters. */
+    public static String romanNumber(int number) {
+        var result = new StringBuilder();
+        for (int index = 0; index < ROMAN_VALUES.length; index++) {
+            while (number >= ROMAN_VALUES[index]) {
+                result.append(ROMAN_SYMBOLS[index]);
+                number -= ROMAN_VALUES[index];
+            }
+        }
+        return result.toString();
+    }
+
     /** Reads a cached answer and makes a reference in O(1) average and worst-case time and space. */
     private Term reference(int number) {
-        return new Term("Door " + number, answers[number - 1], number);
+        return new Term("[Door " + romanNumber(number) + "]", answers[number - 1], number);
     }
 
     /** Stores a formatted clue and caches its answer in O(1) average and worst-case time and space for bounded operands. */

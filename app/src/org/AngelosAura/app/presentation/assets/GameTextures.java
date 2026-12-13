@@ -25,6 +25,7 @@ import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 public final class GameTextures implements Disposable {
     private final Map<String, ItemArtwork> artwork;
     private final Path experienceOrb;
+    private final Path pacmanKey;
     private final Path memoizationScroll;
     private final Map<Path, TextureAssets> textures = new HashMap<>();
     private final Map<List<TextureFrame>, TextureAssets> animations = new HashMap<>();
@@ -48,6 +49,7 @@ public final class GameTextures implements Disposable {
      */
     public GameTextures(Map<String, ItemArtwork> artwork, Path assetsRoot) {
         this.artwork = Map.copyOf(artwork);
+        pacmanKey = assetsRoot.resolve("Items/Free 40 loot icons pixel art/1 Icons/Icons_07.png");
         experienceOrb = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/exp orb.ase");
         memoizationScroll = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/Scroll.ase");
     }
@@ -55,6 +57,11 @@ public final class GameTextures implements Disposable {
     /** Returns the shared orb sprite in O(1) average cache lookup time and O(1) space, plus loading on a miss. */
     public Texture experienceOrb() {
         return load(experienceOrb).current();
+    }
+
+    /** Returns the Emerald Key sprite in O(1) average lookup time and O(1) space, plus loading on a miss. */
+    public Texture pacmanKey() {
+        return load(pacmanKey).first();
     }
 
     /** Returns the authored scroll in O(1) average cache lookup time and O(1) space, plus loading on a miss. */
