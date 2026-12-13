@@ -234,6 +234,22 @@ final class PacmanRunTest {
         assertTrue(rover.x() > pursuitX);
     }
 
+    /** Verifies that a running Pacman session patrols the Prim tree even when the authored order differs. */
+    @Test
+    void roverStartsWithTheCheapestTreeEdgeFromHome() {
+        var home = new Waypoint(18, 1);
+        var farther = new Waypoint(22, 1);
+        var nearer = new Waypoint(17, 1);
+        var session = new GameSession(GEOMETRY, new GameTuning(), assets(null, List.of(home, farther, nearer)), null, null);
+        var rover = session.mobs().get(1);
+        assertEquals(home.x(), rover.x());
+
+        session.update(0, 0, 0.25f);
+
+        assertTrue(rover.x() < home.x());
+        assertEquals(nearer, rover.plannedRoute().getLast());
+    }
+
     /** Tests that a distinct gate tile blocks the entrance and opens when restored keys are complete. */
     @Test
     void gatesTheEntranceInsteadOfTheExitTile() {
@@ -433,6 +449,11 @@ final class PacmanRunTest {
 
     /** Creates the test catalog with an optional distinct gate tile. */
     private static GameAssets assets(Tile gate) {
+        return assets(gate, List.of(new Waypoint(18, 1), new Waypoint(19, 1)));
+    }
+
+    /** Creates a test catalog with an explicit rover checkpoint group and optional gate. */
+    private static GameAssets assets(Tile gate, List<Waypoint> patrol) {
         var art = Path.of("fixture");
         var rules = new PacmanRun.Rules(CHECKPOINTS, HOMES, art, 2, gate);
         var map =
@@ -443,7 +464,7 @@ final class PacmanRunTest {
                         Map.of(),
                         List.of(new MapTeleport(EXIT, "next", new Tile(0, 0))),
                         null,
-                        List.of(List.of(new Waypoint(18, 1), new Waypoint(19, 1))),
+                        List.of(patrol),
                         new PlayerSpawn(0, 1),
                         null,
                         null,

@@ -138,7 +138,7 @@ public final class PacmanRun {
     }
 
     /**
-     * Spawns patrolling rovers before the four chasers using the ungated terrain.
+     * Spawns rovers with their planned tree patrols before the four chasers using the ungated terrain.
      *
      * <p>Time: O(n) average and worst case for n patrol points plus placement and registration.<br>
      * Space: O(n) average and worst case for the retained patrols.

@@ -6,13 +6,13 @@ import org.AngelosAura.app.game.map.TileCollisions;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 
-/** Patrols an authored loop and pursues the player while in sight. */
+/** Follows a checkpoint tree patrol and pursues the player while in sight. */
 final class PacmanRover extends Skeleton {
     private static final float ROVER_NOTICE_RANGE = 3.5f;
     private static final float ROVER_LOSE_RANGE = 7f;
     private static final float ROVER_LOSE_SIGHT_SECONDS = 1.25f;
     private final List<Waypoint> patrol;
-    private int nextCheckpoint = 1;
+    private int nextCheckpoint;
     private Route patrolRoute;
 
     private boolean pursuing;
@@ -22,6 +22,7 @@ final class PacmanRover extends Skeleton {
     PacmanRover(List<Waypoint> patrol) {
         super(patrol.getFirst().x(), patrol.getFirst().y(), Search.DIJKSTRA, 0.2f);
         this.patrol = List.copyOf(patrol);
+        nextCheckpoint = patrol.size() > 1 ? 1 : 0;
     }
 
     /** Shows the active patrol leg or pursuit route. */
@@ -37,7 +38,7 @@ final class PacmanRover extends Skeleton {
         pursuing = false;
         unseenSeconds = 0f;
         patrolRoute = null;
-        nextCheckpoint = 1;
+        nextCheckpoint = patrol.size() > 1 ? 1 : 0;
     }
 
     /**
@@ -71,7 +72,7 @@ final class PacmanRover extends Skeleton {
     }
 
     /**
-     * Resumes the authored patrol at its next waypoint after a chase.
+     * Resumes the tree patrol at its next waypoint after a chase.
      *
      * <p>Reuses the shared route cache when the skeleton is at a checkpoint and replans from its current position after a pursuit.
      *
@@ -82,6 +83,7 @@ final class PacmanRover extends Skeleton {
         clearChase();
         var checkpoint = patrol.get(nextCheckpoint);
         if (x() == checkpoint.x() && y() == checkpoint.y()) {
+            if (patrol.size() == 1) return;
             nextCheckpoint = (nextCheckpoint + 1) % patrol.size();
             patrolRoute = null;
         }

@@ -148,8 +148,9 @@ public final class GameSession {
     /**
      * Starts the selected map using detached geometry and an optional teleport arrival.
      *
-     * <p>Time: O(d log d) average and worst case to generate puzzles for d marked doors, plus ordinary session initialization.<br>
-     * Space: O(d) for the door puzzles, plus session state.
+     * <p>Time: O(d log d) for d marked doors and up to O(k² n log n) per Pacman rover for k checkpoints and n map tiles, plus collision queries and
+     * ordinary session initialization. These are average upper bounds and worst cases.<br>
+     * Space: O(d) for the door puzzles and O(k + n) per rover during patrol planning, plus session state.
      */
     public GameSession(MapGeometry geometry, GameTuning tuning, GameAssets assets, Inventory carriedInventory, MapTeleport.Tile arrival) {
         this(
@@ -181,7 +182,8 @@ public final class GameSession {
             pacman = new PacmanRun(geometry, playerCollisions, player.x(), player.y(), rules, assets.teleports().getFirst().tile(), inventory);
             refreshPacmanExit();
             player.observeMovement(this::collectAlong);
-            pacman.spawnEnemies(assets.catPatrols(), skeletonCollisions, (mob, home) -> addHostile(mob, home, skeletonCollisions));
+            var patrols = assets.catPatrols().stream().map(points -> navigation.minimumSpanningPatrol(skeletonCollisions, points)).toList();
+            pacman.spawnEnemies(patrols, skeletonCollisions, (mob, home) -> addHostile(mob, home, skeletonCollisions));
         } else if (assets.spawnCat()) {
             var catCollisions = collisions.forMob(assets.catHitboxes());
             var patrols = assets.catPatrols();

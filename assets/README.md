@@ -78,12 +78,18 @@ Each map can set `spawnCat` to `false`, or override the cat's movement speed
 with `catSpeed` and spawn area side length with `catSpawnAreaSize`. Maps that
 omit these fields spawn a cat using the defaults from `mobs/cat.json`.
 
-A map config can define `catPatrols`, an array of ordered checkpoint arrays.
+A map config can define `catPatrols`, an array of checkpoint arrays.
 Each patrol spawns one cat at its first `{ "x": ..., "y": ... }` checkpoint
 and repeats from the start after its last checkpoint. Supply at least two
 walkable checkpoints, with each consecutive pair distinct and connected by
 walkable terrain. A nonempty patrol list replaces the default wandering cat
-when `spawnCat` is enabled. See [pacman.json](map/pacman.json).
+when `spawnCat` is enabled.
+
+In Pacman, each group spawns one skeleton rover at its first checkpoint.
+Prim’s algorithm connects its reachable checkpoints by walkable distance,
+and the rover patrols the resulting tree. The listed order breaks ties
+between equally weighted candidates. [Pacman config](map/pacman.json) ·
+[Patrol algorithm](../docs/03-data-structures-and-algorithms.md#minimum-spanning-trees)
 
 To make terrain solid, add unrotated rectangles to the tile definition in
 Tiled's Tile Collision Editor, then place the tile on a map layer. The

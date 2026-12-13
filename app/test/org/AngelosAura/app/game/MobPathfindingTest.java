@@ -130,6 +130,37 @@ final class MobPathfindingTest {
         assertEquals(List.of(goal), navigation.patrolLeg(TileCollisions.MobCollisions.EMPTY, start, goal));
     }
 
+    /** Checks that the patrol traverses each selected tree edge in both directions, including branch returns. */
+    @Test
+    void spanningPatrolWalksAndBacktracksAcrossTheCheapestConnections() {
+        var navigation = new Navigation(12, 12);
+        var home = new Waypoint(0, 0);
+        var center = new Waypoint(2, 0);
+        var upper = new Waypoint(2, 1);
+        var right = new Waypoint(3, 0);
+        var patrol = navigation.minimumSpanningPatrol(TileCollisions.MobCollisions.EMPTY, List.of(home, upper, right, center, home));
+
+        assertEquals(List.of(home, center, upper, center, right, center), patrol);
+    }
+
+    /** Checks that a wall changes edge weights and an impassable wall confines the tree to its home component. */
+    @Test
+    void spanningPatrolWeighsWalkableDetoursAndSkipsDisconnectedCheckpoints() {
+        var home = new Waypoint(1, 0);
+        var across = new Waypoint(3, 0);
+        var above = new Waypoint(0, 2);
+        var nearby = new Waypoint(0, 0);
+        var skeleton = new Skeleton(1, 0);
+        sessionWithWall(3, 56, new GameTuning()).addMob(skeleton);
+        var open = new Navigation(5, 3).minimumSpanningPatrol(skeleton.movementCollisions(), List.of(home, across, above));
+        assertEquals(List.of(home, above, across, above), open);
+
+        var confined = new Skeleton(1, 0);
+        sessionWithWall(1, 32, new GameTuning()).addMob(confined);
+        var closed = new Navigation(5, 1).minimumSpanningPatrol(confined.movementCollisions(), List.of(home, across, nearby));
+        assertEquals(List.of(home, nearby), closed);
+    }
+
     /**
      * Creates a session on a five-column test map with a narrow vertical wall.
      *

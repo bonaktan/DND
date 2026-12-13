@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Queue;
@@ -57,6 +58,95 @@ public final class Navigation {
     List<Waypoint> patrolLeg(MobCollisions collisions, Waypoint start, Waypoint target) {
         return patrolLegs.computeIfAbsent(
                 new PatrolLeg(collisions, start, target), leg -> findRoute(leg.collisions(), leg.start().x(), leg.start().y(), leg.target(), false));
+    }
+
+    /**
+     * Builds a closed patrol of the reachable checkpoints using Prim's minimum spanning tree.
+     *
+     * <p>Collapses duplicate coordinates while retaining the first checkpoint as home. Each unselected checkpoint stores its cheapest known edge to
+     * the tree. Edge weights are the lengths of collision-free routes from the existing navigator. A depth-first walk crosses each selected edge in
+     * both directions, with the final return home implicit in the rover's wraparound.
+     *
+     * <p>Time: O(k²) tree work and up to O(k² n log n) routing time in the average upper bound and worst case for k checkpoints and n map tiles, plus
+     * collision queries.<br>
+     * Space: O(k + n) average and worst case for the tree, patrol, and one temporary route search.
+     */
+    List<Waypoint> minimumSpanningPatrol(MobCollisions collisions, List<Waypoint> checkpoints) {
+        var points = List.copyOf(new LinkedHashSet<>(checkpoints));
+        int count = points.size();
+        if (count < 2) return points;
+
+        var included = new boolean[count];
+        var weight = new double[count];
+        var parent = new int[count];
+        var children = new ArrayList<List<Integer>>(count);
+        Arrays.fill(weight, Double.POSITIVE_INFINITY);
+        Arrays.fill(parent, -1);
+        weight[0] = 0;
+        for (int index = 0; index < count; index++) {
+            children.add(new ArrayList<>());
+        }
+
+        for (int step = 0; step < count; step++) {
+            int selected = -1;
+            double lightest = Double.POSITIVE_INFINITY;
+            for (int index = 0; index < count; index++) {
+                if (!included[index] && weight[index] < lightest) {
+                    lightest = weight[index];
+                    selected = index;
+                }
+            }
+            // An unreachable checkpoint has no finite edge to the home component.
+            if (selected < 0) break;
+            included[selected] = true;
+            if (parent[selected] >= 0) {
+                children.get(parent[selected]).add(selected);
+            }
+            var from = points.get(selected);
+            for (int next = 0; next < count; next++) {
+                if (included[next]) continue;
+                var route = findRoute(collisions, from.x(), from.y(), points.get(next), false);
+                if (route.isEmpty()) continue;
+                double distance = routeLength(from, route);
+                if (distance < weight[next]) {
+                    weight[next] = distance;
+                    parent[next] = selected;
+                }
+            }
+        }
+
+        var patrol = new ArrayList<Waypoint>();
+        var nextChild = new int[count];
+        int vertex = 0;
+        while (true) {
+            patrol.add(points.get(vertex));
+            var branches = children.get(vertex);
+            if (nextChild[vertex] < branches.size()) {
+                vertex = branches.get(nextChild[vertex]++);
+            } else if (vertex != 0) {
+                vertex = parent[vertex];
+            } else {
+                break;
+            }
+        }
+        if (patrol.size() > 1) patrol.removeLast();
+        return List.copyOf(patrol);
+    }
+
+    /**
+     * Measures the distance the actor travels along a collision-checked route.
+     *
+     * <p>Time: O(s) average and worst case for s segments.<br>
+     * Space: O(1) average and worst case.
+     */
+    private static double routeLength(Waypoint origin, List<Waypoint> route) {
+        double distance = 0;
+        Waypoint previous = origin;
+        for (var point : route) {
+            distance += Math.hypot(point.x() - previous.x(), point.y() - previous.y());
+            previous = point;
+        }
+        return distance;
     }
 
     /**
