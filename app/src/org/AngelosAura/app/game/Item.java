@@ -20,6 +20,11 @@ public final class Item implements GroundItem {
         return id;
     }
 
+    /** Returns the number of items in this stack. */
+    public int quantity() {
+        return qty;
+    }
+
     /** Reports whether the stack may be dropped into the world. */
     public final boolean droppable() {
         return droppable;

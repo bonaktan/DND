@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.AngelosAura.app.game.Economy;
 import org.AngelosAura.app.game.SaveGame;
 import org.AngelosAura.app.game.SaveGame.Drop;
 import org.AngelosAura.app.game.SaveGame.InventoryState;
@@ -39,7 +40,7 @@ import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
  * Space: O(n) average and worst case for parsed values and the decoded snapshot.
  */
 final class SaveStore {
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
     private final Path path;
 
     /** Uses the supplied save file within its own directory in O(n) time and space for a path of length n. */
@@ -102,13 +103,23 @@ final class SaveStore {
                             position(field(player, "position")),
                             position(field(player, "respawn")),
                             integer(field(player, "health")),
-                            legacy ? 0 : integer(field(player, "earnedXp"))),
+                            legacy ? 0 : integer(field(player, "earnedXp")),
+                            version >= 5 ? readEconomy(field(player, "economy")) : Economy.EMPTY),
                     readInventory(field(root, "inventory")),
                     maps,
                     readRegistry(field(root, "mazes"), maze -> readMaze(maze, version)));
         } catch (SerializationException | IllegalArgumentException exception) {
             throw new IOException("Invalid save file", exception);
         }
+    }
+
+    /** Reads the fixed set of upgrade counts and tool unlocks. */
+    private static Economy readEconomy(JsonValue economy) {
+        return new Economy(
+                integer(field(economy, "strength")),
+                integer(field(economy, "speed")),
+                bool(field(economy, "routeGuide")),
+                bool(field(economy, "notebook")));
     }
 
     /**
@@ -123,6 +134,13 @@ final class SaveStore {
         json.object("player").set("mapId", player.mapId()).set("health", player.health()).set("earnedXp", player.earnedXp());
         writePosition(json, "position", player.position());
         writePosition(json, "respawn", player.respawn());
+        var economy = player.economy();
+        json.object("economy")
+                .set("strength", economy.strength())
+                .set("speed", economy.speed())
+                .set("routeGuide", economy.routeGuide())
+                .set("notebook", economy.notebook())
+                .pop();
         json.pop();
         json.object("inventory").set("selectedSlot", save.inventory().selectedSlot()).array("slots");
         for (var stack : save.inventory().slots()) {
@@ -161,7 +179,15 @@ final class SaveStore {
                 for (int number : memoization.unlocked()) {
                     json.value(number);
                 }
-                json.pop().pop();
+                json.pop();
+                if (!memoization.notes().isEmpty()) {
+                    json.array("notes");
+                    for (String note : memoization.notes()) {
+                        json.value(note);
+                    }
+                    json.pop();
+                }
+                json.pop();
             }
             json.pop();
         }
@@ -305,7 +331,16 @@ final class SaveStore {
         for (var number : array(field(state, "unlocked"))) {
             unlocked.add(integer(number));
         }
-        return new MemoizationPuzzle.Progress(seed.asLong(), readTiles(field(state, "doors")), unlocked);
+        var notes = new ArrayList<String>();
+        var savedNotes = optionalField(state, "notes");
+        if (savedNotes != null) {
+            for (var note : array(savedNotes)) {
+                // Empty rows are meaningful and are allowed here.
+                if (!note.isString()) throw new IllegalArgumentException("Expected a door note");
+                notes.add(note.asString());
+            }
+        }
+        return new MemoizationPuzzle.Progress(seed.asLong(), readTiles(field(state, "doors")), unlocked, notes);
     }
 
     /** Reads n integer tile pairs in O(n) average and worst-case time and space. */
@@ -353,7 +388,7 @@ final class SaveStore {
     /** Requires a boolean field. */
     private static boolean bool(JsonValue value) {
         if (!value.isBoolean()) {
-            throw new IllegalArgumentException("Expected boolean maze state");
+            throw new IllegalArgumentException("Expected a boolean save field");
         }
         return value.asBoolean();
     }

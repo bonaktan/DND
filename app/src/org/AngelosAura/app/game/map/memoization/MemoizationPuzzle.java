@@ -21,6 +21,7 @@ import org.AngelosAura.app.game.map.TileCollisions;
  */
 public final class MemoizationPuzzle {
     public static final int MAX_DIGITS = 6;
+    private static final int MAX_NOTE_LENGTH = 40;
     private static final int MAX_ANSWER = 999_999;
     private static final int[] ROMAN_VALUES = {1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1};
     private static final String[] ROMAN_SYMBOLS = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
@@ -29,16 +30,24 @@ public final class MemoizationPuzzle {
     /** Holds a numbered tile, its clue, and up to two prerequisite door numbers. */
     public record Door(int number, Tile tile, String expression, List<Integer> references) {}
 
-    /** Stores the generator seed, numbered door locations, and unlocked password IDs. */
-    public record Progress(long seed, List<Tile> doorTiles, List<Integer> unlocked) {
-        /** Copies and validates n doors and unlocks in O(n) average time and space, and O(n²) worst-case time for duplicate checks. */
+    /** Stores the generator seed, numbered door locations, unlocked passwords, and optional player notes. */
+    public record Progress(long seed, List<Tile> doorTiles, List<Integer> unlocked, List<String> notes) {
+        /** Creates progress for an empty notebook. */
+        public Progress(long seed, List<Tile> doorTiles, List<Integer> unlocked) {
+            this(seed, doorTiles, unlocked, List.of());
+        }
+
+        /** Copies and validates n doors and notes in O(n) average time and space, and O(n²) worst-case time for duplicate checks. */
         public Progress {
             doorTiles = List.copyOf(doorTiles);
             unlocked = List.copyOf(unlocked);
+            notes = List.copyOf(notes);
             int doorCount = doorTiles.size();
             if (doorCount == 0
                     || unlocked.stream().anyMatch(number -> number < 1 || number > doorCount)
-                    || new HashSet<>(unlocked).size() != unlocked.size()) {
+                    || new HashSet<>(unlocked).size() != unlocked.size()
+                    || (!notes.isEmpty() && notes.size() != doorCount)
+                    || notes.stream().anyMatch(note -> note.length() > MAX_NOTE_LENGTH || note.chars().anyMatch(c -> c < ' ' || c > '~'))) {
                 throw new IllegalArgumentException("Invalid saved door progress");
             }
         }
@@ -82,6 +91,7 @@ public final class MemoizationPuzzle {
     private final List<Door> doors;
     private final int[] answers;
     private final BitSet unlocked;
+    private final List<String> notes;
 
     /**
      * Builds a reproducible puzzle for the supplied door tiles.
@@ -104,6 +114,7 @@ public final class MemoizationPuzzle {
         }
         answers = new int[doorTiles.size()];
         unlocked = new BitSet(doorTiles.size());
+        notes = new ArrayList<>(Collections.nCopies(doorTiles.size(), ""));
         doors = generate(new Random(seed));
     }
 
@@ -237,9 +248,33 @@ public final class MemoizationPuzzle {
         return unlocked.cardinality();
     }
 
-    /** Stores the seed, layout, and solved doors in O(n) average and O(n²) worst-case time and O(n) space for n doors. */
+    /** Returns the scratch work recorded for a numbered door. */
+    public String note(int number) {
+        return notes.get(number - 1);
+    }
+
+    /**
+     * Appends a printable character or erases the last character in a door's notes.
+     *
+     * <p>Time: O(c) average upper bound and worst case for c characters in the bounded note.<br>
+     * Space: O(c) average upper bound and worst case for the replacement string.
+     */
+    public void editNote(int number, char key) {
+        String note = note(number);
+        if (key == '\b' && !note.isEmpty()) {
+            notes.set(number - 1, note.substring(0, note.length() - 1));
+        } else if (key >= ' ' && key <= '~' && note.length() < MAX_NOTE_LENGTH) {
+            notes.set(number - 1, note + key);
+        }
+    }
+
+    /** Stores the seed, layout, unlocks, and notes in O(n) average and O(n²) worst-case time and O(n) space for n doors. */
     public Progress snapshot() {
-        return new Progress(seed, doorTiles, unlocked.stream().map(index -> index + 1).boxed().toList());
+        return new Progress(
+                seed,
+                doorTiles,
+                unlocked.stream().map(index -> index + 1).boxed().toList(),
+                notes.stream().allMatch(String::isEmpty) ? List.of() : notes);
     }
 
     /** Regenerates an unchanged saved layout in O(n log n) average and worst-case time and O(n) space for n doors. */
@@ -250,6 +285,9 @@ public final class MemoizationPuzzle {
         var restored = new MemoizationPuzzle(doorTiles, progress.seed());
         for (int number : progress.unlocked()) {
             restored.unlocked.set(number - 1);
+        }
+        if (!progress.notes().isEmpty()) {
+            Collections.copy(restored.notes, progress.notes());
         }
         return restored;
     }

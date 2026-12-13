@@ -6,6 +6,8 @@ import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.InputMultiplexer;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
@@ -20,6 +22,7 @@ import java.util.Map;
 import java.util.concurrent.ForkJoinPool;
 import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.Economy.Offer;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.SaveGame;
@@ -28,6 +31,7 @@ import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.map.MapGeometry;
 import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
 import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
 import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
@@ -40,6 +44,7 @@ import org.AngelosAura.app.presentation.ui.InventoryHud;
 import org.AngelosAura.app.presentation.ui.MazePuzzleHud;
 import org.AngelosAura.app.presentation.ui.MemoizationHud;
 import org.AngelosAura.app.presentation.ui.MenuHud;
+import org.AngelosAura.app.presentation.ui.UpgradeHud;
 import org.AngelosAura.app.presentation.world.MazeSeam;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
@@ -83,6 +88,12 @@ public final class GameApplication extends ApplicationAdapter {
     private TreeMazeRun activeMazeRun;
     private MazePuzzleHud mazePuzzleHud;
     private MemoizationHud memoizationHud;
+    private UpgradeHud upgradeHud;
+    private Offer shopTool;
+    private int notebookDoor;
+    private boolean guideOn;
+    private float guideRefresh;
+    private List<Tile> guideRoute = List.of();
     private final int[] doorDigits = new int[MemoizationPuzzle.MAX_DIGITS];
     private int selectedTumbler;
     private int openDoor;
@@ -118,6 +129,18 @@ public final class GameApplication extends ApplicationAdapter {
         fadeOverlay = new ShapeRenderer();
         fadeOverlay.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, 1, 1));
         desktopWindow.installFullscreenShortcut();
+        Gdx.input.setInputProcessor(
+                new InputMultiplexer(
+                        Gdx.input.getInputProcessor(),
+                        new InputAdapter() {
+                            /** Sends typed characters to the selected notebook row while the paper is open. */
+                            @Override
+                            public boolean keyTyped(char character) {
+                                if (notebookDoor == 0) return false;
+                                gameSession.memoization().editNote(notebookDoor, character);
+                                return true;
+                            }
+                        }));
         Gdx.graphics.requestRendering();
     }
 
@@ -125,10 +148,15 @@ public final class GameApplication extends ApplicationAdapter {
      * Opens the requested map and restores or creates its simulation session.
      *
      * <p>Applies saved state before publishing a new run. Within the same maze it translates the player and camera by the same tile offset and shares
-     * one timer and reward state across all rooms.
+     * one timer and reward state across all rooms. A completed puzzle opens the next puzzle's shop after the fade.
+     *
+     * <p>Time: O(n) average and worst case for n cached rooms when starting a run, plus map loading and puzzle setup.<br>
+     * Space: O(n) average and worst case for n restored room entries, plus the destination and renderer state.
      */
     private void openMap(GameAssets mapAssets, MapTeleport transition, SaveGame save) {
         boolean startRun = transition == null;
+        boolean finishedTree = !startRun && activeMazeSection != null && gameSession.completionBonus() > 0;
+        boolean finishedPacman = !startRun && gameSession.pacman() != null && gameSession.completionBonus() > 0;
         var previousAuthoredRenderer = activeMazeSection == null ? worldRenderer : null;
         var arrival = transition == null ? null : transition.arrival();
         var mapPath = mapAssets.map();
@@ -209,6 +237,14 @@ public final class GameApplication extends ApplicationAdapter {
             gameSession = session;
             camera = nextCamera;
             openDoor = 0;
+            notebookDoor = 0;
+            shopTool =
+                    finishedTree && session.pacman() != null
+                            ? Offer.ROUTE_GUIDE
+                            : finishedPacman && session.memoization() != null ? Offer.NOTEBOOK : null;
+            guideOn = false;
+            guideRefresh = 0f;
+            guideRoute = List.of();
         } catch (RuntimeException exception) {
             if (!generated) {
                 renderer.dispose();
@@ -299,7 +335,11 @@ public final class GameApplication extends ApplicationAdapter {
      * Advances and draws one desktop frame.
      *
      * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, map-enabled minimap, HUD,
-     * diagnostics, and fade. A door scroll consumes gameplay input while visible. Records phase durations in rolling timing windows.
+     * diagnostics, and fade. Shops, notebooks, and door scrolls consume gameplay input while visible. Records phase durations in rolling timing
+     * windows.
+     *
+     * <p>Time: Depends on the active simulation and render passes, with O(n) drawing for n guide waypoints.<br>
+     * Space: O(1) average and worst case beyond simulation, path search, and drawing scratch.
      */
     @Override
     public void render() {
@@ -315,7 +355,7 @@ public final class GameApplication extends ApplicationAdapter {
                 frameEvent.startFrame(now);
             }
         }
-        if (openDoor == 0) {
+        if (openDoor == 0 && notebookDoor == 0 && shopTool == null) {
             updateMenuInput();
         }
         if (menus.screen() == GameMenus.Screen.MAIN) {
@@ -336,9 +376,12 @@ public final class GameApplication extends ApplicationAdapter {
                 openMap(activeAssets.forMap(destination.targetMap()), destination, null);
                 teleportFade.arrived(System.nanoTime());
             }
-        } else if (!updateDoorInput()) {
+        } else if (shopTool != null) {
+            updateShopInput();
+        } else if (!updateNotebookInput() && !updateDoorInput()) {
             updateGameplayInput();
             updateSimulation(dt);
+            updateGuide(dt);
         }
         long renderStart = System.nanoTime();
 
@@ -347,6 +390,7 @@ public final class GameApplication extends ApplicationAdapter {
             camera.follow(player.x(), player.y(), dt);
         }
         worldRenderer.render(camera, gameSession, adjoiningRooms, activeMazeRun, activeMazeSection);
+        worldRenderer.renderGuide(camera, guideRoute);
         int minimapHeight = activeAssets.showsMinimap() ? worldRenderer.renderMinimap(camera, gameSession, adjoiningRooms) : 0;
         var pacman = gameSession.pacman();
         if (activeMazeSection != null || pacman != null) {
@@ -372,7 +416,7 @@ public final class GameApplication extends ApplicationAdapter {
                         inventoryHud.statsBounds(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), gameSession.inventory().slotCount()));
             }
         }
-        inventoryHud.render(gameSession.inventory(), player, pacman == null ? player.xp() : pacman.remainingXp());
+        inventoryHud.render(gameSession.inventory(), player, pacman == null ? gameSession.availableXp() : pacman.remainingXp());
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
         simulationTimes.record(renderStart, renderStart - simulationStart);
@@ -408,14 +452,102 @@ public final class GameApplication extends ApplicationAdapter {
         if (mazeRewardRemaining > 0f) {
             mazePuzzleHud.renderReward(mazeRewardOrbs);
         }
-        if (openDoor != 0) {
+        if (openDoor != 0 && notebookDoor == 0) {
             memoizationHud.renderScroll(memoization, openDoor, doorDigits, selectedTumbler, incorrectDoorGuess);
+        }
+        if (!teleportFade.isActive() && menus.screen() == GameMenus.Screen.PLAYING) {
+            renderUpgradeHud();
         }
         if (menus.screen() == GameMenus.Screen.PAUSED) {
             menuHud.render("Paused", menus.entries(), menus.selected(), true, menuStatus);
         }
         if (frameEvent != null) {
             frameEvent.finishCallback(simulationStart, renderStart, renderEnd, worldRenderer.terrainDrawCalls(), showPerformance);
+        }
+    }
+
+    /** Gives the shop exclusive input until the player buys one upgrade or continues. */
+    private void updateShopInput() {
+        int row = -1;
+        for (int index = 0; index < 4; index++) {
+            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1 + index)) row = index;
+        }
+        if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
+            row = UpgradeHud.shopRowAt(Gdx.input.getX(), Gdx.input.getY());
+        }
+        Offer offer =
+                switch (row) {
+                    case 0 -> Offer.STRENGTH;
+                    case 1 -> Offer.SPEED;
+                    case 2 -> shopTool;
+                    default -> null;
+                };
+        if (row == 3 || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) || (offer != null && gameSession.buyUpgrade(offer))) {
+            shopTool = null;
+        }
+    }
+
+    /** Toggles the notebook and changes the selected door without consuming gameplay time. */
+    private boolean updateNotebookInput() {
+        var puzzle = gameSession.memoization();
+        if (puzzle == null || !gameSession.economy().notebook()) return false;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
+            notebookDoor = notebookDoor == 0 ? Math.max(1, openDoor) : 0;
+            return true;
+        }
+        if (notebookDoor == 0) return false;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            notebookDoor = 0;
+        } else {
+            int direction = (Gdx.input.isKeyJustPressed(Input.Keys.DOWN) ? 1 : 0) - (Gdx.input.isKeyJustPressed(Input.Keys.UP) ? 1 : 0);
+            notebookDoor = Math.clamp(notebookDoor + direction, 1, puzzle.doors().size());
+        }
+        return true;
+    }
+
+    /**
+     * Toggles the Pacman tool and refreshes its route after the player and enemies move.
+     *
+     * <p>Throttles path searches to five per second while the tool is visible. Time: O(n² + n m + h) average upper bound and worst case on refresh
+     * for n tiles, m living enemies, and h encounters, plus collision queries.<br>
+     * Space: O(n + m) average upper bound and worst case for the route and search.
+     */
+    private void updateGuide(float seconds) {
+        if (gameSession.pacman() == null || !gameSession.economy().routeGuide() || teleportFade.isActive()) return;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.G)) {
+            guideOn = !guideOn;
+            guideRefresh = 0f;
+            guideRoute = List.of();
+        }
+        if (guideOn) {
+            guideRefresh -= seconds;
+            if (guideRefresh <= 0f) {
+                guideRoute = gameSession.pacmanGuideRoute();
+                guideRefresh = 0.2f;
+            }
+        }
+    }
+
+    /**
+     * Draws the current purchase panel, notebook, or tool shortcut, when applicable.
+     *
+     * <p>Time: O(n) average and worst case for n displayed characters.<br>
+     * Space: O(n) average and worst case for glyph layout and fixed drawing resources.
+     */
+    private void renderUpgradeHud() {
+        var economy = gameSession.economy();
+        boolean guideAvailable = gameSession.pacman() != null && economy.routeGuide();
+        boolean notebookAvailable = gameSession.memoization() != null && economy.notebook();
+        if (shopTool == null && !guideAvailable && !notebookAvailable) return;
+        if (upgradeHud == null) upgradeHud = new UpgradeHud();
+        if (shopTool != null) {
+            upgradeHud.renderShop(shopTool, economy, gameSession.availableXp());
+        } else if (notebookDoor != 0) {
+            upgradeHud.renderNotebook(gameSession.memoization(), notebookDoor, openDoor);
+        } else if (notebookAvailable) {
+            upgradeHud.renderShortcut("Tab  Pen and Paper");
+        } else if (guideAvailable) {
+            upgradeHud.renderShortcut(guideOn ? "G  Hide Route Guide" : "G  Show Route Guide");
         }
     }
 
@@ -714,6 +846,9 @@ public final class GameApplication extends ApplicationAdapter {
         }
         if (memoizationHud != null) {
             memoizationHud.dispose();
+        }
+        if (upgradeHud != null) {
+            upgradeHud.dispose();
         }
         textures.dispose();
         if (debugPopups != null) {

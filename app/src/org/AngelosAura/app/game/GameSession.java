@@ -240,6 +240,19 @@ public final class GameSession {
         return pacman;
     }
 
+    /**
+     * Computes the Pacman guide using the player's current footprint and living enemies after simulation.
+     *
+     * <p>Collects active enemy references from the encounter list so defeated enemies do not affect the guide until they respawn. Time: O(n² + n m +
+     * h) average upper bound and worst case for n tiles, m living enemies, and h encounters, plus collision queries.<br>
+     * Space: O(n + m) average upper bound and worst case.
+     */
+    public List<Tile> pacmanGuideRoute() {
+        if (pacman == null || !economy().routeGuide()) return List.of();
+        var living = hostiles.stream().map(encounter -> encounter.mob).filter(mob -> mob.health() > 0).toList();
+        return pacman.guideRoute(playerCollisions, player.x(), player.y(), living);
+    }
+
     /** Returns the active door puzzles, when present. */
     public MemoizationPuzzle memoization() {
         return memoization;
@@ -309,18 +322,45 @@ public final class GameSession {
         swingingSword = null;
     }
 
-    /** Copies the player's facing, health, and earned XP. */
+    /** Copies the player's facing, health, lifetime XP, and upgrades into the new map. */
     public void carryPlayerStateFrom(GameSession previous) {
+        player.setEarnedExperience(previous.player.earnedExperience());
+        player.setEconomy(previous.economy());
         player.carryHealthFrom(previous.player);
         player.carryFacingFrom(previous.player);
-        player.setEarnedExperience(previous.player.earnedExperience());
         facingX = previous.facingX;
         facingY = previous.facingY;
     }
 
-    /** Credits the maze's collected orbs at one XP each. */
+    /** Credits XP and adds any increase in maximum health to current health. */
     public void collectExperienceOrbs(int orbs) {
+        if (orbs == 0) return;
+        int previousMax = player.maxHealth();
         player.gainExperience(orbs);
+        player.heal(player.maxHealth() - previousMax);
+    }
+
+    /** Returns the player's unspent earned XP. */
+    public int availableXp() {
+        return (int) (player.earnedExperience() - economy().spentXp());
+    }
+
+    /** Returns the player's permanent shop purchases. */
+    public Economy economy() {
+        return player.economy();
+    }
+
+    /** Buys an eligible upgrade and applies its bonuses immediately. */
+    public boolean buyUpgrade(Economy.Offer offer) {
+        var current = economy();
+        var purchased = current.buy(offer, player.earnedExperience());
+        if (purchased == current) {
+            return false;
+        }
+        int previousMax = player.maxHealth();
+        player.setEconomy(purchased);
+        player.heal(player.maxHealth() - previousMax);
+        return true;
     }
 
     /**
@@ -358,9 +398,9 @@ public final class GameSession {
         return inventory;
     }
 
-    /** Captures player origins, health, and earned XP. */
+    /** Captures player origins, health, earned XP, and shop purchases. */
     public PlayerState savePlayer(String mapId) {
-        return new PlayerState(mapId, new PlayerSpawn(player.x(), player.y()), entryPosition, player.health(), player.earnedExperience());
+        return new PlayerState(mapId, new PlayerSpawn(player.x(), player.y()), entryPosition, player.health(), player.earnedExperience(), economy());
     }
 
     /**
@@ -379,9 +419,10 @@ public final class GameSession {
         }
         arriveAt(respawn);
         placeMob(player, playerCollisions, position.x(), position.y());
+        player.setEarnedExperience(state.earnedXp());
+        player.setEconomy(state.economy());
         player.restoreHealth();
         player.takeDamage(Math.max(0, player.maxHealth() - state.health()));
-        player.setEarnedExperience(state.earnedXp());
     }
 
     /**
@@ -681,9 +722,10 @@ public final class GameSession {
         swingingSword = selected;
         swingX = facingX;
         swingY = facingY;
+        int damage = player.swordDamage();
         mobs.removeIf(target -> {
             if (target instanceof Skeleton && Math.hypot(target.x() - player.x(), target.y() - player.y()) <= SWING_RANGE && clearMeleePath(target)) {
-                target.takeDamage(20);
+                target.takeDamage(damage);
                 return target.health() == 0;
             }
             return false;

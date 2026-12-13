@@ -17,10 +17,10 @@ import org.AngelosAura.app.presentation.assets.TextureAssets;
 /**
  * Draws the player's inventory and stats in screen coordinates.
  *
- * <p>The inventory sits along the bottom and the stats panel uses authored sprite coordinates at the top left.
+ * <p>The inventory sits along the bottom with stack counts over the item icons. The stats panel uses authored sprite coordinates at the top left.
  *
- * <p>Time: O(n + d) average and worst case per render for n slots and d stat digits, plus item texture loads.<br>
- * Space: O(d) for the reusable stat layout, plus owned textures and drawing resources.
+ * <p>Time: O(n + d) average and worst case per render for n slots and d displayed digits, plus item texture loads.<br>
+ * Space: O(d) for the reusable text layout, plus owned textures and drawing resources.
  */
 public final class InventoryHud implements Disposable {
     private static final int MAX_SLOT_SIZE = 64;
@@ -68,10 +68,10 @@ public final class InventoryHud implements Disposable {
     /**
      * Draws the player's inventory and stats.
      *
-     * <p>Walks the slots by index, highlights the selected one, and draws the stats in the space above the inventory.
+     * <p>Walks the slots by index, highlights the selected one, and overlays the quantity on each occupied slot.
      *
-     * <p>Time: O(n + d) average and worst case for n slots and d stat digits, plus item texture loads.<br>
-     * Space: O(d) for the stat layout and O(1) slot traversal state.
+     * <p>Time: O(n + d) average and worst case for n slots and d displayed digits, plus item texture loads.<br>
+     * Space: O(d) for the text layout and O(1) slot traversal state.
      */
     public void render(Inventory inventory, Mob player, int xp) {
         int width = Gdx.graphics.getWidth();
@@ -93,12 +93,42 @@ public final class InventoryHud implements Disposable {
                 var item = inventory.itemAt(slot);
                 if (item != null) {
                     batch.draw(itemTextures.inventory(item), x, 0, size, size);
+                    drawQuantity(item.quantity(), x, size);
                 }
             }
             drawStats(player, xp, width, height, size);
         } finally {
             batch.end();
         }
+    }
+
+    /**
+     * Draws a shadowed stack quantity in the lower-right corner of a slot.
+     *
+     * <p>Measures the text and shrinks it for narrow slots or long counts.
+     *
+     * <p>Time: O(d) average and worst case for d digits.<br>
+     * Space: O(d) for the reused glyph layout.
+     */
+    private void drawQuantity(int quantity, int slotX, int size) {
+        String text = Integer.toString(quantity);
+        float margin = size * 0.12f;
+        float scale = Math.min(1f, size / 24f);
+        var fontData = statsFont.getData();
+        fontData.setScale(scale);
+        statLayout.setText(statsFont, text);
+        float maxWidth = size - 2 * margin;
+        if (statLayout.width > maxWidth) {
+            fontData.setScale(scale * maxWidth / statLayout.width, scale);
+            statLayout.setText(statsFont, text);
+        }
+        float x = slotX + size - margin - statLayout.width;
+        float top = margin + statLayout.height;
+        float shadow = Math.min(1f, margin);
+        statsFont.draw(batch, text, x + shadow, top - shadow);
+        statsFont.setColor(Color.WHITE);
+        statsFont.draw(batch, text, x, top);
+        statsFont.setColor(Color.BLACK);
     }
 
     /** Returns the stats panel bounds. */

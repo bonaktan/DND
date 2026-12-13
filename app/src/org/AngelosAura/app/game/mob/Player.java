@@ -6,6 +6,7 @@ import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 
 import java.util.List;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.Economy;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.map.MapTeleport;
 import org.AngelosAura.app.game.map.TileCollisions.Movement;
@@ -53,6 +54,7 @@ public final class Player extends Mob {
     private MapTeleport enteredTeleport;
     private Animation facing = Animation.WALK_FRONT;
     private int inputX;
+    private Economy economy = Economy.EMPTY;
     private int inputY;
     private int pendingMoveX;
     private int pendingMoveY;
@@ -76,6 +78,32 @@ public final class Player extends Mob {
         this.rows = rows;
         this.tuning = tuning;
         this.teleports = teleports;
+    }
+
+    /** Returns the upgrades currently applied to this player. */
+    public Economy economy() {
+        return economy;
+    }
+
+    /** Sets the upgrades before applying purchases or restoring saved health. */
+    public void setEconomy(Economy economy) {
+        this.economy = economy;
+    }
+
+    /** Returns the authored maximum health plus lifetime XP and strength bonuses. */
+    @Override
+    public int maxHealth() {
+        return (int) Math.min(Integer.MAX_VALUE, super.maxHealth() + 5L * experienceTiers() + 10L * economy.strength());
+    }
+
+    /** Returns sword damage after applying lifetime XP and strength bonuses. */
+    public int swordDamage() {
+        return (int) Math.min(Integer.MAX_VALUE, 20 + 2L * experienceTiers() + 5L * economy.strength());
+    }
+
+    /** Returns one progression tier per ten earned XP with a cap on passive bonuses. */
+    private int experienceTiers() {
+        return Math.min(30, earnedExperience() / 10);
     }
 
     /** Returns the pending teleport once and clears it. */
@@ -173,7 +201,8 @@ public final class Player extends Mob {
      * Advances the player's position and velocity for the elapsed time.
      *
      * <p>Normalizes input and integrates a constant-acceleration ramp followed by travel at the target velocity. Clamps the destination to the map
-     * and clears velocity on each blocked axis.
+     * and clears velocity on each blocked axis. Time: O(1) average and worst case beyond movement collision and trigger checks.<br>
+     * Space: O(1) average and worst case beyond movement scratch.
      */
     @Override
     protected void onSimulationStep(float seconds) {
@@ -184,7 +213,8 @@ public final class Player extends Mob {
         pendingMoveY = 0;
 
         float inputLength = (float) Math.hypot(dx, dy);
-        float speedPerInput = tuning.get(PLAYER_SPEED) / Math.max(1f, inputLength);
+        float speedMultiplier = 1f + 0.03f * experienceTiers() + 0.15f * economy.speed();
+        float speedPerInput = tuning.get(PLAYER_SPEED) * speedMultiplier / Math.max(1f, inputLength);
         float targetX = dx * speedPerInput;
         float targetY = dy * speedPerInput;
         float rate = tuning.get(inputLength > 0f ? PLAYER_ACCELERATION : PLAYER_DECELERATION);

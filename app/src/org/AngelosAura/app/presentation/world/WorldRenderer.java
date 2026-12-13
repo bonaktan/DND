@@ -21,6 +21,7 @@ import org.AngelosAura.app.game.GroundItem;
 import org.AngelosAura.app.game.GroundItem.Pickup;
 import org.AngelosAura.app.game.Item;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
 import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
@@ -120,6 +121,27 @@ public final class WorldRenderer implements Disposable {
         terrainDrawCalls = terrainCalls;
         droppedItemDrawCalls = itemCalls;
         mobDrawCalls = actorCalls;
+    }
+
+    /**
+     * Traces the guide's tile centers in the current world projection.
+     *
+     * <p>Time: O(n) average and worst case for n guide waypoints.<br>
+     * Space: O(1) average and worst case beyond the drawing buffer.
+     */
+    public void renderGuide(WorldCamera camera, List<Tile> route) {
+        if (route.isEmpty()) return;
+        shapes.setProjectionMatrix(camera.apply(tileSize()).combined);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(0.2f, 0.92f, 1f, 1f);
+        Tile previous = route.getFirst();
+        for (int index = 1; index < route.size(); index++) {
+            Tile tile = route.get(index);
+            shapes.rectLine(previous.x() + 0.5f, previous.y() + 0.5f, tile.x() + 0.5f, tile.y() + 0.5f, 0.09f);
+            previous = tile;
+        }
+        shapes.circle(previous.x() + 0.5f, previous.y() + 0.5f, 0.16f, 12);
+        shapes.end();
     }
 
     /**

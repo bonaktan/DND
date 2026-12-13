@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.Economy;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.Item;
@@ -65,7 +66,8 @@ class SaveStoreTest {
         assertEquals(0, maze.saveMap().skeletonHealth().get(spawn));
         village.dropSelectedItem();
         inventory.selectItem(7);
-        var player = new PlayerState(room, new PlayerSpawn(15.25f, 14.5f), new PlayerSpawn(spawn.x(), spawn.y()), 73, 8);
+        var player =
+                new PlayerState(room, new PlayerSpawn(15.25f, 14.5f), new PlayerSpawn(spawn.x(), spawn.y()), 107, 25, new Economy(1, 0, true, true));
         maze.restorePlayer(player);
         var saved =
                 new SaveGame(
@@ -105,9 +107,12 @@ class SaveStoreTest {
         assertTrue(restoredMaze.mobs().size() < selection.skeletonPositions().size() + 1);
         restoredMaze.restorePlayer(loaded.player());
         assertEquals(player, restoredMaze.savePlayer(room));
-        assertEquals(11, restoredMaze.player().xp());
+        int initialXp = restored.playerStats().xp();
+        assertEquals(initialXp + player.earnedXp(), restoredMaze.player().xp());
+        assertEquals(0, restoredMaze.availableXp());
         restoredMaze.collectExperienceOrbs(2);
-        assertEquals(13, restoredMaze.player().xp());
+        assertEquals(initialXp + player.earnedXp() + 2, restoredMaze.player().xp());
+        assertEquals(2, restoredMaze.availableXp());
         assertEquals(loaded.maps().get(room), restoredMaze.saveMap());
 
         var previousMaze = new GameSession(geometry, tuning, restored, restoredInventory, null);
@@ -118,7 +123,8 @@ class SaveStoreTest {
         var restoredVillage = new GameSession(geometry, tuning, restoredVillageAssets, restoredMaze.inventory(), null);
         restoredVillage.restoreMap(loaded.maps().get("village"), restoredVillageAssets);
         restoredVillage.carryPlayerStateFrom(restoredMaze);
-        assertEquals(13, restoredVillage.player().xp());
+        assertEquals(restoredVillageAssets.playerStats().xp() + player.earnedXp() + 2, restoredVillage.player().xp());
+        assertEquals(restoredMaze.availableXp(), restoredVillage.availableXp());
         assertSame(restoredMaze.inventory(), restoredVillage.inventory());
         assertEquals(village.saveMap(), restoredVillage.saveMap());
         assertEquals("guard-sword", restoredVillage.droppedItems().getFirst().item().id());
@@ -169,6 +175,7 @@ class SaveStoreTest {
                 """);
         var saved = new SaveStore(path).read();
         assertEquals(7, saved.player().earnedXp());
+        assertEquals(Economy.EMPTY, saved.player().economy());
         assertEquals(new Progress(false, 23.5, 0, List.of()), saved.mazes().get("maze").progress());
     }
 
@@ -190,16 +197,23 @@ class SaveStoreTest {
         assertEquals(snapshot, store.read());
     }
 
-    /** Preserves the entire signed generator seed, numbered door cells, and unlocked IDs. */
+    /** Preserves the signed seed, numbered door cells, unlocked IDs, and notebook rows. */
     @Test
     void roundTripsMemoizationProgress() throws IOException {
         var store = new SaveStore(directory.resolve("save.json"));
         var session = new GameSession(10, 10);
-        var progress = new MemoizationPuzzle.Progress(Long.MIN_VALUE + 123, List.of(new Tile(2, 4), new Tile(7, 4)), List.of(2));
+        var progress =
+                new MemoizationPuzzle.Progress(Long.MIN_VALUE + 123, List.of(new Tile(2, 4), new Tile(7, 4)), List.of(2), List.of("", "7 * 8 = 56"));
         var map = new MapState(List.of(), Map.of(), null, progress);
         var snapshot = new SaveGame(session.savePlayer("memo"), session.inventory().saveState(), Map.of("memo", map), Map.of());
         store.write(snapshot);
-        assertEquals(snapshot, store.read());
+        var saved = store.read();
+        assertEquals(snapshot, saved);
+
+        var restored = new MemoizationPuzzle(progress.doorTiles(), 0).restore(saved.maps().get("memo").memoization());
+        restored.editNote(1, '9');
+        restored.editNote(2, '\b');
+        assertEquals(List.of("9", "7 * 8 = 5"), restored.snapshot().notes());
     }
 
     /** Checks that version mismatches, duplicate required fields, and missing item definitions fail without changing the file. */
@@ -207,8 +221,8 @@ class SaveStoreTest {
     void rejectsInvalidSaveFilesAndMissingContent() throws IOException {
         var path = directory.resolve("save.json");
         var store = new SaveStore(path);
-        Files.writeString(path, "{\"version\":5}");
-        assertEquals("Unsupported save version 5", assertThrows(IOException.class, store::read).getMessage());
+        Files.writeString(path, "{\"version\":6}");
+        assertEquals("Unsupported save version 6", assertThrows(IOException.class, store::read).getMessage());
         Files.writeString(path, "{\"version\":1,\"version\":2}");
         assertEquals("Invalid save file", assertThrows(IOException.class, store::read).getMessage());
 

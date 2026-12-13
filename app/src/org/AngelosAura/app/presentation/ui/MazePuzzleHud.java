@@ -35,7 +35,7 @@ public final class MazePuzzleHud implements Disposable {
     }
 
     /**
-     * Draws Pacman's timer, collection counts, and current exit objective.
+     * Draws Pacman's timer, orb count, and current exit objective.
      *
      * <p>Time: O(n) average and worst case for n displayed characters.<br>
      * Space: O(n) average and worst case for the glyph layout.
@@ -45,8 +45,7 @@ public final class MazePuzzleHud implements Disposable {
         int height = Gdx.graphics.getHeight();
         font.getData().setScale(Math.clamp(height / 640f, 1f, 1.8f));
         batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
-        String counts =
-                "Keys %d/%d   Orbs touched %d/%d".formatted(run.reachedCheckpoints(), run.checkpoints().size(), run.collectedOrbs(), run.totalOrbs());
+        String counts = "Orbs touched %d/%d".formatted(run.collectedOrbs(), run.totalOrbs());
         String objective = run.exitUnlocked() ? "   Center exit open" : "";
         batch.begin();
         try {

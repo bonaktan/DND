@@ -113,13 +113,18 @@ public abstract class Mob {
     }
 
     /** Returns the actor's configured maximum health. */
-    public final int maxHealth() {
+    public int maxHealth() {
         return stats.health();
     }
 
     /** Subtracts damage while keeping health at or above zero. */
     protected final void takeDamage(int damage) {
         health = Math.max(0, health - damage);
+    }
+
+    /** Adds health up to the actor's current maximum. */
+    protected final void heal(int amount) {
+        health = (int) Math.min(maxHealth(), (long) health + amount);
     }
 
     /** Resets current health to the configured maximum. */

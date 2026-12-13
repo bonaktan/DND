@@ -69,16 +69,26 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
         return restored;
     }
 
-    /** Stores the player's room, current and respawn origins, health, and earned XP. */
-    public record PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health, int earnedXp) {
+    /** Stores the player's room, current and respawn origins, health, earned XP, and upgrades. */
+    public record PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health, int earnedXp, Economy economy) {
         /** Creates a player snapshot with no earned XP. */
         public PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health) {
             this(mapId, position, respawn, health, 0);
         }
 
-        /** Validates the player's identity, coordinates, health, and earned XP. */
+        /** Creates a player snapshot with earned XP and no purchases. */
+        public PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health, int earnedXp) {
+            this(mapId, position, respawn, health, earnedXp, Economy.EMPTY);
+        }
+
+        /** Validates the player's position and the affordability of the recorded upgrades. */
         public PlayerState {
-            if (mapId.isBlank() || !validPosition(position) || !validPosition(respawn) || health < 0 || earnedXp < 0) {
+            if (mapId.isBlank()
+                    || !validPosition(position)
+                    || !validPosition(respawn)
+                    || health < 0
+                    || earnedXp < 0
+                    || economy.spentXp() > earnedXp) {
                 throw new IllegalArgumentException("Invalid saved player state");
             }
         }

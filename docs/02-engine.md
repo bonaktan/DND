@@ -108,6 +108,47 @@ The broad phase groups rectangle IDs into four-tile buckets. Oversized rectangle
 
 The search pops the lowest distance from the heap, skips superseded entries, and updates a neighbor's distance and predecessor when it finds a shorter route. Once the destination is selected, following the predecessors backward yields the route, which is returned in traversal order without the start. If the target is unreachable, a caller can enable reservoir sampling to choose a uniformly random reachable alternative. With fallback disabled, the route is empty. For `n` map tiles, search work is O(`n log n`) time and O(`n`) space, with O(`n`) collision queries whose cost depends on the terrain index. [Navigation](../app/src/org/AngelosAura/app/game/Navigation.java)
 
+### Pacman Route Guide
+
+The purchased Route Guide uses **Bellman–Ford** to find a route from the player's current position to an uncollected Emerald Key. With all five keys in hand, the center exit becomes the goal. The game refreshes the displayed route after simulation while the guide is visible, at most five times per second. Each search uses the live positions of chasers and rovers. A defeated enemy stops influencing routes until it respawns. [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java)
+
+**What the search can move through**
+
+Each node is a tile origin, stored at index `y * columns + x`. The player's actual location can be between tiles, so the search starts by linking that location to the surrounding floor and ceiling tile coordinates. After that first short connection, it searches cardinal steps. Each edge must pass a collision sweep with the player's footprint and the current gate state. This prevents the line from cutting through walls, passing through a closed gate, or using a corridor too narrow for the player. [PacmanRun](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java) · [TileCollisions](../app/src/org/AngelosAura/app/game/map/TileCollisions.java)
+
+**How the guide scores a route**
+
+Each route earns four signed returns. Bellman–Ford maximizes them in priority order, comparing the next component only when the preceding ones tie. A return of −1 is better than −2.
+
+| Priority | Return | What gets subtracted |
+| --- | --- | --- |
+| 1 | Melee exposure | One for each enemy within melee range of the segment with a clear terrain line at its nearest point. Skeleton melee reach is 0.85 tiles. |
+| 2 | Nearby exposure | One for each enemy with a clear terrain line to the nearest point outside melee reach, within the extra 0.65-tile buffer. |
+| 3 | XP | One per fresh orb touched. The starting connection uses the swept pickup test. Each later cardinal step counts a fresh orb on its destination tile. |
+| 4 | Distance | The length of the starting connection in tiles, then one per cardinal step. |
+
+To score enemy exposure, project the enemy's position onto the movement segment and clamp the projection to the segment's endpoints. Test the distance to that nearest point, then check the terrain line between the two anchor centers. This uses the same swept-contact geometry as item pickups and accounts for walls between adjacent corridors. An edge can incur penalties from several enemies, and a route incurs another penalty if a later edge again comes close to the same enemy. The score measures exposure along the route, independent of the enemy's current attack cooldown. [GroundItem](../app/src/org/AngelosAura/app/game/GroundItem.java) · [Skeleton](../app/src/org/AngelosAura/app/game/mob/Skeleton.java)
+
+**When a nearby key takes priority**
+
+A key counts as nearby if the player can reach it in **four tiles of walkable distance** with the same best attainable mob exposure. Distance includes the initial connection from the player's fractional position. A wall can make a key that looks close take a much longer walk. Among nearby keys with equal safety, the guide chooses the shortest walk, then the route that preserves more XP.
+
+For example, if two routes are equally safe, a key three tiles away that costs two orbs beats a key six tiles away that costs one. Outside the four-tile range, a six-tile walk worth −1 XP beats a five-tile walk worth −2 XP. A nearby route through melee range yields to a farther route that avoids it. The exit uses the regular XP-first comparison after safety.
+
+**How Bellman–Ford finds the highest return**
+
+1. Seed the legal starting tiles with the signed returns of their connections from the player's current position. Every other tile starts unreachable.
+2. Build a list of legal directed edges and score each edge once using the current orb and enemy positions. A move can have a different XP return in the reverse direction because it enters a different tile.
+3. Scan the edges. For each reachable source tile, add the edge return to the source tile's best known return. If that improves the destination tile's return, replace its return and predecessor. This update is called *relaxation*. Repeat until a full pass changes nothing, or until there have been `v - 1` passes for `v` eligible grid tiles.
+4. Compare the reachable objectives in safety, XP, and distance order. If an uncollected key is within four tiles by straight-line distance, run Bellman–Ford again on the same edges with distance ahead of XP. The straight-line check only identifies candidates. The second search measures the actual walk, and its winning key takes priority only if the walk is within four tiles and has the same best safety score.
+5. Equal returns go to the lower tile index. Walk the chosen predecessor chain backward, then reverse it to draw the route. If no objective is reachable, the guide has no route to draw.
+
+Every cardinal step subtracts one from distance, and all higher-priority components either decrease or stay the same. A loop therefore strictly lowers the return, even if it touches zero fresh orbs. An optimal route has no repeated tile, so it takes at most `v - 1` edges after the starting connection. Each complete pass can extend the best known routes by at least one edge. These properties give Bellman–Ford its pass bound and allow early exit when the labels stop changing.
+
+For `n` map tiles, `e` directed edges, `m` living enemies, and `p` total relaxation passes, a refresh uses O(`n + m + e(m + p)`) time plus terrain queries. The worst case is O(`n² + n m`) because there are at most four outgoing steps per tile and each of the at most two searches uses at most `n - 1` passes. Edge returns, the best-return and predecessor arrays, and the resulting path use O(`n`) space. The terrain sweeps and enemy scoring happen before relaxation, so later passes reuse the edge returns.
+
+The result is optimal for the modeled tile moves, current enemy positions, and the next objective. Enemies react to the player's actual movement, so the guide recalculates frequently. The route score makes no prediction about enemy positions when the player reaches a later segment, and the guide plans one objective at a time. [PacmanRun](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java) · [Guide tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java)
+
 ### Cat spawning, wandering, and patrols
 
 The wandering cat's spawn region is a rectangle around the player's integer tile, with each dimension capped by the map and the origin clamped so the rectangle stays inside it. A rectangle of width `w` maps a local tile to `index = y * w + x`. Remainder and integer division recover X and Y. Index arithmetic uses `long`.

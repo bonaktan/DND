@@ -3,6 +3,7 @@ package org.AngelosAura.app.game;
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -219,6 +220,45 @@ class GameSessionTest {
         baseline.update(1, 0, 0.25f);
 
         assertTrue(tuned.player().x() > baseline.player().x());
+    }
+
+    /** Checks that spending XP preserves lifetime bonuses through map changes and save restoration. */
+    @Test
+    void spendsOnlyAvailableXpAndCarriesThePlayersBonuses() {
+        var session = new GameSession(30, 30);
+        var player = (Player) session.player();
+        int baseHealth = player.maxHealth();
+        int baseDamage = player.swordDamage();
+        session.collectExperienceOrbs(10);
+        assertTrue(player.maxHealth() > baseHealth);
+        assertTrue(player.swordDamage() > baseDamage);
+        assertTrue(session.buyUpgrade(Economy.Offer.STRENGTH));
+        assertTrue(session.buyUpgrade(Economy.Offer.SPEED));
+        assertFalse(session.buyUpgrade(Economy.Offer.STRENGTH));
+        assertEquals(0, session.availableXp());
+        assertEquals(10, session.savePlayer("test").earnedXp());
+        assertEquals(player.maxHealth(), player.health());
+
+        var next = new GameSession(30, 30);
+        next.carryPlayerStateFrom(session);
+        assertEquals(session.economy(), next.economy());
+        assertEquals(player.maxHealth(), next.player().maxHealth());
+        assertEquals(player.health(), next.player().health());
+        var restored = new GameSession(30, 30);
+        restored.restorePlayer(next.savePlayer("test"));
+        assertEquals(player.swordDamage(), ((Player) restored.player()).swordDamage());
+        assertEquals(0, restored.availableXp());
+
+        var baseline = new GameSession(30, 30);
+        for (int i = 0; i < 4; i++) {
+            baseline.update(1, 0, 0.2f);
+            restored.update(1, 0, 0.2f);
+        }
+        assertTrue(restored.player().x() > baseline.player().x());
+        restored.collectExperienceOrbs(40);
+        assertTrue(restored.buyUpgrade(Economy.Offer.ROUTE_GUIDE));
+        assertFalse(restored.buyUpgrade(Economy.Offer.ROUTE_GUIDE));
+        assertEquals(40 - Economy.Offer.ROUTE_GUIDE.price, restored.availableXp());
     }
 
     /** Checks that a new session places the player at the map center. */

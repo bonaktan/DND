@@ -22,6 +22,8 @@ Start Pacman with **240 level XP**. Brushing an orb costs **1 XP**. Collect the 
 
 Three skeletons patrol the maze, chase and attack when they spot you nearby, and return to their patrols when you get away. Four skeletons start in the center and pursue you using Dijkstra, A*, breadth-first search, and greedy best-first search. Two aim ahead in your direction of travel and switch to direct pursuit up close. Defeated center chasers respawn after five seconds.
 
+If you bought the Route Guide in the tree maze exit shop, press **G** to show a route to a remaining key or the unlocked exit. It updates as enemies move, prioritizes avoiding them, and favors keys within a four-tile walk before comparing XP. [Route Guide algorithm](docs/02-engine.md#pacman-route-guide)
+
 ### Memoization
 
 Walk up to a numbered door and press **E** to read its scroll. One door has a standalone arithmetic clue. Every other clue uses answers from one or two other doors, so reuse passwords you've already solved. Use the scroll arrows to turn the six tumblers, or select one with **Up/Down** and turn it with **Left/Right**. Press **Enter** to unlock the door. Press **Esc** to close the scroll. The clues and unlocked doors persist when you save the run.

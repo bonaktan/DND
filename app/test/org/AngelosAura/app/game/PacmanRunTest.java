@@ -292,6 +292,140 @@ final class PacmanRunTest {
         assertEquals(5, run.finish());
     }
 
+    /** Verifies that the guide favors a longer visited route and then leads through the unlocked gate. */
+    @Test
+    void guidePrefersPreservingXpAndUpdatesWhenKeysAreCollected() {
+        var keys = List.of(new Tile(5, 1), new Tile(8, 1), new Tile(8, 2), new Tile(8, 3), new Tile(8, 4));
+        var exit = new Tile(9, 4);
+        var rules = new PacmanRun.Rules(keys, HOMES, Path.of("fixture"), 2);
+        var run = new PacmanRun(GEOMETRY, TileCollisions.MobCollisions.EMPTY, 0, 1, rules, exit, new Inventory());
+        var safeRoute = List.of(new Tile(0, 1), new Tile(0, 2), new Tile(1, 2), new Tile(2, 2), new Tile(3, 2), new Tile(4, 2), new Tile(5, 2));
+        run.restore(new PacmanRun.Progress(safeRoute, keys, List.of(), 0, false));
+
+        var locked = run.terrain().forMob(List.of());
+        var route = run.guideRoute(locked, 0f, 1f);
+        assertEquals(safeRoute, route.subList(0, route.size() - 1));
+        assertEquals(keys.getFirst(), route.getLast());
+        run.restore(new PacmanRun.Progress(safeRoute, keys, keys, 0, false));
+
+        var unlocked = run.terrain().forMob(List.of());
+        assertEquals(exit, run.guideRoute(unlocked, 8f, 4f).getLast());
+        assertTrue(run.finish() > 0);
+        assertEquals(List.of(), run.guideRoute(unlocked, 8f, 4f));
+    }
+
+    /** Checks that a longer route with a less negative XP return wins across several edge passes. */
+    @Test
+    void guideMaximizesSignedXpReturnAcrossMultiplePasses() {
+        var keys = List.of(new Tile(2, 0), new Tile(13, 0), new Tile(14, 0), new Tile(15, 0), new Tile(16, 0));
+        var exit = new Tile(17, 0);
+        var rules = new PacmanRun.Rules(keys, HOMES, Path.of("fixture"), 2);
+        var open = TileCollisions.MobCollisions.EMPTY;
+        var run = new PacmanRun(new MapGeometry(18, 1, TileCollisions.EMPTY), open, 8, 0, rules, exit, new Inventory());
+        var visited = List.of(new Tile(8, 0), new Tile(7, 0), new Tile(6, 0), new Tile(5, 0), new Tile(4, 0), new Tile(9, 0), new Tile(10, 0));
+        run.restore(new PacmanRun.Progress(visited, keys, List.of(), 0, false));
+        int xpBefore = run.remainingXp();
+
+        var route = run.guideRoute(run.terrain().forMob(List.of()), 8f, 0f);
+
+        // The closer key costs two orbs. The farther key costs one and is upstream in the edge scan order.
+        assertEquals(List.of(new Tile(8, 0), new Tile(7, 0), new Tile(6, 0), new Tile(5, 0), new Tile(4, 0), new Tile(3, 0), keys.getFirst()), route);
+        assertEquals(1, route.stream().filter(tile -> run.pickupAt(tile.x(), tile.y()) == GroundItem.Pickup.XP).count());
+        assertEquals(xpBefore, run.remainingXp());
+    }
+
+    /** Verifies that a nearer key can take priority over a route that preserves more XP. */
+    @Test
+    void guideChoosesTheClosestSafeKeyWithinFourTiles() {
+        var keys = List.of(new Tile(4, 0), new Tile(11, 0), new Tile(12, 0), new Tile(13, 0), new Tile(14, 0));
+        var exit = new Tile(15, 0);
+        var rules = new PacmanRun.Rules(keys, HOMES, Path.of("fixture"), 2);
+        var open = TileCollisions.MobCollisions.EMPTY;
+        var run = new PacmanRun(new MapGeometry(16, 1, TileCollisions.EMPTY), open, 8, 0, rules, exit, new Inventory());
+        var visited = List.of(new Tile(8, 0), new Tile(7, 0), new Tile(6, 0), new Tile(5, 0));
+        run.restore(new PacmanRun.Progress(visited, keys, List.of(), 0, false));
+        var footprint = run.terrain().forMob(List.of());
+
+        assertEquals(List.of(new Tile(8, 0), new Tile(9, 0), new Tile(10, 0), keys.get(1)), run.guideRoute(footprint, 8, 0));
+        // A mob on the shorter route leaves the four-step alternative with better safety.
+        assertEquals(keys.getFirst(), run.guideRoute(footprint, 8, 0, List.of(new Skeleton(10, 0))).getLast());
+    }
+
+    /** Checks that a key across a wall is ranked by its walkable route around the wall. */
+    @Test
+    void guideUsesWalkingDistanceForKeysAcrossWalls() {
+        var terrain = TileCollisions.EMPTY;
+        for (int x = 0; x < 6; x++) {
+            terrain = terrain.withSolidTile(new Tile(x, 1));
+        }
+        var keys = List.of(new Tile(3, 2), new Tile(0, 0), new Tile(9, 2), new Tile(10, 2), new Tile(11, 2));
+        var exit = new Tile(12, 2);
+        var rules = new PacmanRun.Rules(keys, HOMES, Path.of("fixture"), 2);
+        var run = new PacmanRun(new MapGeometry(13, 3, terrain), terrain.forMob(List.of()), 3, 0, rules, exit, new Inventory());
+        var visited =
+                List.of(
+                        new Tile(3, 0),
+                        new Tile(4, 0),
+                        new Tile(5, 0),
+                        new Tile(6, 0),
+                        new Tile(6, 1),
+                        new Tile(6, 2),
+                        new Tile(5, 2),
+                        new Tile(4, 2));
+        run.restore(new PacmanRun.Progress(visited, keys, List.of(), 0, false));
+
+        var route = run.guideRoute(run.terrain().forMob(List.of()), 3, 0);
+        assertEquals(List.of(new Tile(3, 0), new Tile(2, 0), new Tile(1, 0), keys.get(1)), route);
+    }
+
+    /** Checks that a live enemy changes the guide even when the detour costs more XP. */
+    @Test
+    void liveMobsChangeTheGuideAndDefeatedMobsStopAffectingIt() {
+        var assets = assets();
+        var session = new GameSession(GEOMETRY, new GameTuning(), assets, null, null);
+        session.collectExperienceOrbs(Economy.Offer.ROUTE_GUIDE.price);
+        assertTrue(session.buyUpgrade(Economy.Offer.ROUTE_GUIDE));
+        var visited = List.of(new Tile(0, 1), new Tile(1, 1), new Tile(2, 1));
+        var progress = new PacmanRun.Progress(visited, CHECKPOINTS, List.of(), 0, false);
+        session.restoreMap(new SaveGame.MapState(List.of(), Map.of(), progress), assets);
+        var shortest = session.pacmanGuideRoute();
+        assertEquals(List.of(new Tile(0, 1), new Tile(1, 1), new Tile(2, 1), CHECKPOINTS.getFirst()), shortest);
+
+        var rover = session.mobs().get(1);
+        rover.place(rover.movementCollisions(), 1.5f, 1f);
+        var detour = session.pacmanGuideRoute();
+        assertTrue(detour.size() > shortest.size());
+        assertTrue(session.pacman().hasKey(detour.getLast()));
+        assertTrue(detour.stream().anyMatch(tile -> session.pacman().pickupAt(tile.x(), tile.y()) == GroundItem.Pickup.XP));
+        for (int index = 1; index < detour.size(); index++) {
+            var from = detour.get(index - 1);
+            var to = detour.get(index);
+            assertFalse(GroundItem.touches(rover.x(), rover.y(), Skeleton.REACH, from.x(), from.y(), to.x(), to.y(), session.pacman().terrain()));
+        }
+
+        rover.place(rover.movementCollisions(), 1.5f, 7f);
+        assertEquals(shortest, session.pacmanGuideRoute());
+        rover.place(rover.movementCollisions(), 1.5f, 1f);
+        assertEquals(detour, session.pacmanGuideRoute());
+        rover.takeDamage(rover.health());
+        assertEquals(shortest, session.pacmanGuideRoute());
+    }
+
+    /** Checks that the guide still returns a route through an unavoidable hostile corridor. */
+    @Test
+    void guideCanCrossThreatenedEdgesWhenNoClearRouteExists() {
+        var keys = List.of(new Tile(3, 0), new Tile(4, 0), new Tile(5, 0), new Tile(6, 0), new Tile(7, 0));
+        var exit = new Tile(9, 0);
+        var rules = new PacmanRun.Rules(keys, HOMES, Path.of("fixture"), 2);
+        var open = TileCollisions.MobCollisions.EMPTY;
+        var run = new PacmanRun(new MapGeometry(10, 1, TileCollisions.EMPTY), open, 0, 0, rules, exit, new Inventory());
+        var locked = run.terrain().forMob(List.of());
+
+        assertEquals(
+                List.of(new Tile(0, 0), new Tile(1, 0), new Tile(2, 0), keys.getFirst()),
+                run.guideRoute(locked, 0f, 0f, List.of(new Skeleton(1.5f, 0f))));
+    }
+
     /** Builds an asset-free map catalog for the fixed test grid. */
     private static GameAssets assets() {
         return assets(null);
