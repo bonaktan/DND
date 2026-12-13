@@ -6,9 +6,10 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
-import org.AngelosAura.app.game.content.TreeMaze;
+import java.util.List;
 import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
 import org.AngelosAura.app.presentation.world.WorldCamera;
+import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
 
 /**
  * Draws the search target and labels the sign at the current maze node.
@@ -23,26 +24,46 @@ public final class MazePuzzleHud implements Disposable {
     private final BitmapFont font = new BitmapFont();
 
     /**
-     * Projects the sign's value above its post and places the search objective at the top of the screen.
+     * Projects visible rooms’ values above their sign anchors and places the search objective at the top of the screen.
      *
      * <p>Time: O(n) average and worst case for n displayed characters.<br>
      * Space: O(n) average and worst case for the labels and glyph layout.
      */
-    public void render(WorldCamera camera, Section section, boolean solved) {
+    public void render(WorldCamera camera, Section section, boolean solved, List<AdjoiningRoom> rooms) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
-        float signX = (0.5f + (TreeMaze.SIGN.x() + 0.5f - camera.x()) / camera.viewColumns()) * width;
-        float signY = (0.5f + (TreeMaze.SIGN.y() + 1.8f - camera.y()) / camera.viewRows()) * height;
         font.getData().setScale(Math.clamp(height / 540f, 1.25f, 2.5f));
         batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
         batch.begin();
         try {
-            if (signY >= 0 && signY <= height && signX >= 0 && signX <= width) {
-                drawCentered(Integer.toString(section.value()), Math.round(signX), Math.round(signY));
+            var sign = section.layout().sign();
+            drawValue(camera, section, sign.x() + 0.5f, sign.y() + 1.8f, width, height);
+            for (var room : rooms) {
+                var seam = room.seam();
+                var neighborSign = room.section().layout().sign();
+                float x = neighborSign.x() + 0.5f - seam.dx();
+                float y = neighborSign.y() + 1.8f - seam.dy();
+                if (seam.contains(x, y)) {
+                    drawValue(camera, room.section(), x, y, width, height);
+                }
             }
             drawCentered((solved ? "Found " : "Find ") + section.target(), width / 2, height - 12);
         } finally {
             batch.end();
+        }
+    }
+
+    /**
+     * Projects a room value through the shared camera and draws it when on screen.
+     *
+     * <p>Time: O(n) average and worst case for n digits.<br>
+     * Space: O(n) for the glyph layout.
+     */
+    private void drawValue(WorldCamera camera, Section section, float x, float y, int width, int height) {
+        float screenX = (0.5f + (x - camera.x()) / camera.viewColumns()) * width;
+        float screenY = (0.5f + (y - camera.y()) / camera.viewRows()) * height;
+        if (screenY >= 0 && screenY <= height && screenX >= 0 && screenX <= width) {
+            drawCentered(Integer.toString(section.value()), Math.round(screenX), Math.round(screenY));
         }
     }
 

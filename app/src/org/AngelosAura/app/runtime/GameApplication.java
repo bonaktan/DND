@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -35,8 +36,10 @@ import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.ui.InventoryHud;
 import org.AngelosAura.app.presentation.ui.MazePuzzleHud;
 import org.AngelosAura.app.presentation.ui.MenuHud;
+import org.AngelosAura.app.presentation.world.MazeSeam;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
+import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
 
 /**
  * Coordinates the game's desktop lifecycle.
@@ -69,6 +72,7 @@ public final class GameApplication extends ApplicationAdapter {
     private String menuStatus = "";
     private long pausedAt;
     private WorldRenderer worldRenderer;
+    private List<AdjoiningRoom> adjoiningRooms = List.of();
     private InventoryHud inventoryHud;
     private GameTextures textures;
     private GameSession gameSession;
@@ -127,11 +131,19 @@ public final class GameApplication extends ApplicationAdapter {
         var mapPath = mapAssets.map();
         var mazeSection = mapAssets.mazeSection();
         boolean generated = mazeSection != null;
-        boolean continuous = !startRun && generated && activeMazeSection != null && mapAssets.mazeRootId().equals(activeAssets.mazeRootId());
+        boolean continuous = !startRun && isMazeCrossing(mapAssets);
         int dx = continuous ? arrival.x() - transition.tile().x() : 0;
         int dy = continuous ? arrival.y() - transition.tile().y() : 0;
         String id = mapAssets.mapId();
         var session = startRun ? null : sessions.get(id);
+        if (session == null && continuous) {
+            session =
+                    adjoiningRooms.stream()
+                            .filter(room -> room.seam().crossing().targetMap().equals(id))
+                            .map(AdjoiningRoom::session)
+                            .findFirst()
+                            .orElse(null);
+        }
         var loaded =
                 generated
                         ? mazeRenderer(mapAssets, mazeSection.layout())
@@ -158,6 +170,7 @@ public final class GameApplication extends ApplicationAdapter {
             } else if (!startRun) {
                 session.carryPlayerStateFrom(gameSession);
             }
+            List<AdjoiningRoom> neighbors = generated ? prepareAdjoiningRooms(mapAssets, session, save, startRun) : List.of();
             tuning.setAuthoredValues(mapAssets.tuning());
             var nextCamera = camera;
             if (!continuous) {
@@ -189,6 +202,7 @@ public final class GameApplication extends ApplicationAdapter {
             sessions.put(id, session);
             activeAssets = mapAssets;
             activeMazeSection = mazeSection;
+            adjoiningRooms = neighbors;
             gameSession = session;
             camera = nextCamera;
         } catch (RuntimeException exception) {
@@ -201,6 +215,40 @@ public final class GameApplication extends ApplicationAdapter {
             previousAuthoredRenderer.dispose();
         }
         worldRenderer = renderer;
+    }
+
+    /**
+     * Prepares the distinct rooms visible through the selected maze section's crossings.
+     *
+     * <p>All lanes of each link share one seam. Retained rooms keep their mobs and drops, while unvisited rooms use a temporary session that becomes
+     * the live session if the player crosses into it.
+     *
+     * <p>Time: O(d) average and O(d + n) worst case for an address of length d and n retained rooms, plus new session initialization.<br>
+     * Space: O(d) plus a fixed number of adjoining room references and temporary session states.
+     */
+    private List<AdjoiningRoom> prepareAdjoiningRooms(GameAssets mapAssets, GameSession current, SaveGame save, boolean startRun) {
+        var layout = mapAssets.mazeSection().layout();
+        var rooms = new ArrayList<AdjoiningRoom>(3);
+        var seen = new HashSet<String>();
+        for (var crossing : mapAssets.teleports()) {
+            String id = crossing.targetMap();
+            if (!seen.add(id)) {
+                continue;
+            }
+            var destination = mapAssets.forMap(id);
+            var section = destination.mazeSection();
+            var loaded = mazeRenderer(destination, section.layout());
+            var preview = startRun ? null : sessions.get(id);
+            if (preview == null) {
+                preview = new GameSession(loaded.geometry(), tuning, destination, current.inventory(), crossing.arrival());
+                var state = save != null ? save.maps().get(id) : startRun ? null : pendingMapStates.get(id);
+                if (state != null) {
+                    preview.restoreMap(state, destination);
+                }
+            }
+            rooms.add(new AdjoiningRoom(MazeSeam.from(crossing, layout.hasLeft() && layout.hasRight()), loaded.renderer(), preview, section));
+        }
+        return rooms;
     }
 
     /**
@@ -314,15 +362,15 @@ public final class GameApplication extends ApplicationAdapter {
         if (menus.screen() == GameMenus.Screen.PLAYING) {
             camera.follow(player.x(), player.y(), dt);
         }
-        worldRenderer.render(camera, gameSession.mobs(), gameSession.droppedItems(), player, gameSession.swordSwing());
-        int minimapHeight = worldRenderer.renderMinimap(camera, gameSession.mobs(), player);
+        worldRenderer.render(camera, gameSession, adjoiningRooms);
+        int minimapHeight = worldRenderer.renderMinimap(camera, gameSession.mobs(), player, adjoiningRooms);
         inventoryHud.render(gameSession.inventory(), player);
         if (activeMazeSection != null) {
             String root = activeAssets.mazeRootId();
             if (mazePuzzleHud == null) {
                 mazePuzzleHud = new MazePuzzleHud();
             }
-            mazePuzzleHud.render(camera, activeMazeSection, solvedMazes.contains(root));
+            mazePuzzleHud.render(camera, activeMazeSection, solvedMazes.contains(root), adjoiningRooms);
         }
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
@@ -598,12 +646,22 @@ public final class GameApplication extends ApplicationAdapter {
         }
         if (teleport != null) {
             var destination = activeAssets.forMap(teleport.targetMap());
-            if (activeMazeSection != null && destination.mazeSection() != null && destination.mazeRootId().equals(activeAssets.mazeRootId())) {
+            if (isMazeCrossing(destination)) {
                 openMap(destination, teleport, null);
             } else {
                 teleportFade.start(teleport, System.nanoTime());
             }
         }
+    }
+
+    /**
+     * Checks whether the destination is another section of the currently active maze.
+     *
+     * <p>Time: O(d) average and worst case for comparing maze identifiers of length d, plus selection lookups.<br>
+     * Space: O(1) average and worst case apart from the lookups.
+     */
+    private boolean isMazeCrossing(GameAssets destination) {
+        return activeMazeSection != null && destination.mazeSection() != null && destination.mazeRootId().equals(activeAssets.mazeRootId());
     }
 
     /**

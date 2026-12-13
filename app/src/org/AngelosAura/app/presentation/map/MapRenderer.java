@@ -99,64 +99,41 @@ public final class MapRenderer implements Disposable {
     }
 
     /**
-     * Loads the authored fork or dead-end template and applies the corridors present at the current maze node.
+     * Loads the appropriate forest template and fills closed corridors with solid ground.
      *
-     * <p>Enabled path layers replace the cells beneath them in the terrain layer, so the pictured path and its collision data use the same tile. The
-     * entrance cap closes the south corridor at the root.
+     * <p>The ground tile at the map's corner also covers paths that this node does not use. Reusing that tile keeps the visuals and the ground
+     * tileset's collision aligned.
      *
-     * <p>Time: O(n) average and worst case for composing n cells from a fixed number of layers, plus loading and texture decoding.<br>
-     * Space: O(1) extra space for composition, plus the loaded tile layers and textures.
+     * <p>Time: O(n) average and worst case to mask n ground cells, plus loading and texture decoding.<br>
+     * Space: O(1) extra space for masking, plus the loaded tile layers and textures.
      */
     public static MapRenderer forMaze(Path assetsRoot, TreeMaze maze) {
-        String filename = maze.hasLeft() || maze.hasRight() ? "fork.tmx" : "dead-end.tmx";
+        String filename = maze.hasChildren() ? "The Gloomy Forest.tmx" : "The Gloomy END.tmx";
         var template = assetsRoot.resolve("map/tree-maze").resolve(filename);
         var map = new RelativeTilesetMapLoader().load(template.toString());
         try {
-            if (!(map.getLayers().get("Terrain") instanceof TiledMapTileLayer terrain)
-                    || terrain.getWidth() != TreeMaze.COLUMNS
-                    || terrain.getHeight() != TreeMaze.ROWS
-                    || terrain.getTileWidth() != 32
-                    || terrain.getTileHeight() != 32) {
-                throw new IllegalArgumentException(
-                        template + " requires a " + TreeMaze.COLUMNS + "x" + TreeMaze.ROWS + " Terrain layer with 32x32 tiles");
+            if (!(map.getLayers().get("Ground") instanceof TiledMapTileLayer ground)
+                    || ground.getWidth() != TreeMaze.COLUMNS
+                    || ground.getHeight() != TreeMaze.ROWS
+                    || ground.getTileWidth() != TreeMaze.TILE_SIZE
+                    || ground.getTileHeight() != TreeMaze.TILE_SIZE
+                    || ground.getCell(0, 0) == null
+                    || ground.getCell(0, 0).getTile().getObjects().getCount() == 0) {
+                throw new IllegalArgumentException(template + " requires a 50x50 Ground layer with 24x24 tiles and solid ground at (0, 0)");
             }
-            applyMazeLayer(map, terrain, "Left path", maze.hasLeft());
-            applyMazeLayer(map, terrain, "Right path", maze.hasRight());
-            applyMazeLayer(map, terrain, "Entrance cap", !maze.hasParent());
+            var solidGround = ground.getCell(0, 0);
+            for (int y = 0; y < ground.getHeight(); y++) {
+                for (int x = 0; x < ground.getWidth(); x++) {
+                    if (!maze.isFloor(x, y)) {
+                        ground.setCell(x, y, solidGround);
+                    }
+                }
+            }
         } catch (RuntimeException exception) {
             map.dispose();
             throw exception;
         }
         return new MapRenderer(map);
-    }
-
-    /**
-     * Moves enabled overlay cells into the terrain and removes the editor layer from the runtime map.
-     *
-     * <p>Time: O(n) average and worst case for n cells in an enabled overlay, plus layer lookup.<br>
-     * Space: O(1) average and worst case, reusing each selected cell.
-     */
-    private static void applyMazeLayer(TiledMap map, TiledMapTileLayer terrain, String name, boolean enabled) {
-        var layers = map.getLayers();
-        var layer = layers.get(name);
-        if (enabled) {
-            if (!(layer instanceof TiledMapTileLayer overlay)
-                    || overlay.getWidth() != terrain.getWidth()
-                    || overlay.getHeight() != terrain.getHeight()) {
-                throw new IllegalArgumentException("Maze template requires a " + name + " tile layer the size of Terrain");
-            }
-            for (int y = 0; y < overlay.getHeight(); y++) {
-                for (int x = 0; x < overlay.getWidth(); x++) {
-                    var cell = overlay.getCell(x, y);
-                    if (cell != null && cell.getTile() != null) {
-                        terrain.setCell(x, y, cell);
-                    }
-                }
-            }
-        }
-        if (layer != null) {
-            layers.remove(layer);
-        }
     }
 
     /** Returns the map width in tiles. */

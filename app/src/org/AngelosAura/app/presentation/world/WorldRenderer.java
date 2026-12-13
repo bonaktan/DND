@@ -1,6 +1,9 @@
 package org.AngelosAura.app.presentation.world;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
@@ -11,9 +14,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import org.AngelosAura.app.game.GameSession.DroppedItem;
+import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.GameSession.SwordSwing;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.AngelosAura.app.presentation.assets.GameTextures;
@@ -35,6 +39,8 @@ public final class WorldRenderer implements Disposable {
     private final Minimap minimap = new Minimap();
     private final List<Mob> orderedMobs = new ArrayList<>();
     private final Rectangle viewBounds = new Rectangle();
+    private final Rectangle seamClip = new Rectangle();
+    private final OrthographicCamera adjoiningView = new OrthographicCamera();
     private int terrainDrawCalls;
     private int droppedItemDrawCalls;
     private int mobDrawCalls;
@@ -73,21 +79,73 @@ public final class WorldRenderer implements Disposable {
     }
 
     /**
-     * Renders the current world state in visual depth order.
+     * Couples adjoining terrain with the room state and boundary used to draw it.
      *
-     * <p>Culls actors using conservative bounds, stable-sorts visible actors by Y, and merges them with preordered visible scenery.
-     *
-     * <p>Time: O(n + v log v) average upper bound and worst-case order work for n mobs, drops, and layers and v visible actors. Texture playback and
-     * drawing cost extra.<br>
-     * Space: O(v) for the sort and reusable list at peak visibility.
+     * <p>Time: O(1) average and worst case for construction and access.<br>
+     * Space: O(1) for references to the room and its renderer.
      */
-    public void render(WorldCamera camera, List<Mob> mobs, List<DroppedItem> droppedItems, Mob controlledPlayer, SwordSwing swordSwing) {
+    public record AdjoiningRoom(MazeSeam seam, WorldRenderer renderer, GameSession session, Section section) {}
+
+    /**
+     * Draws the active world and fills visible maze crossings with clipped views of their neighbors.
+     *
+     * <p>Reuses the active projection and translates its center for each room. Scissors isolate the adjoining halves, including when two rooms reuse
+     * the same renderer. The adjoining pass sorts the translated player and sword against its local scenery.
+     *
+     * <p>Time: O(n + v log v) average upper bound and worst case for n visited scene entries and v visible actors, plus drawing.<br>
+     * Space: O(v) reusable scene scratch plus fixed camera and clip state.
+     */
+    public void render(WorldCamera camera, GameSession session, List<AdjoiningRoom> rooms) {
+        var view = camera.apply(tileSize());
+        ScreenUtils.clear(Color.BLACK);
+        renderScene(view, session, session, 0, 0);
+        int terrainCalls = terrainDrawCalls;
+        int itemCalls = droppedItemDrawCalls;
+        int actorCalls = mobDrawCalls;
+        for (var room : rooms) {
+            var seam = room.seam();
+            if (!seam.clip(view, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight(), seamClip)) {
+                continue;
+            }
+            Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+            try {
+                Gdx.gl.glScissor((int) seamClip.x, (int) seamClip.y, (int) seamClip.width, (int) seamClip.height);
+                ScreenUtils.clear(Color.BLACK);
+                seam.translateView(view, adjoiningView);
+                room.renderer().renderScene(adjoiningView, room.session(), session, seam.dx(), seam.dy());
+                terrainCalls += room.renderer().terrainDrawCalls;
+                itemCalls += room.renderer().droppedItemDrawCalls;
+                actorCalls += room.renderer().mobDrawCalls;
+            } finally {
+                Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+            }
+        }
+        terrainDrawCalls = terrainCalls;
+        droppedItemDrawCalls = itemCalls;
+        mobDrawCalls = actorCalls;
+    }
+
+    /**
+     * Draws one room without clearing the framebuffer.
+     *
+     * <p>Culls and sorts visible actors by Y, then merges them with the ordered scenery. The active player is drawn in the room's coordinates so
+     * foreground trees and actors occlude the sprite and sword on both sides of a crossing.
+     *
+     * <p>Time: O(n + v log v) average upper bound and worst case for n scene entries and v visible actors, plus drawing.<br>
+     * Space: O(v) for the reusable actor list and sorting scratch.
+     */
+    private void renderScene(OrthographicCamera view, GameSession session, GameSession activeSession, int dx, int dy) {
         int tileSize = mapRenderer.tileSize();
-        var view = camera.apply(tileSize);
+        var mobs = session.mobs();
+        var droppedItems = session.droppedItems();
+        var roomPlayer = session.player();
+        var player = activeSession.player();
+        var swordSwing = activeSession.swordSwing();
+        float playerX = player.x() + dx;
+        float playerY = player.y() + dy;
         float halfWidth = view.viewportWidth * view.zoom / 2f;
         float halfHeight = view.viewportHeight * view.zoom / 2f;
         viewBounds.set(view.position.x - halfWidth, view.position.y - halfHeight, 2f * halfWidth, 2f * halfHeight);
-        ScreenUtils.clear(Color.BLACK);
         mapRenderer.render(view);
 
         var batch = mapRenderer.batch();
@@ -96,7 +154,7 @@ public final class WorldRenderer implements Disposable {
         if (!droppedItems.isEmpty()) {
             batch.begin();
             try {
-                for (DroppedItem drop : droppedItems) {
+                for (var drop : droppedItems) {
                     Texture texture = itemTextures.dropped(drop.item());
                     float itemWidth = (float) texture.getWidth() / tileSize;
                     float itemHeight = (float) texture.getHeight() / tileSize;
@@ -109,24 +167,31 @@ public final class WorldRenderer implements Disposable {
         }
         float width = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         orderedMobs.clear();
+        if (swordSwing != null || visible(playerX, playerY, width, width * artworkFor(player).maxAspectRatio())) {
+            orderedMobs.add(player);
+        }
         for (Mob mob : mobs) {
+            if (mob == roomPlayer) {
+                continue;
+            }
             float height = width * (mob instanceof Skeleton ? SKELETON_HEIGHT_SCALE : artworkFor(mob).maxAspectRatio());
-            if ((mob == controlledPlayer && swordSwing != null) || visible(mob.x(), mob.y(), width, height)) {
+            if (visible(mob.x(), mob.y(), width, height)) {
                 orderedMobs.add(mob);
             }
         }
-        orderedMobs.sort(BACK_TO_FRONT);
+        orderedMobs.sort(dy == 0 ? BACK_TO_FRONT : Comparator.comparingDouble((Mob mob) -> mob == player ? playerY : mob.y()).reversed());
         var depthLayers = mapRenderer.visibleDepthLayers();
         int nextLayer = 0;
         mobDrawCalls = 0;
         batch.begin();
         for (Mob mob : orderedMobs) {
+            float depth = mob == player ? playerY : mob.y();
             // Draw scenery first at equal depths so the mob appears in front.
-            if (nextLayer < depthLayers.size() && depthLayers.get(nextLayer).y() >= mob.y()) {
+            if (nextLayer < depthLayers.size() && depthLayers.get(nextLayer).y() >= depth) {
                 batch.end();
                 mobDrawCalls += batch.renderCalls;
                 int firstLayer = nextLayer++;
-                while (nextLayer < depthLayers.size() && depthLayers.get(nextLayer).y() >= mob.y()) {
+                while (nextLayer < depthLayers.size() && depthLayers.get(nextLayer).y() >= depth) {
                     nextLayer++;
                 }
                 terrainDrawCalls += mapRenderer.renderDepthLayers(firstLayer, nextLayer);
@@ -137,24 +202,14 @@ public final class WorldRenderer implements Disposable {
                 // Use the first left-facing frame in the authored idle sheet.
                 float height = width * SKELETON_HEIGHT_SCALE;
                 float spriteWidth = height * 31f / 92f;
-                batch.draw(
-                        texture,
-                        mob.x() + (width - spriteWidth) / 2f,
-                        mob.y(),
-                        spriteWidth,
-                        height,
-                        46,
-                        276,
-                        31,
-                        92,
-                        controlledPlayer.x() > mob.x(),
-                        false);
+                batch.draw(texture, mob.x() + (width - spriteWidth) / 2f, mob.y(), spriteWidth, height, 46, 276, 31, 92, playerX > mob.x(), false);
+            } else if (mob == player) {
+                drawActorSprite(batch, texture, playerX, playerY, width);
+                if (swordSwing != null) {
+                    drawSwordSwing(batch, swordSwing, playerX, playerY, width);
+                }
             } else {
-                float height = width * texture.getHeight() / texture.getWidth();
-                batch.draw(texture, mob.x(), mob.y(), width, height);
-            }
-            if (mob == controlledPlayer && swordSwing != null) {
-                drawSwordSwing(batch, controlledPlayer, swordSwing, width);
+                drawActorSprite(batch, texture, mob.x(), mob.y(), width);
             }
         }
         batch.end();
@@ -169,12 +224,27 @@ public final class WorldRenderer implements Disposable {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
             float barY = mob.y() - barOffset;
-            if ((mob instanceof Skeleton || (mob != controlledPlayer && mob.health() < mob.maxHealth()))
-                    && visible(mob.x(), barY, width, barHeight)) {
+            if ((mob instanceof Skeleton || (mob != roomPlayer && mob.health() < mob.maxHealth())) && visible(mob.x(), barY, width, barHeight)) {
                 HealthBar.draw(shapes, mob, mob.x(), barY, width, barHeight);
             }
         }
         shapes.end();
+    }
+
+    /**
+     * Draws an actor at the supplied room-local coordinates while preserving its artwork's aspect ratio.
+     *
+     * <p>Time: O(1) average and worst case, plus batch submission.<br>
+     * Space: O(1) for the scaled height.
+     */
+    private static void drawActorSprite(Batch batch, Texture texture, float x, float y, float width) {
+        float height = width * texture.getHeight() / texture.getWidth();
+        batch.draw(texture, x, y, width, height);
+    }
+
+    /** Draws terrain alone for an adjoining room's minimap pass. */
+    void renderTerrain(OrthographicCamera view) {
+        mapRenderer.renderTerrain(view);
     }
 
     /**
@@ -207,8 +277,8 @@ public final class WorldRenderer implements Disposable {
      * <p>Time: O(n) average and worst case for n mobs and visited map layers and cells, plus drawing.<br>
      * Space: O(1) local state, plus map renderer scratch space.
      */
-    public int renderMinimap(WorldCamera camera, List<Mob> mobs, Mob player) {
-        return minimap.render(mapRenderer, shapes, camera, mobs, player);
+    public int renderMinimap(WorldCamera camera, List<Mob> mobs, Mob player, List<AdjoiningRoom> rooms) {
+        return minimap.render(mapRenderer, shapes, camera, mobs, player, rooms);
     }
 
     /**
@@ -219,15 +289,15 @@ public final class WorldRenderer implements Disposable {
      * <p>Time: O(1) average and worst-case position and angle calculations, plus texture selection. <br>
      * Space: O(1) local draw state.
      */
-    private void drawSwordSwing(Batch batch, Mob player, SwordSwing swing, float playerWidth) {
+    private void drawSwordSwing(Batch batch, SwordSwing swing, float playerX, float playerY, float playerWidth) {
         Texture texture = itemTextures.inventory(swing.sword());
         float size = playerWidth * 1.4f;
         // The Guard Sword icon points down-left, with its grip near the upper-right corner.
         float grip = size * 0.82f;
         float angle = (float) Math.toDegrees(Math.atan2(swing.directionY(), swing.directionX()));
         float rotation = angle + 135f + swing.progress() * 360f;
-        float handX = player.x() + playerWidth * 0.5f;
-        float handY = player.y() + playerWidth * 0.5f;
+        float handX = playerX + playerWidth * 0.5f;
+        float handY = playerY + playerWidth * 0.5f;
         batch.draw(
                 texture,
                 handX - grip,

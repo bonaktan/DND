@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -18,6 +19,7 @@ import java.util.List;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.presentation.map.MapRenderer;
+import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
 
 /**
  * Draws a circular view of the active map in the top-right corner.
@@ -45,6 +47,8 @@ final class Minimap implements Disposable {
     private static final Color MOB_COLOR = new Color(1f, 0.48f, 0.32f, 1f);
 
     private final OrthographicCamera camera = new OrthographicCamera();
+    private final OrthographicCamera adjoiningView = new OrthographicCamera();
+    private final Rectangle seamClip = new Rectangle();
     private final Matrix4 screenProjection = new Matrix4();
     private final Vector2 playerMarker = new Vector2();
     private FrameBuffer sceneBuffer;
@@ -59,7 +63,7 @@ final class Minimap implements Disposable {
      * <p>Time: O(n + p) average and worst case for n mobs and visited terrain layers and cells and p pixels drawn.<br>
      * Space: O(1) local state, plus the minimap buffers and map renderer scratch space.
      */
-    int render(MapRenderer map, ShapeRenderer shapes, WorldCamera worldCamera, List<Mob> mobs, Mob player) {
+    int render(MapRenderer map, ShapeRenderer shapes, WorldCamera worldCamera, List<Mob> mobs, Mob player, List<AdjoiningRoom> rooms) {
         int screenWidth = Gdx.graphics.getWidth();
         int screenHeight = Gdx.graphics.getHeight();
         int diameter = Math.min(MAX_DIAMETER, Math.min(screenWidth / 3, screenHeight / 3));
@@ -71,7 +75,7 @@ final class Minimap implements Disposable {
         }
 
         var view = updateView(worldCamera, player.x(), player.y(), map.columns(), map.rows());
-        simplifyTerrain(map, view);
+        simplifyTerrain(map, view, rooms);
         float radius = diameter / 2f;
         float centerX = left + radius;
         float centerY = bottom + radius;
@@ -98,7 +102,7 @@ final class Minimap implements Disposable {
             gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_KEEP);
             drawBuffer(map.batch(), pixelBuffer, left, bottom, diameter);
             HdpiUtils.glViewport(left, bottom, diameter, diameter);
-            drawMarkers(shapes, mobs, player, view.viewportHeight / diameter);
+            drawMarkers(shapes, mobs, player, view.viewportHeight / diameter, rooms);
         } finally {
             gl.glDisable(GL20.GL_STENCIL_TEST);
             HdpiUtils.glViewport(0, 0, screenWidth, screenHeight);
@@ -115,7 +119,7 @@ final class Minimap implements Disposable {
      * <p>Time: O(n + g²) average and worst case for n visited layers and cells and grid width g, excluding terrain overdraw.<br>
      * Space: O(g²) GPU buffer space, plus map renderer scratch space.
      */
-    private void simplifyTerrain(MapRenderer map, OrthographicCamera view) {
+    private void simplifyTerrain(MapRenderer map, OrthographicCamera view, List<AdjoiningRoom> rooms) {
         if (sceneBuffer == null) {
             var scene = new FrameBuffer(Pixmap.Format.RGB888, 2 * PIXEL_GRID_SIZE, 2 * PIXEL_GRID_SIZE, false);
             try {
@@ -133,6 +137,22 @@ final class Minimap implements Disposable {
         try {
             ScreenUtils.clear(GROUND_COLOR);
             map.renderTerrain(view);
+            int size = sceneBuffer.getWidth();
+            for (var room : rooms) {
+                var seam = room.seam();
+                if (!seam.clip(view, size, size, seamClip)) {
+                    continue;
+                }
+                Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+                try {
+                    Gdx.gl.glScissor((int) seamClip.x, (int) seamClip.y, (int) seamClip.width, (int) seamClip.height);
+                    ScreenUtils.clear(GROUND_COLOR);
+                    seam.translateView(view, adjoiningView);
+                    room.renderer().renderTerrain(adjoiningView);
+                } finally {
+                    Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+                }
+            }
         } finally {
             sceneBuffer.end();
         }
@@ -190,13 +210,24 @@ final class Minimap implements Disposable {
      * <p>Time: O(n) average and worst case for n mobs.<br>
      * Space: O(1) traversal state, plus renderer buffers.
      */
-    private void drawMarkers(ShapeRenderer shapes, List<Mob> mobs, Mob player, float unitsPerPixel) {
+    private void drawMarkers(ShapeRenderer shapes, List<Mob> mobs, Mob player, float unitsPerPixel, List<AdjoiningRoom> rooms) {
         shapes.setProjectionMatrix(camera.combined);
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
-            if (mob != player) {
-                drawMarker(
-                        shapes, mob.x() + 0.5f, mob.y() + 0.5f, mob instanceof Player ? PLAYER_COLOR : MOB_COLOR, 3f * unitsPerPixel, unitsPerPixel);
+            float x = mob.x() + 0.5f;
+            float y = mob.y() + 0.5f;
+            if (mob != player && rooms.stream().noneMatch(room -> room.seam().contains(x, y))) {
+                drawMarker(shapes, x, y, mob instanceof Player ? PLAYER_COLOR : MOB_COLOR, 3f * unitsPerPixel, unitsPerPixel);
+            }
+        }
+        for (var room : rooms) {
+            var seam = room.seam();
+            for (var mob : room.session().mobs()) {
+                float x = mob.x() + 0.5f - seam.dx();
+                float y = mob.y() + 0.5f - seam.dy();
+                if (mob != room.session().player() && seam.contains(x, y)) {
+                    drawMarker(shapes, x, y, MOB_COLOR, 3f * unitsPerPixel, unitsPerPixel);
+                }
             }
         }
         var marker = positionPlayerMarker(player.x(), player.y(), unitsPerPixel);

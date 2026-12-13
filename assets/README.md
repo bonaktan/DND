@@ -126,23 +126,17 @@ images, image paths resolve relative to the TSX.
 
 ## Tree maze templates
 
-Open [fork.tmx](map/tree-maze/fork.tmx) or [dead-end.tmx](map/tree-maze/dead-end.tmx)
-in Tiled. Both use [tree-maze.tsx](map/tree-maze/tree-maze.tsx), which references
-the existing terrain and sign sprites. The game loads these templates and draws
-the generated node value above the sign.
+Open [The Gloomy Forest.tmx](map/tree-maze/The%20Gloomy%20Forest.tmx) or
+[The Gloomy END.tmx](map/tree-maze/The%20Gloomy%20END.tmx) in Tiled. Keep the
+50 × 50 grid, 24 × 24 tiles, and the `Ground` layer. The solid ground tile at
+`(0, 0)` fills paths that the current node cannot use. The tree layer is scenery.
 
-Paint shared ground and water on `Terrain`. In the fork template, paint each
-optional corridor on its `Left path` or `Right path` layer. The game applies
-these layers only where the AVL node has the corresponding child. Toggle them
-in Tiled to preview single-arm layouts. The hidden `Entrance cap` layer closes
-the south opening at the root.
-
-Keep the 37 × 38 grid, the 32 × 32 tile size, and the named terrain layers.
-The puzzle coordinates are measured from the bottom-left. Preserve the sign at
-`(18, 19)`, the three-tile-wide approach at columns 17–19, and the north
-corridors at columns 8–10 and 26–28. Keep the corridor stretches around rows 9
-and 28 aligned across the two templates so the crossings stay hidden. Rebuild
-the installed game to pick up changes made in the repository's assets folder.
+Measure puzzle coordinates from the bottom-left. Keep the west approach at
+rows 23–26 and the east corridors at rows 37–40 for smaller values and 9–12
+for larger values. The game crosses between column 38 of a fork and column 10
+of the next room. It draws the room number at `(22, 25)` in a fork or
+`(27, 25)` at a dead end. Rebuild the installed game to pick up changes in
+the repository's assets folder.
 
 ## Items
 

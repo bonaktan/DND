@@ -348,20 +348,32 @@ public final class GameSession {
     }
 
     /**
-     * Applies saved drops and skeleton health to a newly constructed room.
+     * Restores saved drops and skeleton health, including saves from the previous maze layout.
      *
-     * <p>Matches skeletons by spawn tile and compacts the live mob list to remove defeated ones.
+     * <p>Moves obstructed maze drops to open tiles and matches previous skeleton spawn tiles by encounter order.
      *
-     * <p>Time: O(n) average and O(n²) worst case for n mobs, drops, and item definitions.<br>
-     * Space: O(n) average and worst case for drops and removal bookkeeping.
+     * <p>Time: O(s) average and worst case for s encounters, plus inventory lookups and up to O(d * n) collision queries for d drops on n tiles.<br>
+     * Space: O(d + s) for restored drops and removal bookkeeping.
      */
     public void restoreMap(MapState state, GameAssets assets) {
+        var maze = assets.mazeSection();
         for (var drop : state.drops()) {
-            droppedItems.add(new DroppedItem(drop.stack().restore(assets), drop.position().x(), drop.position().y()));
+            var position = drop.position();
+            if (maze != null && collisions.overlaps(position.x(), position.y(), 1f, 1f)) {
+                position = nearestOpenPosition(collisions.forMob(List.of()), position.x(), position.y());
+            }
+            droppedItems.add(new DroppedItem(drop.stack().restore(assets), position.x(), position.y()));
         }
-        for (var encounter : skeletons) {
-            int health = state.skeletonHealth().getOrDefault(encounter.start, encounter.mob.maxHealth());
-            encounter.mob.takeDamage(Math.max(0, encounter.mob.maxHealth() - health));
+        List<Tile> previousSpawns = maze == null ? List.of() : maze.layout().previousHostilePositions();
+        for (int index = 0; index < skeletons.size(); index++) {
+            var encounter = skeletons.get(index);
+            var savedHealth = state.skeletonHealth().get(encounter.start);
+            if (savedHealth == null && index < previousSpawns.size()) {
+                savedHealth = state.skeletonHealth().get(previousSpawns.get(index));
+            }
+            if (savedHealth != null) {
+                encounter.mob.takeDamage(Math.max(0, encounter.mob.maxHealth() - savedHealth));
+            }
         }
         mobs.removeIf(mob -> mob instanceof Skeleton && mob.health() == 0);
     }
@@ -459,16 +471,27 @@ public final class GameSession {
     /**
      * Places a mob at the nearest open origin if its requested origin is blocked.
      *
-     * <p>Tries the requested origin first, then scans the map grid in row order and keeps the nearest open tile by squared distance.
-     *
      * <p>Time: Typically O(1) collision queries when arrivals are open. Worst case O(n) queries for n map tiles.<br>
      * Space: O(1) for the closest candidate, plus collision-query scratch space.
      */
     private void placeMob(Mob mob, MobCollisions mobCollisions, float x, float y) {
-        if (!mobCollisions.blocks(x, y)) {
-            mob.place(mobCollisions, x, y);
-            return;
+        if (mobCollisions.blocks(x, y)) {
+            var position = nearestOpenPosition(mobCollisions, x, y);
+            x = position.x();
+            y = position.y();
         }
+        mob.place(mobCollisions, x, y);
+    }
+
+    /**
+     * Finds the closest integer origin that fits the supplied footprint.
+     *
+     * <p>Scans the grid in row order and keeps the nearest open tile by squared distance.
+     *
+     * <p>Time: O(n) average and worst case for n tile queries.<br>
+     * Space: O(1) average and worst case for the closest candidate, plus collision-query scratch space.
+     */
+    private PlayerSpawn nearestOpenPosition(MobCollisions mobCollisions, float x, float y) {
         double nearest = Double.POSITIVE_INFINITY;
         int spawnX = 0;
         int spawnY = 0;
@@ -485,9 +508,9 @@ public final class GameSession {
             }
         }
         if (nearest == Double.POSITIVE_INFINITY) {
-            throw new IllegalArgumentException("Map has no open tile for a mob");
+            throw new IllegalArgumentException("Map has no open tile for the footprint");
         }
-        mob.place(mobCollisions, spawnX, spawnY);
+        return new PlayerSpawn(spawnX, spawnY);
     }
 
     /** Runs one serial movement step without requesting an attack. */
@@ -573,7 +596,7 @@ public final class GameSession {
      * Space: O(n) for the reusable ready-attacker list at peak occupancy.
      */
     private void updateSkeletons(float elapsed) {
-        boolean inRangeOfEncounter = !mazeEncounter || TreeMaze.inEncounterArea(player.y());
+        boolean inRangeOfEncounter = !mazeEncounter || TreeMaze.inEncounterArea(player.x(), player.y());
         readySkeletons.clear();
         SkeletonEncounter closest = null;
         float closestDistance = Float.POSITIVE_INFINITY;

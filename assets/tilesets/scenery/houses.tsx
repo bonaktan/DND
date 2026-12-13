@@ -45,14 +45,16 @@
  </tile>
  <tile id="9">
   <image source="../../drive-download-20261207T033226Z-1-001/Architecture/house10.ase" width="24" height="24"/>
-  <objectgroup draworder="index">
-   <object id="1" x="0" y="0" width="24" height="11"/>
+  <objectgroup draworder="index" id="2">
+   <object id="1" x="-7.36364" y="0" width="24" height="11"/>
+   <object id="2" x="16.3636" y="0" width="8.90909" height="2"/>
   </objectgroup>
  </tile>
  <tile id="10">
   <image source="../../drive-download-20261207T033226Z-1-001/Architecture/house11.ase" width="24" height="24"/>
-  <objectgroup draworder="index">
-   <object id="1" x="0" y="0" width="24" height="11"/>
+  <objectgroup draworder="index" id="2">
+   <object id="1" x="8" y="0" width="24" height="11"/>
+   <object id="2" x="-0.363636" y="0" width="7.63636" height="2"/>
   </objectgroup>
  </tile>
  <tile id="11">

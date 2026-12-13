@@ -275,8 +275,8 @@ final class GameAssetsTest {
         var source = new GameSession(TreeMaze.COLUMNS, TreeMaze.ROWS, tuning, assets);
         assertEquals(1, source.mobs().size());
         var exit = assets.teleports().stream().filter(link -> link.targetMap().equals(correctId)).findFirst().orElseThrow();
-        source.arriveAt(new MapTeleport.Tile(exit.tile().x(), exit.tile().y() - 1));
-        source.update(0, 1, 0.15f);
+        source.arriveAt(new MapTeleport.Tile(exit.tile().x() - 1, exit.tile().y()));
+        source.update(1, 0, 0.15f);
         assertEquals(exit, source.takeTeleport());
 
         var session = new GameSession(TreeMaze.COLUMNS, TreeMaze.ROWS, tuning, child, TileCollisions.EMPTY, source.inventory(), exit.arrival());
@@ -289,11 +289,11 @@ final class GameAssetsTest {
         }
         var solved = next;
         assertTrue(solved.mazeSection().depth() >= 4 && solved.mazeSection().depth() <= 10);
-        assertEquals(3, solved.teleports().size());
-        assertFalse(wrong.mazeSection().reachedTarget(TreeMaze.SIGN.x(), TreeMaze.SIGN.y()));
-        assertFalse(solved.mazeSection().reachedTarget(TreeMaze.SIGN.x(), TreeMaze.SIGN.y() - 2));
-        assertTrue(solved.mazeSection().reachedTarget(TreeMaze.SIGN.x(), TreeMaze.SIGN.y() - 1.5f));
-        var completion = new MapTeleport(TreeMaze.SIGN, "authored", new MapTeleport.Tile(2, 3));
+        assertEquals(4, solved.teleports().size());
+        assertFalse(wrong.mazeSection().reachedTarget(TreeMaze.END_SIGN.x(), TreeMaze.END_SIGN.y()));
+        assertFalse(solved.mazeSection().reachedTarget(TreeMaze.END_SIGN.x(), TreeMaze.END_SIGN.y() - 2));
+        assertTrue(solved.mazeSection().reachedTarget(TreeMaze.END_SIGN.x(), TreeMaze.END_SIGN.y() - 1.5f));
+        var completion = new MapTeleport(TreeMaze.END_SIGN, "authored", new MapTeleport.Tile(2, 3));
         assertEquals(completion, solved.mazeCompletionTeleport());
         var restored = assets.withMazePuzzles(Map.of("maze", assets.maps().get("maze").mazePuzzle()), solved.mapId());
         assertEquals(completion, restored.mazeCompletionTeleport());
@@ -301,15 +301,15 @@ final class GameAssetsTest {
         int dx = exit.arrival().x() - exit.tile().x();
         int dy = exit.arrival().y() - exit.tile().y();
         session.continueFrom(source, dx, dy);
-        assertEquals(source.player().x() + dx, session.player().x());
-        float crossedY = session.player().y();
-        assertEquals(source.player().y() + dy, crossedY);
+        assertEquals(source.player().y() + dy, session.player().y());
+        float crossedX = session.player().x();
+        assertEquals(source.player().x() + dx, crossedX);
         assertNull(session.takeTeleport());
         session.update(0, 0, 0.02f);
-        assertTrue(session.player().y() > crossedY, "Velocity should carry through the crossing");
+        assertTrue(session.player().x() > crossedX, "Velocity should carry through the crossing");
 
         session.arriveAt(exit.arrival());
-        session.update(0, -1, 0.2f);
+        session.update(-1, 0, 0.2f);
         var back = session.takeTeleport();
         assertEquals(assets, child.forMap(back.targetMap()));
         assertNull(session.takeTeleport());

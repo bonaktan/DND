@@ -50,7 +50,8 @@ public record TreeMazePuzzle(Node root, int target) {
          * Space: O(1) average and worst case for the offsets.
          */
         public boolean reachedTarget(float x, float y) {
-            return isTarget() && Math.hypot(x - TreeMaze.SIGN.x(), y - TreeMaze.SIGN.y()) <= 1.5;
+            var sign = layout.sign();
+            return isTarget() && Math.hypot(x - sign.x(), y - sign.y()) <= 1.5;
         }
     }
 

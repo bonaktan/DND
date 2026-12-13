@@ -24,22 +24,25 @@ final class TreeMazeTest {
         for (String parent : List.of("maze", "maze/LRR", "maze/" + "RL".repeat(256))) {
             String prefix = parent.contains("/") ? parent : parent + "/";
             var source = new TreeMaze(parent.contains("/"), true, true);
-            var children = source.teleports(parent).stream().filter(exit -> exit.tile().y() > TreeMaze.SIGN.y()).toList();
+            var children =
+                    source.teleports(parent).stream()
+                            .filter(exit -> !exit.targetMap().equals(parent) && exit.targetMap().startsWith(prefix))
+                            .toList();
             assertEquals(Set.of(prefix + 'L', prefix + 'R'), Set.copyOf(children.stream().map(MapTeleport::targetMap).toList()));
-            assertEquals(6, children.size());
+            assertEquals(8, children.size());
             for (var exit : children) {
-                assertEquals(prefix + (exit.tile().x() < TreeMaze.ENTRY.x() ? 'L' : 'R'), exit.targetMap());
+                assertEquals(prefix + (exit.tile().y() > source.sign().y() ? 'L' : 'R'), exit.targetMap());
                 var child = new TreeMaze(true, false, false);
                 assertTrue(source.isFloor(exit.tile().x(), exit.tile().y()));
                 assertTrue(child.isFloor(exit.arrival().x(), exit.arrival().y()));
                 var back =
                         child.teleports(exit.targetMap()).stream()
-                                .filter(link -> link.tile().x() == exit.arrival().x() && link.tile().y() == exit.arrival().y() - 1)
+                                .filter(link -> link.tile().x() == exit.arrival().x() - 1 && link.tile().y() == exit.arrival().y())
                                 .findFirst()
                                 .orElseThrow();
                 assertEquals(parent, back.targetMap());
-                assertEquals(exit.tile().x(), back.arrival().x());
-                assertEquals(exit.tile().y() - 1, back.arrival().y());
+                assertEquals(exit.tile().x() - 1, back.arrival().x());
+                assertEquals(exit.tile().y(), back.arrival().y());
 
                 // Compare the corridor in both local coordinate systems around the seam.
                 for (int dy = -6; dy <= 6; dy++) {
@@ -52,8 +55,13 @@ final class TreeMazeTest {
             }
         }
         var entrance = new TreeMaze(false, true, true);
-        assertEquals(6, entrance.teleports("maze").size());
-        assertFalse(entrance.isFloor(TreeMaze.ENTRY.x(), 0));
+        assertEquals(8, entrance.teleports("maze").size());
+        assertTrue(entrance.isFloor(TreeMaze.ENTRY.x(), TreeMaze.ENTRY.y()));
+        assertFalse(entrance.isFloor(0, TreeMaze.ENTRY.y()));
+        for (var exit : entrance.teleports("maze")) {
+            var closed = new TreeMaze(false, exit.targetMap().endsWith("R"), exit.targetMap().endsWith("L"));
+            assertFalse(closed.isFloor(exit.tile().x(), exit.tile().y()));
+        }
     }
 
     /**
@@ -72,7 +80,7 @@ final class TreeMazeTest {
                 assertEquals(spawns.size(), new HashSet<>(spawns).size());
                 for (var spawn : spawns) {
                     assertTrue(maze.isFloor(spawn.x(), spawn.y()));
-                    assertTrue(TreeMaze.inEncounterArea(spawn.y()));
+                    assertTrue(TreeMaze.inEncounterArea(spawn.x(), spawn.y()));
                     assertTrue(maze.teleports("maze/L").stream().noneMatch(exit -> exit.tile().equals(spawn)));
                 }
             }

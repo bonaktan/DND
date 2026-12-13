@@ -12,7 +12,7 @@ Press **Shift+F4** to toggle a map inset showing each mob's remaining route, cur
 
 ### Tree maze
 
-Enter the tree maze through the Village door at `(32, 4)` or `(33, 4)`. Read the target at the top of the screen and compare it with each sign. Turn left for a smaller target and right for a larger one. The matching sign is at a dead end, four to ten turns from the entrance. Approach it to teleport to Pacman. Step onto Pacman's center tile at `(25, 14)` to enter Memoization.
+Enter the tree maze through the Village door at `(32, 4)` or `(33, 4)`. Read the target at the top of the screen and compare it with the number at each junction. Take the upper path for a smaller target and the lower path for a larger one. The matching number is at a dead end, four to ten turns from the entrance. Approach it to teleport to Pacman. Step onto Pacman's center tile at `(25, 14)` to enter Memoization.
 
 ## Combat
 

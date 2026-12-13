@@ -19,8 +19,10 @@ import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.Item;
 import org.AngelosAura.app.game.MapGeometry;
+import org.AngelosAura.app.game.MapTeleport.Tile;
 import org.AngelosAura.app.game.Mob.Stats;
 import org.AngelosAura.app.game.SaveGame;
+import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.SaveGame.PlayerState;
 import org.AngelosAura.app.game.TileCollisions;
@@ -101,6 +103,10 @@ class SaveStoreTest {
         restoredMaze.restorePlayer(loaded.player());
         assertEquals(player, restoredMaze.savePlayer(room));
         assertEquals(loaded.maps().get(room), restoredMaze.saveMap());
+
+        var previousMaze = new GameSession(geometry, tuning, restored, restoredInventory, null);
+        previousMaze.restoreMap(new MapState(List.of(), Map.of(new Tile(18, 17), 0)), restored);
+        assertEquals(0, previousMaze.saveMap().skeletonHealth().get(spawn));
 
         var restoredVillageAssets = restored.forMap("village");
         var restoredVillage = new GameSession(geometry, tuning, restoredVillageAssets, restoredMaze.inventory(), null);

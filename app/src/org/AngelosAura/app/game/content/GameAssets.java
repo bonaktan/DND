@@ -996,7 +996,7 @@ public final class GameAssets {
             return null;
         }
         var config = new Config(map.location + ": completionTeleport", entry, Set.of("targetMap", "targetX", "targetY"), Map.of(), Map.of());
-        return readTeleportDestination(config, TreeMaze.SIGN);
+        return readTeleportDestination(config, TreeMaze.END_SIGN);
     }
 
     /**
