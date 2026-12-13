@@ -19,9 +19,6 @@ final class AsepriteDecoderTest {
      * Checks the decoder's output against a known PNG export.
      *
      * <p>Scans both rasters by row to compare alpha and fully opaque colors at each coordinate.
-     *
-     * <p>Time: O(n) average and worst case for n pixels, excluding decoding.<br>
-     * Space: O(1) extra comparison state beyond the images.
      */
     @ParameterizedTest
     @ValueSource(strings = {"Dry-Grass-Path", "Dry-Path", "Grass-Block", "Oak-Door", "Water-Block", "Water-Grass-Block"})
@@ -51,9 +48,6 @@ final class AsepriteDecoderTest {
      * Checks that ping-pong playback reuses frames and visits each endpoint once per turn.
      *
      * <p>Uses four distinct frame objects with a shared image and compares the playback sequence by identity.
-     *
-     * <p>Time: O(1) average and worst case for the fixed sequence, excluding fixture loading.<br>
-     * Space: O(1) for the sequence, excluding the fixture image.
      */
     @Test
     void pingPongPlaybackReversesWithoutRepeatingTheEndpoints() throws IOException {

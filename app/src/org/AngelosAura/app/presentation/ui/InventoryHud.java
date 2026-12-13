@@ -39,12 +39,7 @@ public final class InventoryHud implements Disposable {
     private final BitmapFont statsFont;
     private final GlyphLayout statLayout = new GlyphLayout();
 
-    /**
-     * Loads the authored UI sprites and borrows the shared item artwork cache.
-     *
-     * <p>Time: O(1) average and worst case for the fixed number of sprites, plus their decoding and graphics setup.<br>
-     * Space: O(1) for references, plus the HUD's owned sprites and drawing resources.
-     */
+    /** Loads the authored UI sprites and borrows the shared item artwork cache. */
     public InventoryHud(Path ui, GameTextures itemTextures) {
         this.itemTextures = itemTextures;
         normal = load(ui.resolve("Tool Bar Default.ase"));
@@ -106,7 +101,7 @@ public final class InventoryHud implements Disposable {
         }
     }
 
-    /** Returns the stats panel bounds in O(1) time and space for world label occlusion. */
+    /** Returns the stats panel bounds. */
     public Rectangle statsBounds(int width, int height, int slots) {
         int slotSize = Math.min(MAX_SLOT_SIZE, Math.min(width / slots, height));
         Texture panel = stats.first();
@@ -114,7 +109,7 @@ public final class InventoryHud implements Disposable {
         return new Rectangle(0, height - panel.getHeight() * scale, panel.getWidth() * scale, panel.getHeight() * scale);
     }
 
-    /** Fits the stats texture above the inventory in O(1) time and space. */
+    /** Fits the stats texture above the inventory. */
     private float statsScale(int width, int height, int slotSize) {
         Texture panel = stats.first();
         return Math.min(MAX_PANEL_SCALE, Math.min((float) width / panel.getWidth(), (float) (height - slotSize) / panel.getHeight()));

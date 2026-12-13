@@ -96,23 +96,13 @@ final class TerrainAnimations {
         return revision;
     }
 
-    /**
-     * Supplies live or sampled textures for one embedded image animation.
-     *
-     * <p>Time: O(1) average and worst case for a sampled texture, plus frame selection for a live texture.<br>
-     * Space: O(1) for the artwork reference and sampled texture.
-     */
+    /** Supplies live or sampled textures for one embedded image animation. */
     static final class ImageRegion extends TextureRegion {
         private final TextureAssets artwork;
         private Texture sampled;
         private boolean useSampled;
 
-        /**
-         * Copies the authored region and keeps a reference to its animation.
-         *
-         * <p>Time: O(1) average and worst case.<br>
-         * Space: O(1) for region metadata.
-         */
+        /** Copies the authored region and keeps a reference to its animation. */
         ImageRegion(TextureRegion still, TextureAssets artwork) {
             super(still);
             this.artwork = artwork;
@@ -131,22 +121,12 @@ final class TerrainAnimations {
             return changed;
         }
 
-        /**
-         * Selects whether the renderer uses the sampled texture.
-         *
-         * <p>Time: O(1) average and worst case.<br>
-         * Space: O(1) for the mode flag.
-         */
+        /** Selects whether the renderer uses the sampled texture. */
         void useSampled(boolean useSampled) {
             this.useSampled = useSampled;
         }
 
-        /**
-         * Supplies the sampled texture for terrain snapshots and the current texture for ordinary rendering.
-         *
-         * <p>Time: O(1) average and worst case for sampled frames and up to O(f) for f live frames.<br>
-         * Space: O(1) for the returned reference.
-         */
+        /** Supplies the sampled texture for terrain snapshots and the current texture for ordinary rendering. */
         @Override
         public Texture getTexture() {
             return useSampled ? sampled : artwork.current();

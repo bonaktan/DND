@@ -41,7 +41,7 @@ The JSON document is a rooted tree. A `JsonValue` object or array points to its 
 
 ### Hash tables
 
-The runtime looks up visited sessions by map ID, and asset loaders index definitions and textures by ID or path. With well-distributed keys, these lookups take expected O(1) time. The collision index uses a libGDX `LongMap` whose keys pack a bucket's X and Y coordinates. It allocates arrays of rectangle IDs only for occupied buckets. [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [TileCollisions](../app/src/org/AngelosAura/app/game/TileCollisions.java)
+The runtime looks up visited sessions by map ID, and asset loaders index definitions and textures by ID or path. With well-distributed keys, these lookups take expected O(1) time. The collision index uses a libGDX `LongMap` whose keys pack a bucket's X and Y coordinates. It allocates arrays of rectangle IDs only for occupied buckets. [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java) · [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [TileCollisions](../app/src/org/AngelosAura/app/game/map/TileCollisions.java)
 
 ### Graphs
 
@@ -53,6 +53,7 @@ Mob routing uses an implicit graph. Integer sprite origins are vertices, and col
 | --- | --- | --- |
 | `Main`, `runtime` | Desktop window, application lifecycle, visited sessions, worker pool, timing windows | Load configuration, poll input, manage map transitions, and orchestrate updates and drawing. |
 | `game` | Player, ordered mob list, collision geometry, shared inventory, map-local drops and combat state | Resolve movement and update authoritative gameplay state. |
+| `game.map` | Map geometry, teleports, tree maze, Pacman and Memoization | Track objectives, rewards and map-specific enemies. |
 | `game.content`, `GameTuning` | Asset paths, map and item registries, authored settings, live overrides | Validate authored definitions and provide runtime settings. |
 | `presentation` | TMX map, camera, textures, shaders, vertex batches, HUD | Convert world state into screen output and manage graphics resources. |
 
@@ -99,11 +100,11 @@ The vector ramp retains momentum during a turn or reversal. Velocity integration
 
 `TileCollisions` converts unrotated rectangle objects attached to placed tiles into world coordinates using the placement, flips, quarter turns, and render offsets. A mob uses its authored hitboxes or a one-tile box. For each hitbox, the engine expands the terrain rectangles so that movement can sweep the mob's origin as a point.
 
-The broad phase groups rectangle IDs into four-tile buckets. Oversized rectangles stay in a separate list that is included alongside the local buckets. The broad phase sorts and deduplicates combined IDs in thread-local scratch space to preserve authored order. Oversized queries can still scan the full rectangle list. The narrow phase intersects the segment's X and Y entry and exit intervals and chooses the earliest contact. This stops a long step from tunneling through terrain. A blocked axis stops at contact while the remaining movement can slide along the wall. The narrow phase takes O(`c`) time for `c` candidates and runs at most twice per move. [TileCollisions](../app/src/org/AngelosAura/app/game/TileCollisions.java)
+The broad phase groups rectangle IDs into four-tile buckets. Oversized rectangles stay in a separate list that is included alongside the local buckets. The broad phase sorts and deduplicates combined IDs in thread-local scratch space to preserve authored order. Oversized queries can still scan the full rectangle list. The narrow phase intersects the segment's X and Y entry and exit intervals and chooses the earliest contact. This stops a long step from tunneling through terrain. A blocked axis stops at contact while the remaining movement can slide along the wall. The narrow phase takes O(`c`) time for `c` candidates and runs at most twice per move. [TileCollisions](../app/src/org/AngelosAura/app/game/map/TileCollisions.java)
 
 ### Mob pathfinding
 
-`Mob.findRoute` delegates to the session’s `Navigation` service with the mob’s current position and footprint. A clear straight segment returns the destination immediately. Otherwise, Dijkstra's algorithm expands up to eight neighbors per origin. Cardinal moves cost one tile and diagonals cost √2 tiles. The same terrain sweep used for movement must clear the whole segment, including diagonals. A fractional start seeds the search with any corners of its enclosing grid cell that it can reach directly. [Mob](../app/src/org/AngelosAura/app/game/Mob.java) · [TileCollisions](../app/src/org/AngelosAura/app/game/TileCollisions.java)
+`Mob.findRoute` delegates to the session’s `Navigation` service with the mob’s current position and footprint. A clear straight segment returns the destination immediately. Otherwise, Dijkstra's algorithm expands up to eight neighbors per origin. Cardinal moves cost one tile and diagonals cost √2 tiles. The same terrain sweep used for movement must clear the whole segment, including diagonals. A fractional start seeds the search with any corners of its enclosing grid cell that it can reach directly. [Mob](../app/src/org/AngelosAura/app/game/Mob.java) · [TileCollisions](../app/src/org/AngelosAura/app/game/map/TileCollisions.java)
 
 The search pops the lowest distance from the heap, skips superseded entries, and updates a neighbor's distance and predecessor when it finds a shorter route. Once the destination is selected, following the predecessors backward yields the route, which is returned in traversal order without the start. If the target is unreachable, a caller can enable reservoir sampling to choose a uniformly random reachable alternative. With fallback disabled, the route is empty. For `n` map tiles, search work is O(`n log n`) time and O(`n`) space, with O(`n`) collision queries whose cost depends on the terrain index. [Navigation](../app/src/org/AngelosAura/app/game/Navigation.java)
 
@@ -121,23 +122,27 @@ Both behaviors keep a route cursor and spend `speed × stepSeconds` distance per
 
 For each resolved movement segment, the player tests the center of its anchor tile against the trigger list. Crossing a tile can activate it between frames. The earliest entry along the segment wins in O(`t`) time for `t` triggers, and a player already inside a trigger must leave and re-enter to activate it.
 
-After movement in a generated maze, the runtime checks whether the player's origin is within 1.5 tiles of the matching sign. Reaching it records the solved state and starts the configured completion teleport. [Maze puzzle](../app/src/org/AngelosAura/app/game/content/TreeMazePuzzle.java) · [Maze configuration](../assets/game.json)
+After movement in a generated maze, the session checks whether the player's origin is within 1.5 tiles of the matching sign. Reaching it records the solved state and starts the configured completion teleport. [Maze puzzle](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java) · [Maze configuration](../assets/game.json)
 
-The runtime presents a fully black frame, opens the destination synchronously, and fades back in. Gameplay input and simulation pause during the transition. A hash map retains each visited map's session, including local drops and mob state. The player carries the shared inventory and current health, with health capped at the destination maximum. The runtime reapplies map-specific authored tuning on entry. [MapTeleport](../app/src/org/AngelosAura/app/game/MapTeleport.java) · [TeleportFade](../app/src/org/AngelosAura/app/runtime/TeleportFade.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
+The runtime presents a fully black frame, opens the destination synchronously, and fades back in. Gameplay input and simulation pause during the transition. A hash map retains each visited map's session, including local drops and mob state. The player carries the shared inventory and current health, with health capped at the destination maximum. The runtime reapplies map-specific authored tuning on entry. [MapTeleport](../app/src/org/AngelosAura/app/game/map/MapTeleport.java) · [TeleportFade](../app/src/org/AngelosAura/app/runtime/TeleportFade.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
 
 ### Melee combat
 
 With the Guard Sword selected, Space starts a swing if the cooldown has elapsed. The session scans the mob list for skeletons within circular reach and tests the terrain path between anchor-tile centers. The session compacts defeated targets out of the array in O(`m`) time for `m` mobs and retains survivor order. Terrain queries cost extra.
 
-After the mob step, skeletons pursue the player within their notice radius. They steer directly when the approach is clear and use Dijkstra to detour around obstacles. Among skeletons in reach with a ready cooldown and clear terrain, the closest attacks first. Ties and remaining attacks use encounter order. Player defeat restores the player and surviving skeletons at their respective entry and spawn points. [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [Skeleton](../app/src/org/AngelosAura/app/game/mob/Skeleton.java)
+After the mob step, ordinary skeletons pursue the player within their notice radius. They steer directly when the approach is clear and use Dijkstra to detour around obstacles. Among skeletons in reach with a ready cooldown and clear terrain, the closest attacks first. Ties and remaining attacks use encounter order. Player defeat restores the player and surviving skeletons at their respective entry and spawn points. [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [Skeleton](../app/src/org/AngelosAura/app/game/mob/Skeleton.java)
+
+Pacman chasers choose Dijkstra, A*, breadth-first or greedy best-first search by spawn index. Two predict the player’s path. Rovers switch between patrol and pursuit. Both use the shared skeleton movement code.
 
 ## Inventory and world drops
 
-`Inventory` uses a fixed `Item[8]`. A shared sentinel fills empty entries internally, and `itemAt` returns `null` for an empty slot. The selected index starts at zero, while public slot numbers run from 1 to 8. Selection, indexed reads, and removal take constant time.
+`Inventory` uses a fixed `Item[8]`. Empty slots contain `null`. The selected index starts at zero, while public slot numbers run from 1 to 8. Selection, indexed reads, and removal take constant time.
 
 Insertion performs one linear search. It remembers the first empty slot and continues looking for the **same item object** using reference equality. If it finds that object, it increments the object's quantity and returns immediately. Otherwise it fills the remembered slot or returns `false` if the array is full. Separate objects with the same string ID occupy separate slots. The cost is O(`n`) time for `n` slots and O(1) auxiliary space.
 
 Number keys 1–8 select a slot. Q drops a stack only if its definition permits it and the centered artwork footprint fits without overlapping terrain. A successful drop clears the slot while retaining selection and appends a `DroppedItem(item, x, y)` to a session-owned `ArrayList`. The record holds the whole stack and the player's position before movement for that frame. Presentation reads drops through a live unmodifiable view, draws them in insertion order, and centers each image within the recorded tile footprint. [Inventory](../app/src/org/AngelosAura/app/game/Inventory.java) · [GameSession](../app/src/org/AngelosAura/app/game/GameSession.java) · [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java)
+
+A stack returns to inventory when the player leaves its half-tile radius and walks back through it with a free slot. Stacks, Pacman keys and orbs use a swept contact test with a terrain visibility check. Pacman keeps its pickups in bit sets. Tree maze rewards use the approach crossing and the shared fork history.
 
 ## Content and resource loading
 

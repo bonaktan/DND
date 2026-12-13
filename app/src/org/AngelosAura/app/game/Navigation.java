@@ -10,7 +10,7 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.game.Mob.Waypoint;
-import org.AngelosAura.app.game.TileCollisions.MobCollisions;
+import org.AngelosAura.app.game.map.TileCollisions.MobCollisions;
 
 /**
  * Finds routes on a map with the collision footprint supplied by each actor.
@@ -22,7 +22,7 @@ import org.AngelosAura.app.game.TileCollisions.MobCollisions;
  * Space: O(n) per search and O(l + w) for l cached legs containing w total waypoints.
  */
 public final class Navigation {
-    /** Selects the frontier order for collision-aware route searches in O(1) time and space per lookup. */
+    /** Selects the frontier order for collision-aware route searches. */
     public enum Search {
         DIJKSTRA,
         A_STAR,
@@ -36,31 +36,16 @@ public final class Navigation {
     private final int rows;
     private final ConcurrentHashMap<PatrolLeg, List<Waypoint>> patrolLegs = new ConcurrentHashMap<>();
 
-    /**
-     * Creates a navigator for the map's tile dimensions.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) before any patrol legs are cached.
-     */
+    /** Creates a navigator for the map's tile dimensions. */
     public Navigation(int columns, int rows) {
         this.columns = columns;
         this.rows = rows;
     }
 
-    /**
-     * Holds a queued tile index and its current path distance.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Holds a queued tile index and its current path distance. */
     private record Visit(int tile, double distance) {}
 
-    /**
-     * Identifies a directed patrol leg for a specific terrain and footprint.
-     *
-     * <p>Time: O(1) average and worst case for equality and hashing.<br>
-     * Space: O(1) for the footprint and endpoints.
-     */
+    /** Identifies a directed patrol leg for a specific terrain and footprint. */
     private record PatrolLeg(MobCollisions collisions, Waypoint start, Waypoint target) {}
 
     /**
@@ -78,9 +63,6 @@ public final class Navigation {
      * Finds an open grid origin near a continuous target.
      *
      * <p>Checks the nearest integer origin first, then nearby origins within one tile of it when the footprint does not fit there.
-     *
-     * <p>Time: O(1) average and worst-case origin checks, plus collision queries.<br>
-     * Space: O(1) for the best candidate.
      */
     Waypoint nearTarget(MobCollisions collisions, float x, float y) {
         int centerX = Math.clamp(Math.round(x), 0, columns - 1);
@@ -201,7 +183,7 @@ public final class Navigation {
         return List.copyOf(path.reversed());
     }
 
-    /** Estimates remaining travel by Euclidean distance in O(1) average and worst-case time and space. */
+    /** Estimates remaining travel by Euclidean distance. */
     private double remainingDistance(Visit visit, Waypoint target) {
         return Math.hypot(visit.tile() % columns - target.x(), visit.tile() / columns - target.y());
     }

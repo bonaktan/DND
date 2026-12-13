@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game;
+package org.AngelosAura.app.game.map.memoization;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -7,7 +7,8 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
-import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.TileCollisions;
 
 /**
  * Generates arithmetic passwords and remembers which dungeon doors the player has unlocked.
@@ -25,7 +26,7 @@ public final class MemoizationPuzzle {
     private static final String[] ROMAN_SYMBOLS = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
     private static final float REACH = 1.65f;
 
-    /** Holds a numbered tile, its clue, and up to two prerequisite door numbers in O(1) space for the fixed-size clue. */
+    /** Holds a numbered tile, its clue, and up to two prerequisite door numbers. */
     public record Door(int number, Tile tile, String expression, List<Integer> references) {}
 
     /** Stores the generator seed, numbered door locations, and unlocked password IDs. */
@@ -43,9 +44,9 @@ public final class MemoizationPuzzle {
         }
     }
 
-    /** Pairs a printed operand with its cached value and optional door reference in O(1) space. */
+    /** Pairs a printed operand with its cached value and optional door reference. */
     private record Term(String text, int value, int door) {
-        /** Creates a literal in O(1) time and space for a bounded integer. */
+        /** Creates a literal. */
         private Term(int value) {
             this(Integer.toString(value), value, 0);
         }
@@ -60,12 +61,12 @@ public final class MemoizationPuzzle {
 
         private final String symbol;
 
-        /** Associates an operation with its glyph in O(1) time and space. */
+        /** Associates an operation with its glyph. */
         Operator(String symbol) {
             this.symbol = symbol;
         }
 
-        /** Evaluates one bounded operation in O(1) average and worst-case time and space. */
+        /** Evaluates one bounded operation. */
         int apply(int left, int right) {
             return switch (this) {
                 case ADD -> left + right;
@@ -90,7 +91,7 @@ public final class MemoizationPuzzle {
      * <p>Time: O(n log n) average and worst case for n tiles.<br>
      * Space: O(n) average and worst case for the ordered tiles and puzzle state.
      */
-    MemoizationPuzzle(List<Tile> tiles, long seed) {
+    public MemoizationPuzzle(List<Tile> tiles, long seed) {
         if (tiles.isEmpty()) {
             throw new IllegalArgumentException("A door puzzle needs at least one door");
         }
@@ -151,9 +152,6 @@ public final class MemoizationPuzzle {
      * Chooses a small literal that keeps a one-reference equation in the valid numeric range.
      *
      * <p>Caps the multiplier by the referenced value and bounds additions or subtractions by their available headroom.
-     *
-     * <p>Time: O(1) average and worst case apart from bounded random draws.<br>
-     * Space: O(1) average and worst case.
      */
     private void addSingleReferenceDoor(Door[] generated, int number, Term reference, Random random) {
         int value = reference.value();
@@ -180,12 +178,12 @@ public final class MemoizationPuzzle {
         return result.toString();
     }
 
-    /** Reads a cached answer and makes a reference in O(1) average and worst-case time and space. */
+    /** Reads a cached answer and makes a reference. */
     private Term reference(int number) {
         return new Term("[Door " + romanNumber(number) + "]", answers[number - 1], number);
     }
 
-    /** Stores a formatted clue and caches its answer in O(1) average and worst-case time and space for bounded operands. */
+    /** Stores a formatted clue and caches its answer. */
     private void addDoor(Door[] generated, int number, Term left, Operator operator, Term right) {
         List<Integer> references = left.door() == 0 ? List.of() : right.door() == 0 ? List.of(left.door()) : List.of(left.door(), right.door());
         answers[number - 1] = operator.apply(left.value(), right.value());
@@ -193,7 +191,7 @@ public final class MemoizationPuzzle {
     }
 
     /** Finds the nearest reachable door in O(n) average and worst-case checks for n doors, plus terrain queries. */
-    int nearbyDoor(float x, float y, TileCollisions collisions) {
+    public int nearbyDoor(float x, float y, TileCollisions collisions) {
         int number = 0;
         float closest = REACH * REACH;
         for (Door door : doors) {
@@ -210,17 +208,17 @@ public final class MemoizationPuzzle {
         return number;
     }
 
-    /** Returns all numbered clues in O(1) time and space. */
+    /** Returns all numbered clues. */
     public List<Door> doors() {
         return doors;
     }
 
-    /** Returns one numbered door in O(1) time and space. */
+    /** Returns one numbered door. */
     public Door door(int number) {
         return doors.get(number - 1);
     }
 
-    /** Unlocks the door for its correct password in O(1) average and worst-case time and space. */
+    /** Unlocks the door for its correct password. */
     public boolean submit(int number, int answer) {
         if (answers[number - 1] != answer) {
             return false;
@@ -229,7 +227,7 @@ public final class MemoizationPuzzle {
         return true;
     }
 
-    /** Reports whether the door is unlocked in O(1) time and space. */
+    /** Reports whether the door is unlocked. */
     public boolean isUnlocked(int number) {
         return unlocked.get(number - 1);
     }
@@ -240,12 +238,12 @@ public final class MemoizationPuzzle {
     }
 
     /** Stores the seed, layout, and solved doors in O(n) average and O(n²) worst-case time and O(n) space for n doors. */
-    Progress snapshot() {
+    public Progress snapshot() {
         return new Progress(seed, doorTiles, unlocked.stream().map(index -> index + 1).boxed().toList());
     }
 
     /** Regenerates an unchanged saved layout in O(n log n) average and worst-case time and O(n) space for n doors. */
-    MemoizationPuzzle restore(Progress progress) {
+    public MemoizationPuzzle restore(Progress progress) {
         if (!doorTiles.equals(progress.doorTiles())) {
             return this;
         }

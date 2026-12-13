@@ -4,7 +4,7 @@ DND is a single-player Java desktop RPG. The [engine guide](docs/02-engine.md) c
 
 ## Play
 
-Choose a map and select **Play** using the mouse or **Up/Down** and **Enter**. Press **Esc** to pause or resume; the pause menu also returns to map selection. Move with **WASD** or the **arrow keys**, use **1–8** to select an inventory slot, and press **Q** to drop the selected item if allowed. **F11** switches between fullscreen and windowed mode.
+Choose a map and select **Play** using the mouse or **Up/Down** and **Enter**. Press **Esc** to pause or resume; the pause menu also returns to map selection. Move with **WASD** or the **arrow keys**, use **1–8** to select an inventory slot, and press **Q** to drop the selected item if allowed. Step away and walk back over the drop to recover the stack when you have a free slot. **F11** switches between fullscreen and windowed mode.
 
 Choose **Save Game** in the pause menu to write the current run to the single save slot. Choose **Continue** on the title screen to load it, including after restarting the app. The save file is `.dnd/save.json` inside your user home folder.
 

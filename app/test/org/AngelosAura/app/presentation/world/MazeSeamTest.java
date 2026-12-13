@@ -5,17 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Rectangle;
-import org.AngelosAura.app.game.content.TreeMaze;
+import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.junit.jupiter.api.Test;
 
 /** Checks that translated maze views share pixel boundaries in both travel directions. */
 class MazeSeamTest {
-    /**
-     * Compares the adjoining strips before and after the active room changes.
-     *
-     * <p>Time: O(n) average and worst case for n crossing lanes, with a fixed number of links.<br>
-     * Space: O(1) for the views and pixel rectangles, plus the crossing lists.
-     */
+    /** Compares the adjoining strips before and after the active room changes. */
     @Test
     void joinsParentAndChildAtTheSamePixelFromBothRooms() {
         var parent = new TreeMaze(false, true, true);
@@ -53,12 +48,7 @@ class MazeSeamTest {
         }
     }
 
-    /**
-     * Checks that a wide view can show both east branches without drawing either over the other.
-     *
-     * <p>Time: O(n) average and worst case for n crossing lanes.<br>
-     * Space: O(1) for the view and rectangles, plus the crossing list.
-     */
+    /** Checks that a wide view can show both east branches without drawing either over the other. */
     @Test
     void dividesTheEastSideWhenBothBranchesAreVisible() {
         var parent = new TreeMaze(false, true, true);

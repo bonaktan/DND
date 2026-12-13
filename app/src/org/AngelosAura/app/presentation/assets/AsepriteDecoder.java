@@ -48,9 +48,6 @@ final class AsepriteDecoder {
          *
          * <p>Forward uses the original list and reverse uses its reversed view. Ping-pong appends the reversed interior frames to a growable array so
          * each endpoint is shown once per turn.
-         *
-         * <p>Time: O(1) average and worst case for forward or reverse and O(n) for ping-pong with n frames.<br>
-         * Space: O(1) for the list or view and O(n) for the ping-pong order.
          */
         List<Frame> playback() {
             if (direction == 0 || frames.size() == 1) {
@@ -280,9 +277,6 @@ final class AsepriteDecoder {
      * Opens a bounded view of the next Aseprite binary block.
      *
      * <p>Checks its declared size, returns a little-endian ByteBuffer slice over the existing bytes, and advances the parent past the block.
-     *
-     * <p>Time: O(1) average and worst case because the bytes are shared.<br>
-     * Space: O(1) for the slice metadata.
      */
     private static ByteBuffer block(ByteBuffer input, int headerSize) throws IOException {
         int start = input.position();

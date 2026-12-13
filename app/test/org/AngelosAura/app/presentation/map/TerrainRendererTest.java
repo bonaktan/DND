@@ -13,12 +13,7 @@ import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
 import com.badlogic.gdx.utils.Array;
 import org.junit.jupiter.api.Test;
 
-/**
- * Checks tile culling and the terrain animation state used for minimap caching.
- *
- * <p>Time: O(1) average and worst case for the fixed in-memory maps.<br>
- * Space: O(1) for the fixed fixtures.
- */
+/** Checks tile culling and the terrain animation state used for minimap caching. */
 class TerrainRendererTest {
     /** Checks that the view can overlap oversized artwork after its cell has passed the left and bottom edges. */
     @Test
@@ -53,9 +48,6 @@ class TerrainRendererTest {
      * Checks that a change to a displayed animation invalidates the snapshot exactly once per distinct sampled frame.
      *
      * <p>Uses a controlled animation clock, duplicate placements, and a hidden animated layer.
-     *
-     * <p>Time: O(1) average and worst case for the fixed test map.<br>
-     * Space: O(1) for the fixed map and the frame controls.
      */
     @Test
     void terrainRevisionTracksDisplayedAnimationsOncePerFrame() {
@@ -87,32 +79,17 @@ class TerrainRendererTest {
         assertEquals(initial + 2, state.sample(0));
     }
 
-    /**
-     * Provides deterministic animation frames without textures or wall-clock timing.
-     *
-     * <p>Time: O(1) average and worst case for the fixed two-frame fixture.<br>
-     * Space: O(1) for the frames and counters.
-     */
+    /** Provides deterministic animation frames without textures or wall-clock timing. */
     private static final class ControlledAnimation extends AnimatedTiledMapTile {
         private int frame;
         private int samples;
 
-        /**
-         * Builds two geometry-only frames for use without a graphics context.
-         *
-         * <p>Time: O(1) average and worst case.<br>
-         * Space: O(1) for the two frames.
-         */
+        /** Builds two geometry-only frames for use without a graphics context. */
         ControlledAnimation() {
             super(1f, Array.with(tile(24, 24, 0, 0), tile(24, 24, 0, 0)));
         }
 
-        /**
-         * Returns the controlled frame and counts how often it is sampled.
-         *
-         * <p>Time: O(1) average and worst case.<br>
-         * Space: O(1) for the sample counter.
-         */
+        /** Returns the controlled frame and counts how often it is sampled. */
         @Override
         public int getCurrentFrameIndex() {
             samples++;

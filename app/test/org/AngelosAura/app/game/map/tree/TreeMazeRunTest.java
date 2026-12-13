@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game.content;
+package org.AngelosAura.app.game.map.tree;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Arrays;
 import java.util.List;
 import org.AngelosAura.app.GameTuning;
-import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
-import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
 import org.junit.jupiter.api.Test;
 
 /** Exercises tree maze choices and ground XP with in-memory layouts. */
@@ -90,14 +90,14 @@ class TreeMazeRunTest {
         assertEquals(0, new TreeMazeRun(slow.snapshot()).complete(puzzle, tuning));
     }
 
-    /** Observes a committed turn within a room in O(1) time and space for its fixed set of crossings. */
+    /** Observes a committed turn within a room. */
     private static void takeArm(TreeMazeRun run, Section section, boolean left) {
         String target = left ? "maze/L" : "maze/R";
         var arm = section.layout().teleports("maze").stream().filter(exit -> exit.targetMap().equals(target)).findFirst().orElseThrow();
         assertEquals(0, run.advance(section, arm.tile().x() - 1, arm.tile().x() - 1, arm.tile().y(), 0f));
     }
 
-    /** Builds a fixed search tree in O(1) time and space with no production assets. */
+    /** Builds a fixed search tree. */
     private static TreeMazePuzzle puzzle(int target) {
         return TreeMazePuzzle.fromPreorder(
                 Arrays.asList(

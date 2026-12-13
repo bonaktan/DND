@@ -20,7 +20,7 @@ import com.badlogic.gdx.utils.TimeUtils;
 import java.util.ArrayList;
 import java.util.List;
 import org.AngelosAura.app.game.Mob;
-import org.AngelosAura.app.game.PacmanRun;
+import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.presentation.map.MapRenderer;
 import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
@@ -63,12 +63,7 @@ final class Minimap implements Disposable {
     private FrameBuffer pixelBuffer;
     private TerrainView renderedTerrain;
 
-    /**
-     * Identifies adjoining terrain without retaining its simulation session.
-     *
-     * <p>Time: O(1) average and worst case to construct, plus seam equality when compared.<br>
-     * Space: O(1) for the references and revision.
-     */
+    /** Identifies adjoining terrain without retaining its simulation session. */
     private record TerrainNeighbor(MazeSeam seam, MapRenderer map, long revision) {}
 
     /**
@@ -155,7 +150,7 @@ final class Minimap implements Disposable {
         return screenHeight - objectivesBottom;
     }
 
-    /** Fits the whole timed maze inside the circle in O(1) average and worst-case time and space. */
+    /** Fits the whole timed maze inside the circle. */
     private OrthographicCamera updateOverview(int columns, int rows) {
         float diameter = (float) Math.hypot(columns, rows) * 1.1f;
         camera.viewportWidth = diameter;
@@ -260,9 +255,6 @@ final class Minimap implements Disposable {
      *
      * <p>A circular view uses twice the main view's shorter span as its diameter, capped by the shortest map axis. The main camera's bound
      * calculation clamps the center with zero edge padding.
-     *
-     * <p>Time: O(1) average and worst case for fixed-size camera math.<br>
-     * Space: O(1) for the reused camera.
      */
     OrthographicCamera updateView(WorldCamera worldCamera, float playerX, float playerY, int columns, int rows) {
         float diameter = Math.min(ZOOM * Math.min(worldCamera.viewColumns(), worldCamera.viewRows()), Math.min(columns, rows));
@@ -318,12 +310,7 @@ final class Minimap implements Disposable {
         shapes.end();
     }
 
-    /**
-     * Keeps the controlled player's marker visible at corners where the circle crops the player's world position.
-     *
-     * <p>Time: O(1) average and worst case for fixed-size vector math.<br>
-     * Space: O(1) for the reused marker vector.
-     */
+    /** Keeps the controlled player's marker visible at corners where the circle crops the player's world position. */
     Vector2 positionPlayerMarker(float playerX, float playerY, float unitsPerPixel) {
         float safeRadius = Math.max(0f, camera.viewportWidth / 2f - (PLAYER_RADIUS + 2) * unitsPerPixel);
         float centerX = camera.position.x;
@@ -331,12 +318,7 @@ final class Minimap implements Disposable {
         return playerMarker.set(playerX + 0.5f - centerX, playerY + 0.5f - centerY).limit(safeRadius).add(centerX, centerY);
     }
 
-    /**
-     * Draws a marker with an outline for contrast against the terrain.
-     *
-     * <p>Time: O(1) average and worst case for a fixed number of circle segments.<br>
-     * Space: O(1) local state.
-     */
+    /** Draws a marker with an outline for contrast against the terrain. */
     private static void drawMarker(ShapeRenderer shapes, float x, float y, Color color, float radius, float outline) {
         shapes.setColor(BACKGROUND);
         shapes.circle(x, y, radius + outline, 16);

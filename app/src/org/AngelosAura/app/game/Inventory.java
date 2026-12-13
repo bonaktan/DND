@@ -1,7 +1,7 @@
 package org.AngelosAura.app.game;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Objects;
 import org.AngelosAura.app.game.SaveGame.InventoryState;
 import org.AngelosAura.app.game.SaveGame.Stack;
 import org.AngelosAura.app.game.content.GameAssets;
@@ -9,28 +9,12 @@ import org.AngelosAura.app.game.content.GameAssets;
 /**
  * Stores item stacks in eight selectable inventory slots.
  *
- * <p>A fixed array converts a one-based slot number into an index. A shared marker represents empty slots.
- *
- * <p>Time: O(1) average and worst-case indexed access and selection.<br>
- * Space: O(n) for n slots, fixed at eight.
+ * <p>A fixed array converts a one-based slot number into an index.
  */
-public class Inventory {
+public final class Inventory {
     static final int SLOT_COUNT = 8;
-    private static final Item EMPTY_SLOT = new Item();
     private final Item[] items = new Item[SLOT_COUNT];
     private int selectedItemIndex;
-
-    /**
-     * Initializes the empty inventory.
-     *
-     * <p>Each array position receives the shared empty-slot marker.
-     *
-     * <p>Time: O(n) average and worst case for n slots, fixed at eight.<br>
-     * Space: O(n) for the slot array and O(1) extra fill state.
-     */
-    public Inventory() {
-        Arrays.fill(items, EMPTY_SLOT);
-    }
 
     /**
      * Captures the inventory with empty slots and selection intact.
@@ -41,7 +25,7 @@ public class Inventory {
     public InventoryState saveState() {
         var slots = new ArrayList<Stack>(items.length);
         for (var item : items) {
-            slots.add(item == EMPTY_SLOT ? null : new Stack(item.id(), item.qty));
+            slots.add(item == null ? null : new Stack(item.id(), item.qty));
         }
         return new InventoryState(slots, selectedSlot());
     }
@@ -76,20 +60,17 @@ public class Inventory {
 
     /** Returns the selected stack, or {@code null} when the slot is empty. */
     public Item selectedItem() {
-        return itemAt(selectedSlot());
+        return items[selectedItemIndex];
     }
 
-    /** Reads a stack by its one-based array slot, translating the internal empty marker to {@code null}. */
+    /** Reads a stack by its one-based array slot. */
     public Item itemAt(int slot) {
-        Item item = items[slot - 1];
-        return item == EMPTY_SLOT ? null : item;
+        return items[slot - 1];
     }
 
-    /** Clears the selected slot and returns its former stack, preserving the selection. */
-    Item removeSelectedItem() {
-        Item item = selectedItem();
-        items[selectedItemIndex] = EMPTY_SLOT;
-        return item;
+    /** Clears the selected slot while preserving the selection. */
+    void removeSelectedItem() {
+        items[selectedItemIndex] = null;
     }
 
     /**
@@ -102,23 +83,22 @@ public class Inventory {
      * Space: O(1) extra space for the first empty index.
      */
     public boolean addItem(Item item) {
-        boolean found = false;
+        Objects.requireNonNull(item);
         int emptySlot = -1;
 
         for (int i = 0; i < items.length; i++) {
             Item storedItem = items[i];
             if (item == storedItem) {
                 storedItem.qty += 1;
-                found = true;
                 return true;
             }
-            if (storedItem == EMPTY_SLOT && emptySlot == -1) {
+            if (storedItem == null && emptySlot == -1) {
                 // Keep searching in case a later slot already holds this stack.
                 emptySlot = i;
             }
         }
 
-        if (!found && emptySlot != -1) {
+        if (emptySlot != -1) {
             items[emptySlot] = item;
             return true;
         }
@@ -133,11 +113,11 @@ public class Inventory {
      * <p>Time: O(n) average and worst case for n inventory slots.<br>
      * Space: O(1) average and worst case.
      */
-    boolean setQuestItemCount(String id, int count) {
+    public boolean setQuestItemCount(String id, int count) {
         for (int i = 0; i < items.length; i++) {
-            if (id.equals(items[i].id())) {
+            if (items[i] != null && id.equals(items[i].id())) {
                 if (count == 0) {
-                    items[i] = EMPTY_SLOT;
+                    items[i] = null;
                 } else {
                     items[i].qty = count;
                 }

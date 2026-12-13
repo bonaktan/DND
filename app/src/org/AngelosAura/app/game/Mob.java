@@ -1,24 +1,18 @@
 package org.AngelosAura.app.game;
 
 import java.util.List;
+import org.AngelosAura.app.game.map.TileCollisions;
+import org.AngelosAura.app.game.map.TileCollisions.Movement;
 
 /**
  * Provides shared health, positioning, movement, and route planning for simulated actors.
  *
  * <p>Stores the actor's origin and collision footprint. Route planning delegates to the map navigator using the actor’s footprint.
- *
- * <p>Time: O(1) average and worst case for state access. See the movement and route methods for their bounds.<br>
- * Space: O(1) average and worst case per actor, plus the shared footprint and temporary route search.
  */
 public abstract class Mob {
     public static final float SPRITE_WIDTH_PIXELS = 32f;
 
-    /**
-     * Identifies an integer sprite origin in a route.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Identifies an integer sprite origin in a route. */
     public record Waypoint(int x, int y) {}
 
     /**
@@ -31,17 +25,17 @@ public abstract class Mob {
         private final List<Waypoint> waypoints;
         private int next;
 
-        /** Wraps a planned path with a cursor in O(1) time and space. */
+        /** Wraps a planned path with a cursor. */
         public Route(List<Waypoint> waypoints) {
             this.waypoints = waypoints;
         }
 
-        /** Reports whether another segment remains in O(1) time and space. */
+        /** Reports whether another segment remains. */
         public boolean hasNext() {
             return next < waypoints.size();
         }
 
-        /** Returns the unvisited immutable waypoints in O(1) time and space. */
+        /** Returns the unvisited immutable waypoints. */
         public List<Waypoint> remaining() {
             return waypoints.subList(next, waypoints.size());
         }
@@ -138,12 +132,12 @@ public abstract class Mob {
         health = Math.min(previous.health(), maxHealth());
     }
 
-    /** Returns starting and earned XP with a saturating sum in O(1) average and worst-case time and space. */
+    /** Returns starting and earned XP with a saturating sum. */
     public final int xp() {
         return (int) Math.min((long) stats.xp() + earnedXp, Integer.MAX_VALUE);
     }
 
-    /** Adds earned experience with a saturating sum in O(1) average and worst-case time and space. */
+    /** Adds earned experience with a saturating sum. */
     protected final void gainExperience(int points) {
         if (points < 0) {
             throw new IllegalArgumentException("XP gain must be nonnegative");
@@ -151,12 +145,12 @@ public abstract class Mob {
         earnedXp = (int) Math.min((long) earnedXp + points, Integer.MAX_VALUE);
     }
 
-    /** Returns XP earned during play in O(1) average and worst-case time and space. */
+    /** Returns XP earned during play. */
     protected final int earnedExperience() {
         return earnedXp;
     }
 
-    /** Replaces earned experience in O(1) average and worst-case time and space. */
+    /** Replaces earned experience. */
     protected final void setEarnedExperience(int points) {
         if (points < 0) {
             throw new IllegalArgumentException("Earned XP must be nonnegative");
@@ -188,9 +182,6 @@ public abstract class Mob {
      * Returns a read-only list of remaining planned waypoints, excluding the current origin.
      *
      * <p>The default has no active route. Subclasses that follow routes can expose their remaining waypoints here.
-     *
-     * <p>Time: O(1) average and worst case for the default.<br>
-     * Space: O(1) average and worst case for the default.
      */
     public List<Waypoint> plannedRoute() {
         return List.of();
@@ -204,41 +195,19 @@ public abstract class Mob {
     /** Implements the actor-specific work for one simulation step. */
     protected abstract void onSimulationStep(float seconds);
 
-    /** Receives resolved motion segments in traversal order. */
-    @FunctionalInterface
-    protected interface Movement {
-        /** Observes a single resolved segment from start to end in world coordinates. */
-        void segment(float startX, float startY, float endX, float endY);
-    }
-
-    /**
-     * Sets the collision shape and origin for a chosen placement.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Sets the collision shape and origin for a chosen placement. */
     protected final void place(TileCollisions.MobCollisions collisions, float x, float y) {
         this.collisions = collisions;
         this.x = x;
         this.y = y;
     }
 
-    /**
-     * Installs the shared map navigator for this actor.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the navigator reference.
-     */
+    /** Installs the shared map navigator for this actor. */
     protected final void useNavigation(Navigation navigation) {
         this.navigation = navigation;
     }
 
-    /**
-     * Returns the footprint used to resolve this actor's movement.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Returns the footprint used to resolve this actor's movement. */
     protected final TileCollisions.MobCollisions movementCollisions() {
         return collisions;
     }
@@ -268,12 +237,7 @@ public abstract class Mob {
         return x == start.x() && y == start.y() ? navigation.patrolLeg(collisions, start, target) : findRoute(target, false);
     }
 
-    /**
-     * Finds an open tile origin near a continuous target for this mob's footprint.
-     *
-     * <p>Time: O(1) average and worst-case origin checks, plus collision queries.<br>
-     * Space: O(1) for the best candidate.
-     */
+    /** Finds an open tile origin near a continuous target for this mob's footprint. */
     protected final Waypoint routeTarget(float x, float y) {
         return navigation.nearTarget(collisions, x, y);
     }
@@ -288,9 +252,6 @@ public abstract class Mob {
      *
      * <p>Delegates to the collision sweep when a footprint is installed and optionally reports each resolved segment. Returns whether the destination
      * was reached.
-     *
-     * <p>Time: O(1) average and worst case with empty collision geometry, otherwise follows the sweep. Observer cost is separate.<br>
-     * Space: O(1) local state, plus sweep and observer scratch.
      */
     protected final boolean moveTo(float x, float y, Movement movement) {
         if (collisions == TileCollisions.MobCollisions.EMPTY) {

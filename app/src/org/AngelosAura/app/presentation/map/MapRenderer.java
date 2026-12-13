@@ -26,10 +26,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import org.AngelosAura.app.game.MapGeometry;
-import org.AngelosAura.app.game.MapTeleport.Tile;
-import org.AngelosAura.app.game.TileCollisions;
-import org.AngelosAura.app.game.content.TreeMaze;
+import org.AngelosAura.app.game.map.MapGeometry;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.TileCollisions;
+import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 
@@ -370,12 +370,7 @@ public final class MapRenderer implements Disposable {
         private final ObjectMap<Texture, TextureAssets> animations = new ObjectMap<>();
         private final GameTextures sharedMazeTextures;
 
-        /**
-         * Uses absolute map paths and optionally borrows artwork from the maze texture cache.
-         *
-         * <p>Time: O(1) average and worst case.<br>
-         * Space: O(1) for the resolver and cache reference.
-         */
+        /** Uses absolute map paths and optionally borrows artwork from the maze texture cache. */
         RelativeTilesetMapLoader(GameTextures sharedMazeTextures) {
             super(new AbsoluteFileHandleResolver());
             this.sharedMazeTextures = sharedMazeTextures;

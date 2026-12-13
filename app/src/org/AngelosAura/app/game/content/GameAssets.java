@@ -22,11 +22,13 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import org.AngelosAura.app.GameTuning.Setting;
-import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob.Stats;
 import org.AngelosAura.app.game.Mob.Waypoint;
-import org.AngelosAura.app.game.PacmanRun;
-import org.AngelosAura.app.game.TileCollisions.Hitbox;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.TileCollisions.Hitbox;
+import org.AngelosAura.app.game.map.pacman.PacmanRun;
+import org.AngelosAura.app.game.map.tree.TreeMaze;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player.Animation;
 
@@ -74,12 +76,7 @@ public final class GameAssets {
         }
     }
 
-    /**
-     * Holds the resolved map ID, authored definition, and optional generated section.
-     *
-     * <p>Time: O(1) average and worst case for construction and field access.<br>
-     * Space: O(1) for the stored references.
-     */
+    /** Holds the resolved map ID, authored definition, and optional generated section. */
     private record Selection(String id, MapDefinition definition, TreeMazePuzzle.Section section) {}
 
     /**
@@ -164,12 +161,7 @@ public final class GameAssets {
         }
     }
 
-    /**
-     * Creates a view of a map already resolved against this catalog.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the references.
-     */
+    /** Creates a view of a map already resolved against this catalog. */
     private GameAssets(Catalog catalog, Selection selection) {
         this.catalog = catalog;
         this.selection = selection;
@@ -299,12 +291,7 @@ public final class GameAssets {
         return selection.definition().playerSpawn();
     }
 
-    /**
-     * Holds the player's starting position in tile units.
-     *
-     * <p>Time: O(1) average and worst case for construction and field access.<br>
-     * Space: O(1) average and worst case for two coordinates.
-     */
+    /** Holds the player's starting position in tile units. */
     public record PlayerSpawn(float x, float y) {}
 
     /** Reports whether the selected map enables cat spawning. */
@@ -312,12 +299,7 @@ public final class GameAssets {
         return selection.definition().spawnCat();
     }
 
-    /**
-     * Reports whether the selected map or generated room displays the minimap.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the flag lookup.
-     */
+    /** Reports whether the selected map or generated room displays the minimap. */
     public boolean showsMinimap() {
         return selection.definition().showMinimap();
     }
@@ -327,12 +309,7 @@ public final class GameAssets {
         return selection.definition().spawnAreaSize();
     }
 
-    /**
-     * Returns the selected map's immutable cat patrol loops in spawn order.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the shared list reference.
-     */
+    /** Returns the selected map's immutable cat patrol loops in spawn order. */
     public List<List<Waypoint>> catPatrols() {
         return selection.definition().catPatrols();
     }
@@ -348,12 +325,7 @@ public final class GameAssets {
         return section == null ? selection.definition().teleports() : section.layout().teleports(selection.id());
     }
 
-    /**
-     * Returns the configured exit to use when the player finds the maze target, or null if omitted.
-     *
-     * <p>Time: O(1) average and worst case for an indexed definition lookup.<br>
-     * Space: O(1) average and worst case for the stored reference.
-     */
+    /** Returns the configured exit to use when the player finds the maze target, or null if omitted. */
     public MapTeleport mazeCompletionTeleport() {
         return selection.definition().completionTeleport();
     }
@@ -377,9 +349,6 @@ public final class GameAssets {
      * Returns the selected map's mob artwork paths by texture key.
      *
      * <p>Starts with the optional directional player artwork, then adds the base player and cat artwork and the map's skeleton artwork if present.
-     *
-     * <p>Time: O(1) average and worst case for the bounded number of actor and directional sprite keys.<br>
-     * Space: O(1) for the returned map.
      */
     public Map<String, Path> mobTextures() {
         var textures = new HashMap<>(catalog.playerAnimationTextures());
@@ -401,12 +370,7 @@ public final class GameAssets {
         return selection.definition().skeleton();
     }
 
-    /**
-     * Returns the authored skeleton position or the depth-dependent encounter for a wrong maze branch.
-     *
-     * <p>Time: O(1) average and worst case with a fixed encounter limit.<br>
-     * Space: O(1) for the bounded position list.
-     */
+    /** Returns the authored skeleton position or the depth-dependent encounter for a wrong maze branch. */
     public List<MapTeleport.Tile> skeletonPositions() {
         var definition = selection.definition();
         if (definition.mazeSkeletonTexture() != null) {
@@ -416,7 +380,7 @@ public final class GameAssets {
         return definition.skeleton() == null ? List.of() : List.of(definition.skeleton().tile());
     }
 
-    /** Returns the selected map's optional timed maze rules in O(1) time and space. */
+    /** Returns the selected map's optional timed maze rules. */
     public PacmanRun.Rules pacman() {
         return selection.definition().pacman();
     }
@@ -442,47 +406,47 @@ public final class GameAssets {
         return List.copyOf(homes);
     }
 
-    /** Returns the base player artwork path in O(1) time and space. */
+    /** Returns the base player artwork path. */
     public Path playerTexture() {
         return catalog.playerTexture();
     }
 
-    /** Returns the base cat artwork path in O(1) time and space. */
+    /** Returns the base cat artwork path. */
     public Path catTexture() {
         return catalog.catTexture();
     }
 
-    /** Returns the shared item artwork registry in O(1) time and space. */
+    /** Returns the shared item artwork registry. */
     public Map<String, ItemArtwork> items() {
         return catalog.items();
     }
 
-    /** Returns the configured starting item ID in O(1) time and space. */
+    /** Returns the configured starting item ID. */
     public String startingItem() {
         return catalog.startingItem();
     }
 
-    /** Returns the authored player stats in O(1) time and space. */
+    /** Returns the authored player stats. */
     public Stats playerStats() {
         return catalog.playerStats();
     }
 
-    /** Returns the authored cat stats in O(1) time and space. */
+    /** Returns the authored cat stats. */
     public Stats catStats() {
         return catalog.catStats();
     }
 
-    /** Returns the authored player hitboxes in O(1) time and space. */
+    /** Returns the authored player hitboxes. */
     public List<Hitbox> playerHitboxes() {
         return catalog.playerHitboxes();
     }
 
-    /** Returns the authored cat hitboxes in O(1) time and space. */
+    /** Returns the authored cat hitboxes. */
     public List<Hitbox> catHitboxes() {
         return catalog.catHitboxes();
     }
 
-    /** Returns the shared authored actor animations in O(1) time and space. */
+    /** Returns the shared authored actor animations. */
     public Map<String, List<TextureFrame>> mobAnimations() {
         return catalog.mobAnimations();
     }
@@ -814,12 +778,7 @@ public final class GameAssets {
         return items;
     }
 
-    /**
-     * Holds a map's spawn, mobs, display settings, transitions, and either a TMX path or a generated maze.
-     *
-     * <p>Time: O(1) average and worst case for field access.<br>
-     * Space: O(n) average and worst case for n authored settings, triggers, and patrol checkpoints.
-     */
+    /** Holds a map's spawn, mobs, display settings, transitions, and either a TMX path or a generated maze. */
     public record MapDefinition(
             Path path,
             boolean spawnCat,
@@ -1179,7 +1138,7 @@ public final class GameAssets {
         return new SkeletonSpawn(new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y")), config.reference(root, "texture", null));
     }
 
-    /** Reads the optional Pacman rules in O(1) grid checks for the fixed number of points, plus config and bounds parsing. */
+    /** Reads the optional Pacman rules. */
     private static PacmanRun.Rules loadPacman(Path root, Config map, Path tmx, Map<Path, MapBounds> bounds) {
         var entry = map.fields.get("pacman");
         if (entry == null) {
@@ -1285,12 +1244,7 @@ public final class GameAssets {
         }
     }
 
-    /**
-     * Stores a TMX file's dimensions for coordinate validation.
-     *
-     * <p>Time: O(1) average and worst case for coordinate checks.<br>
-     * Space: O(1) for the two dimensions.
-     */
+    /** Stores a TMX file's dimensions for coordinate validation. */
     private record MapBounds(int columns, int rows) {
         /**
          * Reads the tile dimensions from the TMX root.
@@ -1303,7 +1257,7 @@ public final class GameAssets {
             return new MapBounds(map.getIntAttribute("width", 0), map.getIntAttribute("height", 0));
         }
 
-        /** Checks the inclusive tile-origin bounds in O(1) time and space. */
+        /** Checks the inclusive tile-origin bounds. */
         private boolean contains(double x, double y) {
             return x >= 0 && y >= 0 && x <= columns - 1d && y <= rows - 1d;
         }

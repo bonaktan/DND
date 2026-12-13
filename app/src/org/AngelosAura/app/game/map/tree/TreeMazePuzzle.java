@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game.content;
+package org.AngelosAura.app.game.map.tree;
 
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -31,24 +31,14 @@ public record TreeMazePuzzle(Node root, int target) {
         }
     }
 
-    /**
-     * Describes the sign, available corridors, and encounter eligibility at one reachable node.
-     *
-     * <p>Time: O(1) average and worst case for section data and target proximity checks.<br>
-     * Space: O(1) average and worst case for the section and its corridor layout.
-     */
+    /** Describes the sign, available corridors, and encounter eligibility at one reachable node. */
     public record Section(int value, int target, int depth, boolean onSearchPath, TreeMaze layout) {
         /** Reports whether the sign holds the puzzle's search target. */
         public boolean isTarget() {
             return value == target;
         }
 
-        /**
-         * Checks whether the player is close enough to find the target sign in this section.
-         *
-         * <p>Time: O(1) average and worst case for a two-axis distance check.<br>
-         * Space: O(1) average and worst case for the offsets.
-         */
+        /** Checks whether the player is close enough to find the target sign in this section. */
         public boolean reachedTarget(float x, float y) {
             var sign = layout.sign();
             return isTarget() && Math.hypot(x - sign.x(), y - sign.y()) <= TreeMaze.TARGET_RADIUS;

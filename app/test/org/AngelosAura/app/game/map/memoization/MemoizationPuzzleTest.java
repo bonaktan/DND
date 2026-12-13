@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game;
+package org.AngelosAura.app.game.map.memoization;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -13,8 +13,11 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.AngelosAura.app.GameTuning;
-import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.map.MapGeometry;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.TileCollisions;
 import org.junit.jupiter.api.Test;
 
 /** Checks independent solvability, six-digit passwords, and durable door progress. */
@@ -22,12 +25,7 @@ final class MemoizationPuzzleTest {
     private static final Pattern EQUATION = Pattern.compile("(\\[Door [IVXLCDM]+\\]|[0-9]+) ([+x/\\-]) (\\[Door [IVXLCDM]+\\]|[0-9]+)");
     private static final List<Tile> DOORS = IntStream.range(0, 12).mapToObj(index -> new Tile(2 + index * 3, 4)).toList();
 
-    /**
-     * Solves printed expressions independent of the generator across many seeds and detects cyclic dependencies.
-     *
-     * <p>Time: O(s * d²) average and worst-case upper bound for s seeds and d doors with bounded clue lengths.<br>
-     * Space: O(d) for one puzzle and its verified answers.
-     */
+    /** Solves printed expressions independent of the generator across many seeds and detects cyclic dependencies. */
     @Test
     void everyGeneratedClueResolvesToAnExactNonnegativePasswordOfAtMostSixDigits() {
         var roots = new HashSet<Integer>();
@@ -62,12 +60,7 @@ final class MemoizationPuzzleTest {
         assertTrue(sawTwoReferences);
     }
 
-    /**
-     * Finds only nearby doors during gameplay and restores the same generated clues and unlocked password.
-     *
-     * <p>Time: O(d log d) average and worst case for d test doors, plus collision and session setup.<br>
-     * Space: O(d) average and worst case for the layouts and saved state.
-     */
+    /** Finds only nearby doors during gameplay and restores the same generated clues and unlocked password. */
     @Test
     void sessionKeepsDoorAssignmentsAndRememberedPasswordsAcrossLoad() {
         var path = Path.of("fixture");
@@ -91,7 +84,7 @@ final class MemoizationPuzzleTest {
         assertEquals(base.number(), restored.nearbyMemoizationDoor());
     }
 
-    /** Evaluates a bounded printed clue independently in O(1) time and space, plus lookups of referenced answers. */
+    /** Evaluates a bounded printed clue independently. */
     private static int solve(MemoizationPuzzle.Door door, Map<Integer, Integer> answers) {
         var equation = EQUATION.matcher(door.expression());
         assertTrue(equation.matches());
@@ -109,7 +102,7 @@ final class MemoizationPuzzleTest {
         };
     }
 
-    /** Resolves a printed operand using known passwords in O(1) average time and O(1) space, with bounded text parsing. */
+    /** Resolves a printed operand using known passwords. */
     private static int operand(String operand, Map<Integer, Integer> answers) {
         if (!operand.startsWith("[")) {
             return Integer.parseInt(operand);

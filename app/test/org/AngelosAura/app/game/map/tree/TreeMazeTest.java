@@ -1,4 +1,4 @@
-package org.AngelosAura.app.content;
+package org.AngelosAura.app.game.map.tree;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -7,18 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import org.AngelosAura.app.game.MapTeleport;
-import org.AngelosAura.app.game.content.TreeMaze;
+import org.AngelosAura.app.game.map.MapTeleport;
 import org.junit.jupiter.api.Test;
 
 /** Checks the repeated forks, their overlapping corridors, and depth-based encounters. */
 final class TreeMazeTest {
-    /**
-     * Checks that child links repeat and preserve the terrain around each crossing in both directions.
-     *
-     * <p>Time: O(d + n) average and worst case for d address characters and n tiles checked across the fixed number of lanes.<br>
-     * Space: O(d) average and worst case for the generated destination IDs.
-     */
+    /** Checks that child links repeat and preserve the terrain around each crossing in both directions. */
     @Test
     void childAndParentCrossingsAgreeOnTheSurroundingTerrain() {
         for (String parent : List.of("maze", "maze/LRR", "maze/" + "RL".repeat(256))) {
@@ -64,12 +58,7 @@ final class TreeMazeTest {
         }
     }
 
-    /**
-     * Checks that depth adds enemies on distinct walkable tiles away from crossings until the available positions are filled.
-     *
-     * <p>Time: O(d) average and worst case for d tested depths with a fixed number of layouts and positions.<br>
-     * Space: O(1) average and worst case for a fixed-size encounter.
-     */
+    /** Checks that depth adds enemies on distinct walkable tiles away from crossings until the available positions are filled. */
     @Test
     void deeperForksAddSkeletonsUpToTheEncounterLimit() {
         for (int mask = 0; mask < 4; mask++) {

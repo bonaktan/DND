@@ -18,9 +18,6 @@ class PlayerTest {
      * Checks that movement selects the facing animation and release preserves that facing while idle.
      *
      * <p>Exercises cardinal input and the horizontal tie-break for equal diagonal input.
-     *
-     * <p>Time: O(1) average and worst case per input pair.<br>
-     * Space: O(1) per input pair.
      */
     @ParameterizedTest
     @CsvSource({

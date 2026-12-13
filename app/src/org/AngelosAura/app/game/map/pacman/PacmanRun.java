@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game;
+package org.AngelosAura.app.game.map.pacman;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -7,8 +7,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
-import org.AngelosAura.app.game.MapTeleport.Tile;
-import org.AngelosAura.app.game.TileCollisions.MobCollisions;
+import java.util.function.BiConsumer;
+import org.AngelosAura.app.game.GroundItem;
+import org.AngelosAura.app.game.GroundItem.Pickup;
+import org.AngelosAura.app.game.Inventory;
+import org.AngelosAura.app.game.Mob.Waypoint;
+import org.AngelosAura.app.game.map.MapGeometry;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.TileCollisions;
+import org.AngelosAura.app.game.map.TileCollisions.Hitbox;
+import org.AngelosAura.app.game.map.TileCollisions.MobCollisions;
+import org.AngelosAura.app.game.mob.Skeleton;
 
 /**
  * Tracks timed maze objectives and collectable XP on the player's reachable tile grid.
@@ -26,16 +35,15 @@ public final class PacmanRun {
     private static final double ORB_RADIUS = 0.68;
     private static final double PLAYER_ORB_RADIUS = 0.12;
     private static final double ORB_REACH = ORB_RADIUS + PLAYER_ORB_RADIUS;
-    private static final double KEY_REACH = 0.5;
 
     /** Holds the five keys, four chaser homes, gate location, and time benchmark for a maze. */
     public record Rules(List<Tile> checkpoints, List<Tile> chaserSpawns, Path skeletonTexture, int parSeconds, Tile gate) {
-        /** Uses the exit tile as the gate when no entrance tile is authored in O(1) time for the fixed point lists. */
+        /** Uses the exit tile as the gate when no entrance tile is authored. */
         public Rules(List<Tile> checkpoints, List<Tile> chaserSpawns, Path skeletonTexture, int parSeconds) {
             this(checkpoints, chaserSpawns, skeletonTexture, parSeconds, null);
         }
 
-        /** Snapshots and validates the fixed-size point lists in O(1) average and worst-case time and space. */
+        /** Snapshots and validates the fixed-size point lists. */
         public Rules {
             checkpoints = List.copyOf(checkpoints);
             chaserSpawns = List.copyOf(chaserSpawns);
@@ -79,6 +87,8 @@ public final class PacmanRun {
         }
     }
 
+    private final TileCollisions openTerrain;
+    private final TileCollisions lockedTerrain;
     private final int columns;
     private final int rows;
     private final Rules rules;
@@ -102,11 +112,13 @@ public final class PacmanRun {
      * <p>Time: O(n) average and worst case for n map tiles, plus collision queries.<br>
      * Space: O(n) average and worst case for the bit sets and temporary queue.
      */
-    PacmanRun(int columns, int rows, MobCollisions collisions, float x, float y, Rules rules, Tile exit, Inventory inventory) {
-        this.columns = columns;
-        this.rows = rows;
+    public PacmanRun(MapGeometry geometry, MobCollisions collisions, float x, float y, Rules rules, Tile exit, Inventory inventory) {
+        columns = geometry.columns();
+        rows = geometry.rows();
         this.rules = rules;
         this.exit = exit;
+        openTerrain = geometry.collisions();
+        lockedTerrain = openTerrain.withSolidTile(gate());
         this.inventory = inventory;
         orbCells = reachableCells(collisions, x, y);
         reachableCount = orbCells.cardinality();
@@ -114,6 +126,23 @@ public final class PacmanRun {
             throw new IllegalArgumentException("Pacman exit must be reachable from the entrance");
         }
         setKeySpawns(rules.checkpoints());
+    }
+
+    /**
+     * Spawns patrolling rovers before the four chasers using the ungated terrain.
+     *
+     * <p>Time: O(n) average and worst case for n patrol points plus placement and registration.<br>
+     * Space: O(n) average and worst case for the retained patrols.
+     */
+    public void spawnEnemies(List<List<Waypoint>> patrols, MobCollisions terrain, BiConsumer<Skeleton, Tile> register) {
+        for (var patrol : patrols) {
+            var start = patrol.getFirst();
+            register.accept(new PacmanRover(patrol), new Tile(start.x(), start.y()));
+        }
+        for (int i = 0; i < rules.chaserSpawns().size(); i++) {
+            var home = rules.chaserSpawns().get(i);
+            register.accept(new PacmanChaser(home, i, terrain), home);
+        }
     }
 
     /**
@@ -176,8 +205,8 @@ public final class PacmanRun {
         return reachable;
     }
 
-    /** Advances the active gameplay clock in O(1) average and worst-case time and space. */
-    void advance(float seconds) {
+    /** Advances the active gameplay clock. */
+    public void advance(float seconds) {
         if (!completed) {
             elapsedSeconds += seconds;
         }
@@ -192,10 +221,7 @@ public final class PacmanRun {
      * <p>Time: O(n) average and worst case for n cells in the expanded bounds, plus terrain queries.<br>
      * Space: O(1) beyond collision scratch.
      */
-    void collectAlong(float startX, float startY, float endX, float endY, TileCollisions terrain) {
-        double dx = (double) endX - startX;
-        double dy = (double) endY - startY;
-        double lengthSquared = dx * dx + dy * dy;
+    public void collectAlong(float startX, float startY, float endX, float endY, TileCollisions terrain) {
         int bottom = Math.max(0, (int) Math.ceil(Math.min(startY, endY) - ORB_REACH));
         int top = Math.min(rows - 1, (int) Math.floor(Math.max(startY, endY) + ORB_REACH));
         int left = Math.max(0, (int) Math.ceil(Math.min(startX, endX) - ORB_REACH));
@@ -203,86 +229,64 @@ public final class PacmanRun {
         for (int y = bottom; y <= top; y++) {
             for (int x = left; x <= right; x++) {
                 int index = y * columns + x;
-                boolean key = keyCells.get(index);
-                if (!orbCells.get(index) || (key ? carriedKeys.get(index) : collectedOrbs.get(index))) {
+                var pickup = pickupAt(x, y);
+                if (pickup == null || !GroundItem.touches(x, y, pickup == Pickup.KEY ? 0.5 : ORB_REACH, startX, startY, endX, endY, terrain)) {
                     continue;
                 }
-                double t = lengthSquared == 0 ? 0 : Math.clamp(((x - startX) * dx + (y - startY) * dy) / lengthSquared, 0, 1);
-                double nearX = startX + t * dx;
-                double nearY = startY + t * dy;
-                double reach = key ? KEY_REACH : ORB_REACH;
-                if (Math.hypot(x - nearX, y - nearY) <= reach
-                        && terrain.clearPath((float) (nearX + 0.5), (float) (nearY + 0.5), x + 0.5f, y + 0.5f)
-                        && (!key || inventory.setQuestItemCount(KEY_ITEM_ID, reachedCheckpoints() + 1))) {
-                    if (key) {
-                        carriedKeys.set(index);
-                    } else {
-                        collectedOrbs.set(index);
-                        collectedOrbCount++;
-                    }
+                if (pickup == Pickup.XP) {
+                    collectedOrbs.set(index);
+                    collectedOrbCount++;
+                } else if (inventory.setQuestItemCount(KEY_ITEM_ID, reachedCheckpoints() + 1)) {
+                    carriedKeys.set(index);
                 }
             }
         }
     }
 
-    /**
-     * Reports whether an untouched orb occupies the cell.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
-    public boolean hasOrb(int x, int y) {
+    /** Reads the ground item in a cell without allocating a stack for every reachable tile. */
+    public Pickup pickupAt(int x, int y) {
+        if (!isReachable(x, y)) return null;
         int index = y * columns + x;
-        return isReachable(x, y) && !keyCells.get(index) && !collectedOrbs.get(index);
+        if (keyCells.get(index)) return carriedKeys.get(index) ? null : Pickup.KEY;
+        return collectedOrbs.get(index) ? null : Pickup.XP;
     }
 
-    /**
-     * Reports whether the key at a current spawn location remains on the ground.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Reports whether a checkpoint still holds a key. */
     public boolean hasKey(Tile tile) {
-        int index = tile.y() * columns + tile.x();
-        return isReachable(tile.x(), tile.y()) && keyCells.get(index) && !carriedKeys.get(index);
+        return pickupAt(tile.x(), tile.y()) == Pickup.KEY;
     }
 
-    /**
-     * Checks whether a tile is within the reachable maze grid.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Checks bounds before indexing the connected component. */
     private boolean isReachable(int x, int y) {
         return x >= 0 && x < columns && y >= 0 && y < rows && orbCells.get(y * columns + x);
     }
 
-    /** Returns the remaining level XP in O(1) time and space for the fixed key count. */
+    /** Selects the collision snapshot for the current gate state. */
+    public TileCollisions terrain() {
+        return exitUnlocked() ? openTerrain : lockedTerrain;
+    }
+
+    /** Returns the remaining level XP. */
     public int remainingXp() {
         return Math.max(0, STARTING_XP - collectedOrbs());
     }
 
-    /**
-     * Returns the five current checkpoint locations.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Returns the five current checkpoint locations. */
     public List<Tile> checkpoints() {
         return keySpawns;
     }
 
-    /** Returns the center exit tile in O(1) time and space. */
+    /** Returns the center exit tile. */
     public Tile exit() {
         return exit;
     }
 
-    /** Returns the tile that blocks entry to the center enclosure in O(1) time and space. */
+    /** Returns the tile that blocks entry to the center enclosure. */
     public Tile gate() {
         return rules.gate() == null ? exit : rules.gate();
     }
 
-    /** Counts reached checkpoints in O(1) average and worst-case time and space for the fixed list of five. */
+    /** Counts reached checkpoints. */
     public int reachedCheckpoints() {
         int count = 0;
         for (Tile point : checkpoints()) {
@@ -293,27 +297,17 @@ public final class PacmanRun {
         return count;
     }
 
-    /** Reports whether the player can leave in O(1) average and worst-case time and space. */
+    /** Reports whether the player can leave. */
     public boolean exitUnlocked() {
         return completed || reachedCheckpoints() == checkpoints().size();
     }
 
-    /**
-     * Returns the number of orbs touched during this run.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Returns the number of orbs touched during this run. */
     public int collectedOrbs() {
         return collectedOrbCount;
     }
 
-    /**
-     * Counts touched and available orbs, excluding untouched orbs displaced by the current keys.
-     *
-     * <p>Time: O(1) average and worst case for the fixed number of keys.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Counts touched and available orbs, excluding untouched orbs displaced by the current keys. */
     public int totalOrbs() {
         int count = reachableCount;
         for (Tile key : keySpawns) {
@@ -324,17 +318,17 @@ public final class PacmanRun {
         return count;
     }
 
-    /** Returns the current or finished time in O(1) average and worst-case time and space. */
+    /** Returns the current or finished time. */
     public double elapsedSeconds() {
         return elapsedSeconds;
     }
 
-    /** Reports whether the timed exit bonus was paid in O(1) average and worst-case time and space. */
+    /** Reports whether the timed exit bonus was paid. */
     public boolean completed() {
         return completed;
     }
 
-    /** Computes the rounded time bonus in O(1) average and worst-case time and space. */
+    /** Computes the rounded time bonus. */
     public int timeBonus() {
         return (int) Math.ceil(MAX_BONUS * (rules.parSeconds() / Math.max(rules.parSeconds(), elapsedSeconds)));
     }
@@ -345,7 +339,7 @@ public final class PacmanRun {
      * <p>Time: O(k + n) average and worst case for k key locations and n inventory slots.<br>
      * Space: O(1) average and worst case.
      */
-    int finish() {
+    public int finish() {
         if (completed || !exitUnlocked()) {
             return 0;
         }
@@ -363,11 +357,11 @@ public final class PacmanRun {
      * <p>Time: O(n) average and worst case for n map tiles, plus collision queries and inventory lookup.<br>
      * Space: O(n) average and worst case for reachability and candidate cells.
      */
-    void resetKeys(MobCollisions lockedCollisions, float respawnX, float respawnY) {
+    public void resetKeys(List<Hitbox> hitboxes, float respawnX, float respawnY) {
         if (completed || carriedKeys.isEmpty()) {
             return;
         }
-        var reachable = reachableCells(lockedCollisions, respawnX, respawnY);
+        var reachable = reachableCells(lockedTerrain.forMob(hitboxes), respawnX, respawnY);
         reachable.and(orbCells);
         reachable.andNot(keyCells);
         reachable.clear(exit.y() * columns + exit.x());
@@ -403,7 +397,7 @@ public final class PacmanRun {
      * <p>Time: O(n) average and worst case for n map tiles.<br>
      * Space: O(c) average and worst case for c touched orbs and the fixed number of keys.
      */
-    Progress snapshot() {
+    public Progress snapshot() {
         var orbs = new ArrayList<Tile>(collectedOrbCount);
         for (int tile = collectedOrbs.nextSetBit(0); tile >= 0; tile = collectedOrbs.nextSetBit(tile + 1)) {
             orbs.add(new Tile(tile % columns, tile / columns));
@@ -418,7 +412,7 @@ public final class PacmanRun {
      * <p>Time: O(n + c) average and worst case for n map tiles and c saved visits.<br>
      * Space: O(n) average and worst case for the pickup grids.
      */
-    void restore(Progress progress) {
+    public void restore(Progress progress) {
         setKeySpawns(progress.keySpawns());
         collectedOrbs.clear();
         collectedOrbCount = 0;

@@ -1,4 +1,4 @@
-package org.AngelosAura.app.content;
+package org.AngelosAura.app.game.map.tree;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -9,18 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.HashSet;
 import java.util.Random;
 import java.util.Set;
-import org.AngelosAura.app.game.content.TreeMazePuzzle;
-import org.AngelosAura.app.game.content.TreeMazePuzzle.Node;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Node;
 import org.junit.jupiter.api.Test;
 
 /** Checks AVL ordering and balance, target selection, and the player's search decisions. */
 final class TreeMazePuzzleTest {
-    /**
-     * Checks the tree invariants and follows the correct path across seeded runs with varying target depths.
-     *
-     * <p>Time: O(n + d²) average and worst case per run for n tree nodes and target depth d, plus generation.<br>
-     * Space: O(d) average and worst case for the current route and traversal, plus the generated tree.
-     */
+    /** Checks the tree invariants and follows the correct path across seeded runs with varying target depths. */
     @Test
     void generatesBalancedTreesWithReachableTargetsAtEveryAllowedDepth() {
         var depths = new HashSet<Integer>();
@@ -63,12 +57,7 @@ final class TreeMazePuzzleTest {
         assertTrue(closedInternalNode);
     }
 
-    /**
-     * Verifies strict key ordering, cached heights, and AVL balance recursively.
-     *
-     * <p>Time: O(n) average and worst case for n nodes.<br>
-     * Space: O(h) average and worst case for h levels of recursion.
-     */
+    /** Verifies strict key ordering, cached heights, and AVL balance recursively. */
     private static int verifySubtree(Node node, int lower, int upper) {
         if (node == null) {
             return 0;

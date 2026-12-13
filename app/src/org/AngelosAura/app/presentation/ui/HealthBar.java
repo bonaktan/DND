@@ -13,9 +13,6 @@ public final class HealthBar {
      * Draws a mob's health bar.
      *
      * <p>Uses the health ratio for fill width and interpolates the fill color between red and green. A mob with zero maximum health has no fill.
-     *
-     * <p>Time: O(1) average and worst case for at most two rectangles.<br>
-     * Space: O(1) for the fill ratio.
      */
     public static void draw(ShapeRenderer shapes, Mob mob, float x, float y, float width, float height) {
         float fill = mob.maxHealth() == 0 ? 0f : (float) mob.health() / mob.maxHealth();

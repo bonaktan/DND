@@ -17,11 +17,14 @@ import java.util.List;
 import java.util.Map;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.GameSession.SwordSwing;
+import org.AngelosAura.app.game.GroundItem;
+import org.AngelosAura.app.game.GroundItem.Pickup;
+import org.AngelosAura.app.game.Item;
 import org.AngelosAura.app.game.Mob;
-import org.AngelosAura.app.game.PacmanRun;
-import org.AngelosAura.app.game.content.TreeMaze;
-import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
-import org.AngelosAura.app.game.content.TreeMazeRun;
+import org.AngelosAura.app.game.map.pacman.PacmanRun;
+import org.AngelosAura.app.game.map.tree.TreeMaze;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.AngelosAura.app.presentation.assets.GameTextures;
@@ -49,12 +52,7 @@ public final class WorldRenderer implements Disposable {
     private int droppedItemDrawCalls;
     private int mobDrawCalls;
 
-    /**
-     * Takes ownership of the map renderer and borrows shared actor and item artwork.
-     *
-     * <p>Time: O(1) average and worst case, plus graphics setup.<br>
-     * Space: O(1) for references and initial render scratch.
-     */
+    /** Takes ownership of the map renderer and borrows shared actor and item artwork. */
     public WorldRenderer(MapRenderer mapRenderer, Map<String, TextureAssets> mobTextures, GameTextures itemTextures) {
         this.itemTextures = itemTextures;
         this.mapRenderer = mapRenderer;
@@ -82,12 +80,7 @@ public final class WorldRenderer implements Disposable {
         return mapRenderer.tileSize();
     }
 
-    /**
-     * Couples adjoining terrain with the room state and boundary used to draw it.
-     *
-     * <p>Time: O(1) average and worst case for construction and access.<br>
-     * Space: O(1) for references to the room and its renderer.
-     */
+    /** Couples adjoining terrain with the room state and boundary used to draw it. */
     public record AdjoiningRoom(MazeSeam seam, WorldRenderer renderer, GameSession session, Section section) {}
 
     /**
@@ -154,22 +147,15 @@ public final class WorldRenderer implements Disposable {
 
         var batch = mapRenderer.batch();
         terrainDrawCalls = batch.renderCalls;
-        if (session.pacman() != null) {
-            drawPacmanPickups(batch, session.pacman());
-            terrainDrawCalls += batch.renderCalls;
-        }
-        if (mazeXp > 0) {
-            drawTreeMazePickup(batch, mazeXp);
-        }
+        var run = session.pacman();
         droppedItemDrawCalls = 0;
-        if (!droppedItems.isEmpty()) {
+        if (run != null || mazeXp > 0 || !droppedItems.isEmpty()) {
             batch.begin();
             try {
+                if (run != null) drawPacmanPickups(batch, run);
+                if (mazeXp > 0) drawTreeMazePickup(batch, mazeXp);
                 for (var drop : droppedItems) {
-                    Texture texture = itemTextures.dropped(drop.item());
-                    float itemWidth = (float) texture.getWidth() / tileSize;
-                    float itemHeight = (float) texture.getHeight() / tileSize;
-                    batch.draw(texture, drop.x() + (1f - itemWidth) / 2f, drop.y() + (1f - itemHeight) / 2f, itemWidth, itemHeight);
+                    drawGroundItem(batch, drop.item(), drop.x(), drop.y(), itemTextures.dropped(drop.item()));
                 }
             } finally {
                 batch.end();
@@ -235,7 +221,7 @@ public final class WorldRenderer implements Disposable {
         shapes.begin(ShapeRenderer.ShapeType.Filled);
         for (Mob mob : mobs) {
             float barY = mob.y() - barOffset;
-            if ((session.isHostile(mob) || (mob != roomPlayer && mob.health() < mob.maxHealth())) && visible(mob.x(), barY, width, barHeight)) {
+            if ((mob instanceof Skeleton || (mob != roomPlayer && mob.health() < mob.maxHealth())) && visible(mob.x(), barY, width, barHeight)) {
                 HealthBar.draw(shapes, mob, mob.x(), barY, width, barHeight);
             }
         }
@@ -256,29 +242,21 @@ public final class WorldRenderer implements Disposable {
             return;
         }
         var orb = itemTextures.experienceOrb();
-        batch.begin();
-        try {
-            int rows = (xp + 1) / 2;
-            for (int index = 0; index < xp; index++) {
-                int row = index / 2;
-                int column = index % 2;
-                int countInRow = Math.min(2, xp - row * 2);
-                float x = tile.x() + 0.5f + (column - (countInRow - 1) / 2f) * 0.6f;
-                float y = tile.y() + (row - (rows - 1) / 2f) * 0.48f;
-                batch.draw(orb, x - 0.19f, y - 0.19f, 0.38f, 0.38f);
-            }
-        } finally {
-            batch.end();
+        int rows = (xp + 1) / 2;
+        for (int index = 0; index < xp; index++) {
+            int row = index / 2;
+            int column = index % 2;
+            int countInRow = Math.min(2, xp - row * 2);
+            float x = tile.x() + (column - (countInRow - 1) / 2f) * 0.6f;
+            float y = tile.y() - 0.5f + (row - (rows - 1) / 2f) * 0.48f;
+            drawGroundItem(batch, Pickup.XP, x, y, orb);
         }
-        terrainDrawCalls += batch.renderCalls;
     }
 
     /**
-     * Draws visible pickups and the solid center block while the exit is locked.
+     * Draws the visible portion of the pickup grid, including the locked gate.
      *
-     * <p>Clamps grid traversal to the viewport and draws the wall in place of the orb on the locked exit tile.
-     *
-     * <p>Time: O(n) average and worst case for n visible cells, plus the fixed checkpoint list.<br>
+     * <p>Time: O(n) average and worst case for n visible cells plus the fixed key list.<br>
      * Space: O(1) average and worst case beyond the sprite batch.
      */
     private void drawPacmanPickups(Batch batch, PacmanRun run) {
@@ -287,69 +265,55 @@ public final class WorldRenderer implements Disposable {
         int right = Math.min(columns() - 1, (int) Math.floor(viewBounds.x + viewBounds.width));
         int top = Math.min(rows() - 1, (int) Math.floor(viewBounds.y + viewBounds.height));
         Texture orb = itemTextures.experienceOrb();
-        Texture key = itemTextures.pacmanKey();
-        var exit = run.gate();
-        Texture block = !run.exitUnlocked() && visible(exit.x(), exit.y(), 1f, 1f) ? itemTextures.pacmanExitBlock() : null;
-        batch.begin();
-        try {
-            for (int y = bottom; y <= top; y++) {
-                for (int x = left; x <= right; x++) {
-                    if (run.hasOrb(x, y) && (block == null || x != exit.x() || y != exit.y())) {
-                        batch.draw(orb, x + 0.31f, y + 0.31f, 0.38f, 0.38f);
-                    }
+        var gate = run.gate();
+        boolean locked = !run.exitUnlocked();
+        for (int y = bottom; y <= top; y++) {
+            for (int x = left; x <= right; x++) {
+                if (run.pickupAt(x, y) == Pickup.XP && (!locked || x != gate.x() || y != gate.y())) {
+                    drawGroundItem(batch, Pickup.XP, x, y, orb);
                 }
             }
-            for (var point : run.checkpoints()) {
-                if (run.hasKey(point) && visible(point.x(), point.y(), 1f, 1f)) {
-                    batch.draw(key, point.x() + 0.1f, point.y() + 0.1f, 0.8f, 0.8f);
-                }
-            }
-            if (block != null) {
-                batch.draw(block, exit.x(), exit.y(), 1f, 1f);
-            }
-        } finally {
-            batch.end();
         }
+        // Group keys after orbs to avoid texture switches on every checkpoint.
+        Texture key = itemTextures.pacmanKey();
+        for (var point : run.checkpoints()) {
+            if (run.hasKey(point) && visible(point.x(), point.y(), 1f, 1f)) {
+                drawGroundItem(batch, Pickup.KEY, point.x(), point.y(), key);
+            }
+        }
+        if (locked && visible(gate.x(), gate.y(), 1f, 1f)) batch.draw(itemTextures.pacmanExitBlock(), gate.x(), gate.y(), 1f, 1f);
     }
 
-    /**
-     * Draws an actor at the supplied room-local coordinates while preserving its artwork's aspect ratio.
-     *
-     * <p>Time: O(1) average and worst case, plus batch submission.<br>
-     * Space: O(1) for the scaled height.
-     */
+    /** Centers a ground item on its anchor, preserving authored stack sizes and fixed pickup sizes. */
+    private void drawGroundItem(Batch batch, GroundItem item, float x, float y, Texture texture) {
+        float width, height;
+        if (item instanceof Item) {
+            width = (float) texture.getWidth() / tileSize();
+            height = (float) texture.getHeight() / tileSize();
+        } else {
+            width = height = item == Pickup.KEY ? 0.8f : 0.38f;
+        }
+        batch.draw(texture, x + (1f - width) / 2f, y + (1f - height) / 2f, width, height);
+    }
+
+    /** Draws an actor at the supplied room-local coordinates while preserving its artwork's aspect ratio. */
     private static void drawActorSprite(Batch batch, Texture texture, float x, float y, float width) {
         float height = width * texture.getHeight() / texture.getWidth();
         batch.draw(texture, x, y, width, height);
     }
 
-    /**
-     * Exposes the terrain for sampling and drawing an adjoining room on the minimap.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the returned reference.
-     */
+    /** Exposes the terrain for sampling and drawing an adjoining room on the minimap. */
     MapRenderer terrain() {
         return mapRenderer;
     }
 
-    /**
-     * Returns the artwork selected by the actor's current visual state.
-     *
-     * <p>Time: O(1) average and worst case for the bounded number of artwork IDs.<br>
-     * Space: O(1) for the lookup state.
-     */
+    /** Returns the artwork selected by the actor's current visual state. */
     private TextureAssets artworkFor(Mob mob) {
         var artwork = mobTextures.get(mob.textureId());
         return mob instanceof Player player ? mobTextures.getOrDefault(player.animation().textureId(), artwork) : artwork;
     }
 
-    /**
-     * Checks whether an axis-aligned draw rectangle intersects the camera's visible area.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the axis comparisons.
-     */
+    /** Checks whether an axis-aligned draw rectangle intersects the camera's visible area. */
     private boolean visible(float x, float y, float width, float height) {
         return x + width >= viewBounds.x
                 && x <= viewBounds.x + viewBounds.width
@@ -371,9 +335,6 @@ public final class WorldRenderer implements Disposable {
      * Draws the sword rotating around its grip during a swing.
      *
      * <p>Combines the initial facing angle with normalized swing progress and uses the item's grip as the sprite pivot.
-     *
-     * <p>Time: O(1) average and worst-case position and angle calculations, plus texture selection. <br>
-     * Space: O(1) local draw state.
      */
     private void drawSwordSwing(Batch batch, SwordSwing swing, float playerX, float playerY, float playerWidth) {
         Texture texture = itemTextures.inventory(swing.sword());

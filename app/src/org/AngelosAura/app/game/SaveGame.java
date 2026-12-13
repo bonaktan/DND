@@ -7,11 +7,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.AngelosAura.app.game.MapTeleport.Tile;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
-import org.AngelosAura.app.game.content.TreeMazePuzzle;
-import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
+import org.AngelosAura.app.game.map.pacman.PacmanRun;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
 
 /**
  * Captures the durable state of a run independently of the simulation and renderer.
@@ -69,12 +71,12 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
 
     /** Stores the player's room, current and respawn origins, health, and earned XP. */
     public record PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health, int earnedXp) {
-        /** Creates a player snapshot with no earned XP in O(1) time and space. */
+        /** Creates a player snapshot with no earned XP. */
         public PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health) {
             this(mapId, position, respawn, health, 0);
         }
 
-        /** Validates the player's identity, coordinates, health, and earned XP in O(1) time and space. */
+        /** Validates the player's identity, coordinates, health, and earned XP. */
         public PlayerState {
             if (mapId.isBlank() || !validPosition(position) || !validPosition(respawn) || health < 0 || earnedXp < 0) {
                 throw new IllegalArgumentException("Invalid saved player state");
@@ -100,7 +102,7 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
 
     /** Identifies a stack by its content ID and positive quantity. */
     public record Stack(String itemId, int quantity) {
-        /** Validates the item ID and quantity in O(1) time and space. */
+        /** Validates the item ID and quantity. */
         public Stack {
             if (itemId.isBlank() || quantity <= 0) {
                 throw new IllegalArgumentException("Invalid saved item stack");
@@ -136,7 +138,7 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
 
     /** Stores a dropped stack and its original world position. */
     public record Drop(Stack stack, PlayerSpawn position) {
-        /** Validates the drop in O(1) time and space. */
+        /** Validates the drop. */
         public Drop {
             Objects.requireNonNull(stack);
             if (!validPosition(position)) {
@@ -176,29 +178,24 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
 
     /** Holds an immutable maze layout and its progress snapshot. */
     public record MazeState(TreeMazePuzzle puzzle, Progress progress) {
-        /**
-         * Records a layout and completion flag with an empty reward history.
-         *
-         * <p>Time: O(1) average and worst case.<br>
-         * Space: O(1) average and worst case.
-         */
+        /** Records a layout and completion flag with an empty reward history. */
         public MazeState(TreeMazePuzzle puzzle, boolean solved) {
             this(puzzle, new Progress(solved, 0, 0, List.of()));
         }
 
-        /** Requires a maze layout and progress snapshot in O(1) time and space. */
+        /** Requires a maze layout and progress snapshot. */
         public MazeState {
             Objects.requireNonNull(puzzle);
             Objects.requireNonNull(progress);
         }
 
-        /** Returns the saved completion flag in O(1) time and space. */
+        /** Returns the saved completion flag. */
         public boolean solved() {
             return progress.solved();
         }
     }
 
-    /** Checks two nonnegative, finite coordinates in O(1) time and space. */
+    /** Checks two nonnegative, finite coordinates. */
     private static boolean validPosition(PlayerSpawn position) {
         return Float.isFinite(position.x()) && position.x() >= 0 && Float.isFinite(position.y()) && position.y() >= 0;
     }

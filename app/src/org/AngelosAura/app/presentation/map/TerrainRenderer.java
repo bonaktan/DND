@@ -106,7 +106,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         return bounds;
     }
 
-    /** Adds a tile frame's offset artwork rectangle to the bounds in O(1) time and space. */
+    /** Adds a tile frame's offset artwork rectangle to the bounds. */
     private static void includeArtwork(Rectangle bounds, TiledMapTile tile) {
         var region = tile.getTextureRegion();
         float x = tile.getOffsetX();
@@ -115,12 +115,12 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         bounds.merge(x + region.getRegionWidth(), y + region.getRegionHeight());
     }
 
-    /** Returns the first cell whose maximum artwork edge can overlap the view in O(1) time and space. */
+    /** Returns the first cell whose maximum artwork edge can overlap the view. */
     static int firstCell(float viewStart, float size, float artworkEnd, int count) {
         return Math.clamp((int) Math.floor((viewStart + size - artworkEnd) / size), 0, count);
     }
 
-    /** Returns the exclusive cell limit whose minimum artwork edge can overlap the view in O(1) time and space. */
+    /** Returns the exclusive cell limit whose minimum artwork edge can overlap the view. */
     static int endCell(float viewEnd, float size, float artworkStart, int count) {
         return Math.clamp((int) Math.ceil((viewEnd - artworkStart) / size), 0, count);
     }
@@ -129,9 +129,6 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
      * Draws a visible tile frame with its authored offsets, flips, and rotation.
      *
      * <p>Uses the renderer's reusable vertex array in bottom-left, top-left, top-right, bottom-right order.
-     *
-     * <p>Time: O(1) average and worst case for four vertices, plus batching.<br>
-     * Space: O(1) for the reused quad.
      */
     private void drawCell(TiledMapTileLayer.Cell cell, float x, float y, float color) {
         var tile = cell.getTile();
@@ -177,22 +174,12 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         }
     }
 
-    /**
-     * Selects the pre-sampled animation state for a terrain snapshot.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the mode flag.
-     */
+    /** Selects the pre-sampled animation state for a terrain snapshot. */
     void useSampledAnimations(boolean sampledAnimations) {
         this.sampledAnimations = sampledAnimations;
     }
 
-    /**
-     * Draws an image layer with the snapshot texture when rendering cached terrain.
-     *
-     * <p>Time: O(1) average and worst-case setup, plus image drawing and any live frame selection.<br>
-     * Space: O(1) for the region reference.
-     */
+    /** Draws an image layer with the snapshot texture when rendering cached terrain. */
     @Override
     public void renderImageLayer(TiledMapImageLayer layer) {
         if (sampledAnimations && layer.getTextureRegion() instanceof TerrainAnimations.ImageRegion region) {
@@ -207,12 +194,7 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         }
     }
 
-    /**
-     * Enables terrain batching and advances the tile clock only for a live map pass.
-     *
-     * <p>Time: O(1) average and worst-case setup, plus batch and shader work.<br>
-     * Space: O(1) for the pass state.
-     */
+    /** Enables terrain batching and advances the tile clock only for a live map pass. */
     @Override
     protected void beginRender() {
         terrainBatch.drawingTerrain = true;
@@ -237,9 +219,6 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
      * Batches terrain quads from several textures in submission order.
      *
      * <p>A fixed array tracks texture slots, and a reusable vertex array holds a quad while its U coordinates encode the selected slot.
-     *
-     * <p>Time: O(1) average and worst-case slot search for the fixed table.<br>
-     * Space: O(1) extra space for the slot and vertex arrays.
      */
     private static final class TerrainBatch extends SpriteBatch {
         private static final int[] EXTRA_TEXTURE_UNITS = {1, 2, 3, 4, 5, 6, 7};
@@ -266,9 +245,6 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
          *
          * <p>Searches the fixed texture array by identity and flushes when a new texture would exceed its limit. Encodes nonzero slots in the quad's
          * U coordinates using the scratch vertex array.
-         *
-         * <p>Time: O(1) average and worst-case CPU work per terrain quad with eight slots, excluding flush work.<br>
-         * Space: O(1) reusable scratch for one quad.
          */
         @Override
         public void draw(Texture texture, float[] vertices, int offset, int count) {
@@ -309,9 +285,6 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
          * Binds terrain textures and submits the queued vertices.
          *
          * <p>Iterates the active slots, binds extra textures to their units, and restores unit zero before delegating to SpriteBatch.
-         *
-         * <p>Time: O(1) average and worst-case texture binding with the fixed slots, plus batch submission.<br>
-         * Space: O(1) iteration state.
          */
         @Override
         public void flush() {
@@ -345,9 +318,6 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
          *
          * <p>Generates a fixed series of sampler branches. The vertex shader recovers the encoded slot from U, and the fragment shader selects that
          * texture.
-         *
-         * <p>Time: O(1) average and worst-case source construction with eight slots, excluding driver compilation.<br>
-         * Space: O(1) generated source for the fixed slots.
          */
         private static ShaderProgram createTerrainShader() {
             var fragment =

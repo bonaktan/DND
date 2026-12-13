@@ -6,12 +6,7 @@ import java.util.Map;
 
 /** Resolves simulation and display settings from live overrides, authored values, and built-in defaults, in that order. */
 public final class GameTuning {
-    /**
-     * Defines the range, default, and adjustment step for each setting.
-     *
-     * <p>Time: O(1) average and worst case for applying one setting's rules.<br>
-     * Space: O(1) metadata per setting.
-     */
+    /** Defines the range, default, and adjustment step for each setting. */
     public enum Setting {
         PLAYER_SPEED("Player speed (tiles/s)", 8, 1, 30, 1),
         PLAYER_ACCELERATION("Player acceleration (tiles/s^2)", 60, 1, 100, 5),
@@ -81,9 +76,6 @@ public final class GameTuning {
      * Installs the authored settings while retaining live overrides.
      *
      * <p>Copies the input to an immutable map and validates every setting against its declared range before publishing the copy.
-     *
-     * <p>Time: O(n) average and O(n^2) worst-case bound for copying n entries if keys collide.<br>
-     * Space: O(n) for the snapshot.
      */
     public void setAuthoredValues(Map<Setting, Integer> values) {
         var authored = Map.copyOf(values);
@@ -96,9 +88,6 @@ public final class GameTuning {
      *
      * <p>An array-backed EnumMap holds live overrides by enum ordinal. The authored values are in an immutable map, and the enum supplies the
      * built-in defaults.
-     *
-     * <p>Time: O(1) average, or O(n) worst case if an authored lookup probes n entries.<br>
-     * Space: O(1) extra space for a lookup.
      */
     public int get(Setting setting) {
         return overrides.getOrDefault(setting, authoredValues.getOrDefault(setting, setting.defaultValue));
@@ -108,16 +97,13 @@ public final class GameTuning {
      * Adjusts a live setting by one configured step.
      *
      * <p>Reads the effective value, applies the direction and range clamp, then writes to the array-backed EnumMap of overrides.
-     *
-     * <p>Time: O(1) average and O(n) worst case for the inherited lookup across n authored settings.<br>
-     * Space: O(1) for the adjustment and one override entry.
      */
     public void adjust(Setting setting, int direction) {
         int value = get(setting) + Integer.signum(direction) * setting.step;
         overrides.put(setting, Math.clamp(value, setting.minimum, setting.maximum));
     }
 
-    /** Removes a live override with O(1) average and worst-case time by indexing the enum's slot. */
+    /** Removes a live override. */
     public void reset(Setting setting) {
         overrides.remove(setting);
     }

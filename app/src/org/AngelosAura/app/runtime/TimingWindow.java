@@ -64,9 +64,6 @@ final class TimingWindow {
      * Reads the nearest-rank percentile from sorted samples.
      *
      * <p>Rounds the rank up, then subtracts one to index the zero-based duration array.
-     *
-     * <p>Time: O(1) average and worst case for rank arithmetic and indexed access.<br>
-     * Space: O(1) for the rank.
      */
     private long percentile(int percent, int size) {
         int rank = (int) Math.ceilDiv((long) percent * size, 100);

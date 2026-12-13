@@ -22,17 +22,17 @@ import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.Inventory;
-import org.AngelosAura.app.game.MapGeometry;
-import org.AngelosAura.app.game.MapTeleport;
-import org.AngelosAura.app.game.MemoizationPuzzle;
 import org.AngelosAura.app.game.SaveGame;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.content.GameAssets;
-import org.AngelosAura.app.game.content.TreeMaze;
-import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
-import org.AngelosAura.app.game.content.TreeMazeRun;
-import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
+import org.AngelosAura.app.game.map.MapGeometry;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
+import org.AngelosAura.app.game.map.tree.TreeMaze;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
 import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 import org.AngelosAura.app.presentation.map.MapRenderer;
@@ -50,9 +50,6 @@ import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
  *
  * <p>Connects input, simulation workers, rendering, and diagnostics. Session and renderer caches preserve maps across crossings, and saved maps are
  * applied as their sessions open.
- *
- * <p>Time: O(1) average and O(n) worst-case lookup for n visited maps. Frame work depends on the active session and the rendered scene.<br>
- * Space: O(n) for cached session entries, plus their state and active graphics resources.
  */
 public final class GameApplication extends ApplicationAdapter {
     private static final EventType FRAME_EVENT_TYPE = EventType.getEventType(FrameEvent.class);
@@ -110,12 +107,7 @@ public final class GameApplication extends ApplicationAdapter {
         this.assetsRoot = assetsRoot;
     }
 
-    /**
-     * Initializes shared textures, menus, and the transition overlay.
-     *
-     * <p>Time: O(n) average and worst case for n map IDs, plus graphics and save-file setup.<br>
-     * Space: O(n) average and worst case for menu entries, plus graphics resources.
-     */
+    /** Initializes shared textures, menus, and the transition overlay. */
     @Override
     public void create() {
         textures = new GameTextures(assets.items(), assetsRoot);
@@ -134,9 +126,6 @@ public final class GameApplication extends ApplicationAdapter {
      *
      * <p>Applies saved state before publishing a new run. Within the same maze it translates the player and camera by the same tile offset and shares
      * one timer and reward state across all rooms.
-     *
-     * <p>Time: O(1) average and O(n) worst-case session lookup for n visited maps, plus map loading, placement, and recovery of saved entries.<br>
-     * Space: O(n) for retained sessions and pending snapshots, plus their contents and the renderer resources.
      */
     private void openMap(GameAssets mapAssets, MapTeleport transition, SaveGame save) {
         boolean startRun = transition == null;
@@ -214,8 +203,7 @@ public final class GameApplication extends ApplicationAdapter {
             activeMazeSection = mazeSection;
             activeMazeRun = generated ? mazeRuns.computeIfAbsent(mapAssets.mazeRootId(), root -> new TreeMazeRun(Progress.NEW)) : null;
             if (activeMazeRun != null) {
-                var player = session.player();
-                session.collectExperienceOrbs(activeMazeRun.advance(mazeSection, player.x(), player.x(), player.y(), 0f));
+                session.enterTreeRoom(new TreeMazeRun.Room(activeMazeRun, mapAssets, tuning));
             }
             adjoiningRooms = neighbors;
             gameSession = session;
@@ -238,9 +226,6 @@ public final class GameApplication extends ApplicationAdapter {
      *
      * <p>All lanes of each link share one seam. Retained rooms keep their mobs and drops, while unvisited rooms use a temporary session that becomes
      * the live session if the player crosses into it.
-     *
-     * <p>Time: O(d) average and O(d + n) worst case for an address of length d and n retained rooms, plus new session initialization.<br>
-     * Space: O(d) plus a fixed number of adjoining room references and temporary session states.
      */
     private List<AdjoiningRoom> prepareAdjoiningRooms(GameAssets mapAssets, GameSession current, SaveGame save, boolean startRun) {
         var layout = mapAssets.mazeSection().layout();
@@ -267,12 +252,7 @@ public final class GameApplication extends ApplicationAdapter {
         return rooms;
     }
 
-    /**
-     * Prepares the puzzle's terrain variants with shared artwork and reuses them by corridor layout at every crossing.
-     *
-     * <p>Time: O(d) average and O(d + n) worst case for a d-character address and n variants, plus one-time renderer initialization.<br>
-     * Space: O(d) for the lookup and O(n) for cached renderers, plus their assets.
-     */
+    /** Prepares the puzzle's terrain variants with shared artwork and reuses them by corridor layout at every crossing. */
     private LoadedMap mazeRenderer(GameAssets mapAssets, TreeMaze layout) {
         String root = mapAssets.mazeRootId();
         var key = new MazeRendererKey(root, layout);
@@ -289,13 +269,7 @@ public final class GameApplication extends ApplicationAdapter {
         return mazeRenderers.computeIfAbsent(key, variant -> loadMap(artwork, MapRenderer.forMaze(assetsRoot, variant.layout(), textures), true));
     }
 
-    /**
-     * Prepares graphics and optionally extracts a detached geometry snapshot for a new session.
-     *
-     * <p>Time: O(1) average and worst case when reusing geometry, plus renderer setup. A new snapshot visits the map cells and indexes collisions.
-     * <br>
-     * Space: O(1) for the result, plus renderer resources and any new collision indexes.
-     */
+    /** Prepares graphics and optionally extracts a detached geometry snapshot for a new session. */
     private LoadedMap loadMap(Map<String, TextureAssets> artwork, MapRenderer terrain, boolean needsGeometry) {
         MapGeometry geometry;
         try {
@@ -307,12 +281,7 @@ public final class GameApplication extends ApplicationAdapter {
         return new LoadedMap(new WorldRenderer(terrain, artwork, textures), geometry);
     }
 
-    /**
-     * Couples a prepared renderer with the geometry available to new sessions.
-     *
-     * <p>Time: O(1) average and worst case for construction and access.<br>
-     * Space: O(1) for the two references.
-     */
+    /** Couples a prepared renderer with the geometry available to new sessions. */
     private record LoadedMap(WorldRenderer renderer, MapGeometry geometry) {}
 
     /** Identifies a reusable maze renderer by its artwork registry and local corridor layout. */
@@ -331,9 +300,6 @@ public final class GameApplication extends ApplicationAdapter {
      *
      * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, map-enabled minimap, HUD,
      * diagnostics, and fade. A door scroll consumes gameplay input while visible. Records phase durations in rolling timing windows.
-     *
-     * <p>Time: Frame cost follows simulation and rendering. Each timing append is amortized O(1) and O(n) worst case for n buffered samples.<br>
-     * Space: O(n) for timing window capacity, plus the simulation and render resources.
      */
     @Override
     public void render() {
@@ -457,10 +423,6 @@ public final class GameApplication extends ApplicationAdapter {
      * Opens a nearby scroll or gives its password field exclusive gameplay input for the frame.
      *
      * <p>Rotates one of six digits per input and leaves the scroll open to confirm a successful unlock.
-     *
-     * <p>Time: O(d) average and worst case when checking d doors, plus terrain queries. Modal input takes O(1) with the fixed key count and buffer.
-     * <br>
-     * Space: O(1) beyond the door puzzle state.
      */
     private boolean updateDoorInput() {
         boolean interact = Gdx.input.isKeyJustPressed(Input.Keys.E);
@@ -517,9 +479,6 @@ public final class GameApplication extends ApplicationAdapter {
      * Routes keyboard and mouse menu input to gameplay, save, and load actions.
      *
      * <p>Pause duration is excluded from the wall-clock teleport fade. Keyboard and mouse use the same visible row count.
-     *
-     * <p>Time: O(n) average and worst case for hit testing n menu entries, plus the selected action.<br>
-     * Space: O(1) average and worst case before the selected action.
      */
     private void updateMenuInput() {
         var before = menus.screen();
@@ -566,9 +525,6 @@ public final class GameApplication extends ApplicationAdapter {
      * Saves the paused run once its map transition has finished.
      *
      * <p>Merges live room snapshots with saved rooms that have yet to be visited since loading, and records each maze's reward progress.
-     *
-     * <p>Time: O(n) average and O(n²) worst case for n saved entries, plus file I/O.<br>
-     * Space: O(n) average and worst case for the snapshot.
      */
     private void saveGame() {
         if (teleportFade.isActive()) {
@@ -595,12 +551,7 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
-    /**
-     * Validates the stored snapshot and enters the restored run if it opens successfully.
-     *
-     * <p>Time: O(n) average and O(n²) worst case for n save and content entries, plus asset loading and placement.<br>
-     * Space: O(n) average and worst case for decoded state, plus the active session and graphics.
-     */
+    /** Validates the stored snapshot and enters the restored run if it opens successfully. */
     private void continueGame() {
         try {
             var save = saveStore.read();
@@ -629,9 +580,6 @@ public final class GameApplication extends ApplicationAdapter {
      *
      * <p>Scans inventory keys, uses the selected drop artwork's world footprint for terrain checks, and applies tuning controls when their panel is
      * open.
-     *
-     * <p>Time: O(n) average and worst-case number-key checks for n slots, fixed at eight. Texture lookup and drop checks cost extra when requested.
-     * Space: O(1) input state, plus any drop-query scratch.
      */
     private void updateGameplayInput() {
         updateDebugShortcuts();
@@ -653,9 +601,6 @@ public final class GameApplication extends ApplicationAdapter {
      * Selects an inventory slot from number-key input.
      *
      * <p>Linearly scans the key range corresponding to the inventory's indexed slots.
-     *
-     * <p>Time: O(n) average and worst case for n slots, fixed at eight.<br>
-     * Space: O(1) for the slot index.
      */
     private void updateInventorySelection() {
         var inventory = gameSession.inventory();
@@ -666,12 +611,7 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
-    /**
-     * Toggles the debug panels on Shift-modified function keys.
-     *
-     * <p>Time: O(1) average and worst case for the fixed set of shortcuts.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Toggles the debug panels on Shift-modified function keys. */
     private void updateDebugShortcuts() {
         if (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.F1)) {
@@ -719,10 +659,7 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Advances the simulation and resolves teleports using the current run's catalog.
      *
-     * <p>Collects tree maze ground XP and displays one-time speed bonuses at both maze exits.
-     *
-     * <p>Time: O(1) amortized average and O(d) worst case for reward tracking or a finish with d forks, plus simulation and destination lookup.<br>
-     * Space: O(1) for input state, plus simulation, transition resources, and the maze reward history.
+     * <p>Displays one-time speed bonuses at both maze exits.
      */
     private void updateSimulation(float dt) {
         mazeRewardRemaining = Math.max(0f, mazeRewardRemaining - dt);
@@ -740,27 +677,11 @@ public final class GameApplication extends ApplicationAdapter {
         if (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN)) {
             dy--;
         }
-        var player = gameSession.player();
-        float previousX = player.x();
         gameSession.update(dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
-        var pacman = gameSession.pacman();
-        boolean pacmanBonusPending = pacman != null && !pacman.completed();
         var teleport = gameSession.takeTeleport();
-        if (pacmanBonusPending && pacman.completed()) {
-            mazeRewardOrbs = pacman.timeBonus();
+        if (gameSession.completionBonus() > 0) {
+            mazeRewardOrbs = gameSession.completionBonus();
             mazeRewardRemaining = MAZE_REWARD_SECONDS;
-        }
-        if (activeMazeRun != null) {
-            gameSession.collectExperienceOrbs(activeMazeRun.advance(activeMazeSection, previousX, player.x(), player.y(), dt));
-            if (teleport == null && activeMazeSection.reachedTarget(player.x(), player.y())) {
-                if (!activeMazeRun.solved()) {
-                    var puzzle = activeAssets.maps().get(activeAssets.mazeRootId()).mazePuzzle();
-                    mazeRewardOrbs = activeMazeRun.complete(puzzle, tuning);
-                    gameSession.collectExperienceOrbs(mazeRewardOrbs);
-                    mazeRewardRemaining = MAZE_REWARD_SECONDS;
-                }
-                teleport = activeAssets.mazeCompletionTeleport();
-            }
         }
         if (teleport != null) {
             var destination = activeAssets.forMap(teleport.targetMap());
@@ -772,22 +693,12 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
-    /**
-     * Checks whether the destination is another section of the currently active maze.
-     *
-     * <p>Time: O(d) average and worst case for comparing maze identifiers of length d, plus selection lookups.<br>
-     * Space: O(1) average and worst case apart from the lookups.
-     */
+    /** Checks whether the destination is another section of the currently active maze. */
     private boolean isMazeCrossing(GameAssets destination) {
         return activeMazeSection != null && destination.mazeSection() != null && destination.mazeRootId().equals(activeAssets.mazeRootId());
     }
 
-    /**
-     * Shuts down the simulation pool and releases the application-owned drawing resources.
-     *
-     * <p>Time: O(n) average and worst case for n cached renders, plus pool and resource cleanup.<br>
-     * Space: O(1) average and worst case to traverse the cache.
-     */
+    /** Shuts down the simulation pool and releases the application-owned drawing resources. */
     @Override
     public void dispose() {
         simulationWorkers.shutdown();

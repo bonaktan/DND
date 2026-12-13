@@ -15,9 +15,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import org.AngelosAura.app.game.MapTeleport.Tile;
-import org.AngelosAura.app.game.MemoizationPuzzle;
-import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.SaveGame;
 import org.AngelosAura.app.game.SaveGame.Drop;
 import org.AngelosAura.app.game.SaveGame.InventoryState;
@@ -26,9 +23,12 @@ import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.SaveGame.PlayerState;
 import org.AngelosAura.app.game.SaveGame.Stack;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
-import org.AngelosAura.app.game.content.TreeMazePuzzle;
-import org.AngelosAura.app.game.content.TreeMazePuzzle.Node;
-import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
+import org.AngelosAura.app.game.map.pacman.PacmanRun;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Node;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
 
 /**
  * Reads and atomically replaces the desktop game's single save slot.
@@ -47,7 +47,7 @@ final class SaveStore {
         this.path = path.toAbsolutePath().normalize();
     }
 
-    /** Reports whether the slot has a file in O(1) time and space apart from filesystem lookup. */
+    /** Reports whether the slot has a file. */
     boolean exists() {
         return Files.isRegularFile(path);
     }
@@ -189,7 +189,7 @@ final class SaveStore {
         return json.set("itemId", stack.itemId()).set("quantity", stack.quantity());
     }
 
-    /** Writes a named coordinate pair in O(1) time and space. */
+    /** Writes a named coordinate pair. */
     private static void writePosition(JsonWriter json, String name, PlayerSpawn position) throws IOException {
         json.array(name).value(position.x()).value(position.y()).pop();
     }
@@ -350,7 +350,7 @@ final class SaveStore {
         return new MazeState(puzzle, new Progress(solved, elapsed.asDouble(), integer(field(maze, "streak")), pickups));
     }
 
-    /** Requires a boolean field in O(1) average and worst-case time and space. */
+    /** Requires a boolean field. */
     private static boolean bool(JsonValue value) {
         if (!value.isBoolean()) {
             throw new IllegalArgumentException("Expected boolean maze state");
@@ -363,7 +363,7 @@ final class SaveStore {
         return new Stack(string(field(stack, "itemId")), integer(field(stack, "quantity")));
     }
 
-    /** Reads an exact two-element coordinate pair in O(1) time and space. */
+    /** Reads an exact two-element coordinate pair. */
     private static PlayerSpawn position(JsonValue value) {
         if (!value.isArray() || value.size != 2 || !value.child.isNumber() || !value.last.isNumber()) {
             throw new IllegalArgumentException("Expected coordinate pair");
@@ -396,7 +396,7 @@ final class SaveStore {
         return result;
     }
 
-    /** Requires an array in O(1) time and space. */
+    /** Requires an array. */
     private static JsonValue array(JsonValue value) {
         if (!value.isArray()) {
             throw new IllegalArgumentException("Expected array");
@@ -404,7 +404,7 @@ final class SaveStore {
         return value;
     }
 
-    /** Requires a string in O(1) time and space. */
+    /** Requires a string. */
     private static String string(JsonValue value) {
         if (!value.isString()) {
             throw new IllegalArgumentException("Expected string");
@@ -412,7 +412,7 @@ final class SaveStore {
         return value.asString();
     }
 
-    /** Requires a signed 32-bit integer in O(1) time and space. */
+    /** Requires a signed 32-bit integer. */
     private static int integer(JsonValue value) {
         if (!value.isLong() || value.asLong() < Integer.MIN_VALUE || value.asLong() > Integer.MAX_VALUE) {
             throw new IllegalArgumentException("Expected integer");

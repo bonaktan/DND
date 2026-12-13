@@ -2,16 +2,13 @@ package org.AngelosAura.app.presentation.world;
 
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Rectangle;
-import org.AngelosAura.app.game.MapTeleport;
-import org.AngelosAura.app.game.content.TreeMaze;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.tree.TreeMaze;
 
 /**
  * Locates the visible boundary between two maze sections in the active room's coordinates.
  *
  * <p>Uses the same integer translation as the teleport. The eastward and westward triggers are on opposite sides of a shared tile edge.
- *
- * <p>Time: O(1) average and worst case per projection.<br>
- * Space: O(1) for the boundary and translation.
  */
 public record MazeSeam(MapTeleport crossing, int dx, int dy, int edgeX, float bottom, float top) {
     /**
@@ -19,9 +16,6 @@ public record MazeSeam(MapTeleport crossing, int dx, int dy, int edgeX, float bo
      *
      * <p>Eastbound links share a column and divide its far side between branches when both children are present. The westbound link uses the entire
      * far side of its own boundary.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
      */
     public static MazeSeam from(MapTeleport crossing, boolean splitEast) {
         int dx = crossing.arrival().x() - crossing.tile().x();
@@ -49,9 +43,6 @@ public record MazeSeam(MapTeleport crossing, int dx, int dy, int edgeX, float bo
      * Projects the adjoining region onto the current viewport's pixel grid.
      *
      * <p>Rounds shared edges identically for both sides and clips them to the viewport, leaving no overlap or gap between adjacent regions.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case, with a caller-owned rectangle.
      */
     boolean clip(OrthographicCamera view, int width, int height, Rectangle pixels) {
         float spanX = view.viewportWidth * view.zoom;

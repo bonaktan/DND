@@ -10,7 +10,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
-import org.AngelosAura.app.game.MemoizationPuzzle;
+import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
 import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 
@@ -41,7 +41,7 @@ public final class MemoizationHud implements Disposable {
     private final BitmapFont font = new BitmapFont();
     private final GlyphLayout layout = new GlyphLayout();
 
-    /** Borrows the shared scroll texture cache in O(1) time and space, plus graphics initialization. */
+    /** Borrows the shared scroll texture cache. */
     public MemoizationHud(GameTextures textures) {
         this.textures = textures;
     }
@@ -155,7 +155,7 @@ public final class MemoizationHud implements Disposable {
     /** Identifies a clicked tumbler and the arrow direction, with zero for a click on the digit. */
     public record TumblerClick(int index, int direction) {}
 
-    /** Maps the left arrow, digit, and right arrow to decrement, select, and increment in O(1) time and space. */
+    /** Maps the left arrow, digit, and right arrow to decrement, select, and increment. */
     public static TumblerClick tumblerAt(int pointerX, int pointerY, int width, int height) {
         var panel = scrollBounds(width, height);
         float x = (pointerX - panel.x) * SCROLL_WIDTH / panel.width;
@@ -167,7 +167,7 @@ public final class MemoizationHud implements Disposable {
         return new TumblerClick((int) row, direction);
     }
 
-    /** Scales the scroll for the viewport while preserving its proportions in O(1) time and space. */
+    /** Scales the scroll for the viewport while preserving its proportions. */
     private static Rectangle scrollBounds(int width, int height) {
         float aspect = (float) SCROLL_WIDTH / SCROLL_HEIGHT;
         float panelWidth = Math.min(1180f, Math.min(width * 0.93f, height * 0.72f * aspect));
@@ -187,7 +187,7 @@ public final class MemoizationHud implements Disposable {
         font.draw(batch, text, x, y, 0f, Align.center, false);
     }
 
-    /** Releases modal drawing resources in O(1) time and space, plus graphics disposal. */
+    /** Releases modal drawing resources. */
     @Override
     public void dispose() {
         shapes.dispose();

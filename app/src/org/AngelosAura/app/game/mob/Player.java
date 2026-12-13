@@ -6,8 +6,10 @@ import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 
 import java.util.List;
 import org.AngelosAura.app.GameTuning;
-import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.TileCollisions.Movement;
+import org.AngelosAura.app.game.map.TileCollisions.Position;
 
 /** Turns directional input into velocity and collision-resolved movement, detecting map triggers along the resulting path. */
 public final class Player extends Mob {
@@ -45,13 +47,9 @@ public final class Player extends Mob {
     private final int columns;
     private final int rows;
     private final GameTuning tuning;
-    private final Movement teleportCheck;
+    private final List<MapTeleport> teleports;
+    private final Movement onMovement = this::observeSegment;
     private Movement movementObserver;
-    private final Movement observedMovement =
-            (startX, startY, endX, endY) -> {
-                movementObserver.segment(startX, startY, endX, endY);
-                checkTeleport(startX, startY, endX, endY);
-            };
     private MapTeleport enteredTeleport;
     private Animation facing = Animation.WALK_FRONT;
     private int inputX;
@@ -71,35 +69,13 @@ public final class Player extends Mob {
         this(x, y, columns, rows, tuning, stats, List.of());
     }
 
-    /**
-     * Creates a player with map triggers along its movement path.
-     *
-     * <p>On each resolved segment, a linear scan of the ordered trigger list chooses the smallest entry time. Equal entry times retain list order.
-     *
-     * <p>Time: O(1) to install the callback and O(n) average and worst-case scan time per segment for n triggers.<br>
-     * Space: O(1) extra space because the callback captures the existing list.
-     */
+    /** Creates a player with map triggers along its movement path. */
     public Player(float x, float y, int columns, int rows, GameTuning tuning, Stats stats, List<MapTeleport> teleports) {
         super(x, y, stats);
         this.columns = columns;
         this.rows = rows;
         this.tuning = tuning;
-        teleportCheck =
-                teleports.isEmpty()
-                        ? null
-                        : (startX, startY, endX, endY) -> {
-                            if (enteredTeleport != null) {
-                                return;
-                            }
-                            double earliest = Double.POSITIVE_INFINITY;
-                            for (var teleport : teleports) {
-                                double entry = teleport.entryTime(startX, startY, endX, endY);
-                                if (entry < earliest) {
-                                    earliest = entry;
-                                    enteredTeleport = teleport;
-                                }
-                            }
-                        };
+        this.teleports = teleports;
     }
 
     /** Returns the pending teleport once and clears it. */
@@ -109,15 +85,36 @@ public final class Player extends Mob {
         return teleport;
     }
 
-    /** Installs a listener for collision-resolved movement in O(1) average and worst-case time and space. */
+    /** Projects a displacement within the map bounds using the player's current movement footprint. */
+    public Position project(float dx, float dy) {
+        return movementCollisions().move(x(), y(), Math.clamp(x() + dx, 0f, columns - 1f), Math.clamp(y() + dy, 0f, rows - 1f), null);
+    }
+
+    /** Installs a listener for collision-resolved movement. */
     public void observeMovement(Movement observer) {
         movementObserver = observer;
     }
 
-    /** Sends a resolved segment to the optional teleport listener in O(n) time for n triggers and O(1) space. */
-    private void checkTeleport(float startX, float startY, float endX, float endY) {
-        if (teleportCheck != null) {
-            teleportCheck.segment(startX, startY, endX, endY);
+    /**
+     * Reports movement to the pickup listener and remembers the first crossing.
+     *
+     * <p>Scan for the earliest trigger on each segment until one is found, preserving list order on ties.
+     *
+     * <p>Time: O(n) average and worst case for n triggers plus the listener.<br>
+     * Space: O(1) average and worst case beyond listener scratch.
+     */
+    private void observeSegment(float startX, float startY, float endX, float endY) {
+        if (movementObserver != null) {
+            movementObserver.segment(startX, startY, endX, endY);
+        }
+        if (enteredTeleport != null) return;
+        double earliest = Double.POSITIVE_INFINITY;
+        for (var teleport : teleports) {
+            double entry = teleport.entryTime(startX, startY, endX, endY);
+            if (entry < earliest) {
+                earliest = entry;
+                enteredTeleport = teleport;
+            }
         }
     }
 
@@ -151,9 +148,6 @@ public final class Player extends Mob {
      * Records held input, updates facing, and preserves a short press for the next simulation step.
      *
      * <p>The stronger input axis determines facing, with horizontal winning ties. Releasing input retains the previous direction.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the last direction and input state.
      */
     public void setMovementInput(int dx, int dy) {
         inputX = dx;
@@ -180,9 +174,6 @@ public final class Player extends Mob {
      *
      * <p>Normalizes input and integrates a constant-acceleration ramp followed by travel at the target velocity. Clamps the destination to the map
      * and clears velocity on each blocked axis.
-     *
-     * <p>Time: O(1) average and worst-case movement calculations, plus collision and trigger checks.<br>
-     * Space: O(1) movement state, plus collision scratch.
      */
     @Override
     protected void onSimulationStep(float seconds) {
@@ -213,7 +204,7 @@ public final class Player extends Mob {
         float y = y() + (velocityY + nextVelocityY) * 0.5f * rampTime + nextVelocityY * cruiseTime;
         float clampedX = Math.clamp(x, 0f, columns - 1f);
         float clampedY = Math.clamp(y, 0f, rows - 1f);
-        moveTo(clampedX, clampedY, movementObserver == null ? teleportCheck : observedMovement);
+        moveTo(clampedX, clampedY, movementObserver == null && teleports.isEmpty() ? null : onMovement);
         velocityX = x() == clampedX ? stopAtEdge(nextVelocityX, x(), columns - 1f) : 0f;
         velocityY = y() == clampedY ? stopAtEdge(nextVelocityY, y(), rows - 1f) : 0f;
     }

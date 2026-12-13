@@ -4,6 +4,7 @@ import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,13 +14,17 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.AngelosAura.app.GameTuning;
-import org.AngelosAura.app.game.MapTeleport.Tile;
 import org.AngelosAura.app.game.Mob.Stats;
 import org.AngelosAura.app.game.Mob.Waypoint;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
 import org.AngelosAura.app.game.content.GameAssets.MapDefinition;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
+import org.AngelosAura.app.game.map.MapGeometry;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.TileCollisions;
+import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.junit.jupiter.api.Test;
 
@@ -42,7 +47,7 @@ final class PacmanRunTest {
         assertNull(session.takeTeleport());
         assertEquals(0, session.pacman().reachedCheckpoints());
         assertEquals(8f, session.player().x());
-        assertTrue(session.pacman().hasOrb(EXIT.x(), EXIT.y()));
+        assertEquals(GroundItem.Pickup.XP, session.pacman().pickupAt(EXIT.x(), EXIT.y()));
 
         session.arriveAt(new Tile(0, 1));
         session.update(1, 0, 0.25f);
@@ -71,6 +76,7 @@ final class PacmanRunTest {
         assertNull(restored.takeTeleport());
         restored.update(1, 0, 0.25f);
         assertNotNull(restored.takeTeleport());
+        assertEquals(restored.pacman().timeBonus(), restored.completionBonus());
         assertEquals(restored.pacman().remainingXp() + 10, restored.player().xp());
         assertTrue(restored.pacman().completed());
         assertNull(restored.inventory().itemAt(2));
@@ -81,6 +87,7 @@ final class PacmanRunTest {
         finished.arriveAt(new Tile(8, 1));
         finished.update(1, 0, 0.25f);
         assertNotNull(finished.takeTeleport());
+        assertEquals(0, finished.completionBonus());
         assertEquals(restored.player().xp(), finished.player().xp());
         assertEquals(restored.pacman().elapsedSeconds(), finished.pacman().elapsedSeconds());
     }
@@ -111,7 +118,7 @@ final class PacmanRunTest {
         assertEquals(5, new HashSet<>(maze.checkpoints()).size());
         assertTrue(maze.checkpoints().stream().allMatch(maze::hasKey));
         assertNull(session.inventory().itemAt(2));
-        assertFalse(maze.hasOrb(0, 1));
+        assertNotEquals(GroundItem.Pickup.XP, maze.pickupAt(0, 1));
         assertTrue(maze.elapsedSeconds() > 12);
 
         var restored = new GameSession(GEOMETRY, new GameTuning(), assets, null, null);
@@ -128,10 +135,10 @@ final class PacmanRunTest {
         var exit = new Tile(10, 0);
         var rules = new PacmanRun.Rules(checkpoints, HOMES, Path.of("fixture"), 2, gate);
         var inventory = new Inventory();
-        var run = new PacmanRun(11, 1, TileCollisions.MobCollisions.EMPTY, 0, 0, rules, exit, inventory);
+        var run = new PacmanRun(new MapGeometry(11, 1, TileCollisions.EMPTY), TileCollisions.MobCollisions.EMPTY, 0, 0, rules, exit, inventory);
         run.collectAlong(2, 0, 3, 0, TileCollisions.EMPTY);
         run.collectAlong(7, 0, 7, 0, TileCollisions.EMPTY);
-        run.resetKeys(TileCollisions.EMPTY.withSolidTile(gate).forMob(List.of()), 0, 0);
+        run.resetKeys(List.of(), 0, 0);
         assertEquals(new HashSet<>(List.of(new Tile(1, 0), new Tile(7, 0))), new HashSet<>(run.checkpoints().subList(0, 2)));
         assertEquals(checkpoints.subList(2, 5), run.checkpoints().subList(2, 5));
         assertEquals(1, run.collectedOrbs());
@@ -147,7 +154,7 @@ final class PacmanRunTest {
         for (int i = 0; i < inventory.slotCount(); i++) {
             assertTrue(inventory.addItem(new Item("fixture-item", true)));
         }
-        var run = new PacmanRun(25, 12, TileCollisions.MobCollisions.EMPTY, 0, 1, assets().pacman(), EXIT, inventory);
+        var run = new PacmanRun(GEOMETRY, TileCollisions.MobCollisions.EMPTY, 0, 1, assets().pacman(), EXIT, inventory);
         var first = CHECKPOINTS.getFirst();
         run.collectAlong(first.x(), first.y(), first.x(), first.y(), TileCollisions.EMPTY);
         assertTrue(run.hasKey(first));
@@ -160,12 +167,12 @@ final class PacmanRunTest {
     /** Checks contact with a wider orb outside the old combined reach, with key reach unchanged. */
     @Test
     void widerOrbReceivesAContactThatStillMissesAKey() {
-        var run = new PacmanRun(25, 12, TileCollisions.MobCollisions.EMPTY, 0, 1, assets().pacman(), EXIT, new Inventory());
+        var run = new PacmanRun(GEOMETRY, TileCollisions.MobCollisions.EMPTY, 0, 1, assets().pacman(), EXIT, new Inventory());
         run.collectAlong(2, 1.78f, 3, 1.78f, TileCollisions.EMPTY);
-        assertFalse(run.hasOrb(2, 1));
+        assertNotEquals(GroundItem.Pickup.XP, run.pickupAt(2, 1));
         assertTrue(run.hasKey(CHECKPOINTS.getFirst()));
         run.collectAlong(8, 1.82f, 8, 1.82f, TileCollisions.EMPTY);
-        assertTrue(run.hasOrb(8, 1));
+        assertEquals(GroundItem.Pickup.XP, run.pickupAt(8, 1));
     }
 
     /** Checks that rovers use melee combat and all four distant center hostiles begin pursuing immediately. */
@@ -176,7 +183,6 @@ final class PacmanRunTest {
         assertEquals(HOMES, chasers.stream().map(mob -> new Tile((int) mob.x(), (int) mob.y())).toList());
         var rover = session.mobs().get(1);
         assertTrue(rover instanceof Skeleton);
-        assertTrue(session.isHostile(rover));
         session.update(0, 0, 0.25f);
         for (int i = 0; i < chasers.size(); i++) {
             assertTrue(chasers.get(i).x() < HOMES.get(i).x());
@@ -272,13 +278,13 @@ final class PacmanRunTest {
     @Test
     void wideOrbPickupCatchesDiagonalGrazesAndLeavesDistantKeys() {
         var rules = assets().pacman();
-        var run = new PacmanRun(25, 12, TileCollisions.MobCollisions.EMPTY, 0, 1, rules, EXIT, new Inventory());
+        var run = new PacmanRun(GEOMETRY, TileCollisions.MobCollisions.EMPTY, 0, 1, rules, EXIT, new Inventory());
         run.collectAlong(0, 1, 3, 4, TileCollisions.EMPTY);
         int after = run.remainingXp();
         run.collectAlong(3, 4, 0, 1, TileCollisions.EMPTY);
         assertEquals(after, run.remainingXp());
-        assertFalse(run.hasOrb(1, 1));
-        assertFalse(run.hasOrb(0, 2));
+        assertNotEquals(GroundItem.Pickup.XP, run.pickupAt(1, 1));
+        assertNotEquals(GroundItem.Pickup.XP, run.pickupAt(0, 2));
         assertTrue(run.hasKey(CHECKPOINTS.getFirst()));
         assertEquals(0, run.finish());
         run.collectAlong(3, 1, 7, 1, TileCollisions.EMPTY);
@@ -286,12 +292,12 @@ final class PacmanRunTest {
         assertEquals(5, run.finish());
     }
 
-    /** Builds an asset-free map catalog for the fixed test grid in O(1) time and space. */
+    /** Builds an asset-free map catalog for the fixed test grid. */
     private static GameAssets assets() {
         return assets(null);
     }
 
-    /** Creates the test catalog with an optional distinct gate tile in O(1) time and space. */
+    /** Creates the test catalog with an optional distinct gate tile. */
     private static GameAssets assets(Tile gate) {
         var art = Path.of("fixture");
         var rules = new PacmanRun.Rules(CHECKPOINTS, HOMES, art, 2, gate);

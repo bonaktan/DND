@@ -3,16 +3,10 @@ package org.AngelosAura.app.game;
 import java.util.Objects;
 
 /** Represents an inventory stack with a content ID, item count, and drop permission. */
-public class Item {
+public final class Item implements GroundItem {
     private final String id;
     private final boolean droppable;
     int qty;
-
-    /** Creates the internal marker for an empty inventory slot. */
-    Item() {
-        id = null;
-        droppable = false;
-    }
 
     /** Creates a stack containing one item from the given content definition. */
     public Item(String id, boolean droppable) {
@@ -30,7 +24,4 @@ public class Item {
     public final boolean droppable() {
         return droppable;
     }
-
-    /** Provides an extension point for applying item-specific effects. */
-    public void applyEffects() {}
 }

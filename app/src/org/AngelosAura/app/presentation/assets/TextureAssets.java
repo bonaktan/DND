@@ -111,12 +111,7 @@ public final class TextureAssets implements Disposable {
         return frames;
     }
 
-    /**
-     * Returns the highest height-to-width ratio across the playback frames.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) for the stored ratio.
-     */
+    /** Returns the highest height-to-width ratio across the playback frames. */
     public float maxAspectRatio() {
         return maxAspectRatio;
     }

@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game;
+package org.AngelosAura.app.game.map;
 
 import com.badlogic.gdx.maps.MapGroupLayer;
 import com.badlogic.gdx.maps.MapLayers;
@@ -11,7 +11,8 @@ import com.badlogic.gdx.utils.IntArray;
 import com.badlogic.gdx.utils.LongMap;
 import java.util.ArrayList;
 import java.util.List;
-import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.Mob;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
 
 /**
  * Supplies terrain collision queries for a tiled map.
@@ -24,13 +25,20 @@ import org.AngelosAura.app.game.MapTeleport.Tile;
  * Space: O(n) per footprint for the rectangle and bucket indexes.
  */
 public final class TileCollisions {
+    /** Receives resolved motion segments in traversal order. */
+    @FunctionalInterface
+    public interface Movement {
+        /** Observes a single resolved segment from start to end in world coordinates. */
+        void segment(float startX, float startY, float endX, float endY);
+    }
+
     public static final TileCollisions EMPTY = new TileCollisions(List.of(), Mob.SPRITE_WIDTH_PIXELS);
 
     /** Defines a sprite-relative rectangle with all coordinates measured in units of the sprite width. */
     public record Hitbox(float left, float bottom, float right, float top) {}
 
     /** Holds the world-space origin reached after collision resolution. */
-    record Position(float x, float y) {}
+    public record Position(float x, float y) {}
 
     /** Holds one axis-aligned solid rectangle in world tile units. */
     private record Block(float left, float bottom, float right, float top) {}
@@ -58,7 +66,7 @@ public final class TileCollisions {
     }
 
     /** Builds a collision snapshot with one additional solid tile in O(n) average and O(n²) worst-case time and O(n) space for n rectangles. */
-    TileCollisions withSolidTile(Tile tile) {
+    public TileCollisions withSolidTile(Tile tile) {
         var blocked = new ArrayList<>(blocks);
         blocked.add(new Block(tile.x(), tile.y(), tile.x() + 1f, tile.y() + 1f));
         return new TileCollisions(blocked, tileSize);
@@ -159,12 +167,12 @@ public final class TileCollisions {
     }
 
     /** Reuses the default collision footprint or builds a shape-specific index for authored hitboxes. */
-    MobCollisions forMob(List<Hitbox> hitboxes) {
+    public MobCollisions forMob(List<Hitbox> hitboxes) {
         return hitboxes.isEmpty() ? defaultMob : expandFor(hitboxes, mobScale);
     }
 
     /** Checks whether sweeping a point from the source to the target reaches the target through terrain. */
-    boolean clearPath(float x, float y, float targetX, float targetY) {
+    public boolean clearPath(float x, float y, float targetX, float targetY) {
         var end = pointCollisions.move(x, y, targetX, targetY, null);
         return end.x() == targetX && end.y() == targetY;
     }
@@ -200,7 +208,7 @@ public final class TileCollisions {
     }
 
     /** Tests whether an axis-aligned world rectangle overlaps solid terrain. */
-    boolean overlaps(float x, float y, float width, float height) {
+    public boolean overlaps(float x, float y, float width, float height) {
         return pointCollisions.overlaps(x, y, width, height);
     }
 
@@ -271,7 +279,7 @@ public final class TileCollisions {
          * <br>
          * Space: O(1) sweep state, plus broad-phase scratch.
          */
-        Position move(float x, float y, float targetX, float targetY, Mob.Movement movement) {
+        public Position move(float x, float y, float targetX, float targetY, Movement movement) {
             // After contact, continue along the free axis.
             while (x != targetX || y != targetY) {
                 double dx = (double) targetX - x;

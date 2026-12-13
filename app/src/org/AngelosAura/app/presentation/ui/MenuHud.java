@@ -15,9 +15,6 @@ import java.util.List;
  * Draws a main or pause menu in screen coordinates.
  *
  * <p>A dark background keeps the labels legible over either the world or a cleared screen.
- *
- * <p>Time: O(n + c) average and worst case for n entries containing c characters.<br>
- * Space: O(c) for font layout and fixed graphics resources.
  */
 public final class MenuHud implements Disposable {
     private final ShapeRenderer shapes = new ShapeRenderer();
@@ -28,9 +25,6 @@ public final class MenuHud implements Disposable {
      * Draws the title, entries, operation status, and keyboard instructions.
      *
      * <p>Sets the viewport to the full window and shares the current screen projection between the background and text.
-     *
-     * <p>Time: O(n + c) average and worst case for n entries and c text characters.<br>
-     * Space: O(c) average and worst case for text layout.
      */
     public void render(String title, List<String> entries, int selected, boolean overlay, String status) {
         int width = Gdx.graphics.getWidth();
@@ -68,9 +62,6 @@ public final class MenuHud implements Disposable {
      * Finds the menu entry under a pointer in top-left screen coordinates.
      *
      * <p>Uses the same centered row spacing as rendering, with bounded horizontal and vertical hit areas.
-     *
-     * <p>Time: O(n) average and worst case for n entries.<br>
-     * Space: O(1) for the row calculations.
      */
     public static int entryAt(int x, int y, int width, int height, int count) {
         if (x < width * 0.2f || x > width * 0.8f) return -1;

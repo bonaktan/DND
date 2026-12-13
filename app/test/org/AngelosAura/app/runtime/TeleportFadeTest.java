@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.AngelosAura.app.game.MapTeleport;
+import org.AngelosAura.app.game.map.MapTeleport;
 import org.junit.jupiter.api.Test;
 
 /** Verifies the timing and input lock across a map transition. */

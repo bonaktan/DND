@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game.content;
+package org.AngelosAura.app.game.map.tree;
 
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
@@ -6,7 +6,9 @@ import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
 import java.util.ArrayList;
 import java.util.List;
 import org.AngelosAura.app.GameTuning;
-import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
+import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
 
 /**
  * Tracks the tree maze's timer, first choices, and XP pickups.
@@ -25,6 +27,19 @@ public final class TreeMazeRun {
     private boolean solved;
     private double elapsedSeconds;
     private int streak;
+
+    /** Links a room's local objectives to progress shared by all sections of the same puzzle. */
+    public record Room(TreeMazeRun run, Section section, TreeMazePuzzle puzzle, GameTuning tuning, MapTeleport exit) {
+        /** Resolves the puzzle once when the player enters a section. */
+        public Room(TreeMazeRun run, GameAssets assets, GameTuning tuning) {
+            this(run, assets.mazeSection(), assets.maps().get(assets.mazeRootId()).mazePuzzle(), tuning, assets.mazeCompletionTeleport());
+        }
+
+        /** Awards the speed bonus once when the player reaches the target sign. */
+        public int finish() {
+            return run.complete(puzzle, tuning);
+        }
+    }
 
     /**
      * Stores the timer, completion, streak, and uncollected rewards indexed by the fork that earned them.
@@ -103,33 +118,18 @@ public final class TreeMazeRun {
         return TreeMaze.touchesXp(previousX, x) && pendingXp(section) > 0 ? pickups.set(depth - 1, 0) : 0;
     }
 
-    /**
-     * Returns the XP currently on the ground in the given room.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Returns the XP currently on the ground in the given room. */
     public int pendingXp(Section section) {
         int depth = section.depth();
         return section.onSearchPath() && depth > 0 && depth <= pickups.size() ? pickups.get(depth - 1) : 0;
     }
 
-    /**
-     * Reports whether the player has found the target.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Reports whether the player has found the target. */
     public boolean solved() {
         return solved;
     }
 
-    /**
-     * Returns active play time in seconds.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
-     */
+    /** Returns active play time in seconds. */
     public double elapsedSeconds() {
         return elapsedSeconds;
     }

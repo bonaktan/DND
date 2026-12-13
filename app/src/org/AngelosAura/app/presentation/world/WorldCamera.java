@@ -20,9 +20,6 @@ import org.AngelosAura.app.GameTuning;
  *
  * <p>Tracks the follow center, target, and interpolation progress separately. The viewport preserves aspect ratio as the authored or live zoom scales
  * both dimensions. Optional pixel snapping changes only the submitted render position.
- *
- * <p>Time: O(1) average and worst case per update for the fixed number of coordinates and settings. <br>
- * Space: O(1) for two center vectors and scalar state.
  */
 public final class WorldCamera {
     private static final float TILE_CENTER_OFFSET = 0f;
@@ -107,9 +104,6 @@ public final class WorldCamera {
      *
      * <p>Clamps each axis to the player's deadzone and the map bounds, then eases toward the result using the fraction of remaining distance. A
      * stable goal and tuning produce a polynomial ease-out.
-     *
-     * <p>Time: O(1) average and worst case for the fixed set of axis operations.<br>
-     * Space: O(1) for follow state.
      */
     public void follow(float targetX, float targetY, float seconds) {
         updateViewSize();
@@ -157,9 +151,6 @@ public final class WorldCamera {
      * Fits the base view to the screen aspect ratio and applies the active map's zoom.
      *
      * <p>Scales both axes by the same reciprocal zoom factor so the projection, edge bounds, and minimap all use the resulting world span.
-     *
-     * <p>Time: O(1) average and worst case for the fixed number of settings and axes.<br>
-     * Space: O(1) for the aspect ratio and scale.
      */
     private void updateViewSize() {
         int minColumns = tuning.get(CAMERA_VIEW_COLUMNS);

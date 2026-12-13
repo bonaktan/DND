@@ -18,23 +18,23 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.Item;
-import org.AngelosAura.app.game.MapGeometry;
-import org.AngelosAura.app.game.MapTeleport.Tile;
-import org.AngelosAura.app.game.MemoizationPuzzle;
 import org.AngelosAura.app.game.Mob.Stats;
-import org.AngelosAura.app.game.PacmanRun;
 import org.AngelosAura.app.game.SaveGame;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.SaveGame.PlayerState;
-import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
 import org.AngelosAura.app.game.content.GameAssets.MapDefinition;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
-import org.AngelosAura.app.game.content.TreeMaze;
-import org.AngelosAura.app.game.content.TreeMazePuzzle;
-import org.AngelosAura.app.game.content.TreeMazeRun.Progress;
+import org.AngelosAura.app.game.map.MapGeometry;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.TileCollisions;
+import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
+import org.AngelosAura.app.game.map.pacman.PacmanRun;
+import org.AngelosAura.app.game.map.tree.TreeMaze;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -224,12 +224,7 @@ class SaveStoreTest {
         assertEquals(snapshot, store.read());
     }
 
-    /**
-     * Selects a deep room on the first wrong branch.
-     *
-     * <p>Time: O(d²) average and worst case for d turns because each section resolves its address.<br>
-     * Space: O(d) average and worst case for the current address.
-     */
+    /** Selects a deep room on the first wrong branch. */
     private static String wrongRoom(TreeMazePuzzle puzzle) {
         String turns = puzzle.target() < puzzle.root().value() ? "R" : "L";
         while (turns.length() < 4) {
@@ -239,7 +234,7 @@ class SaveStoreTest {
         return "maze/" + turns;
     }
 
-    /** Creates a two-map catalog with in-memory gameplay definitions in O(1) time and space. */
+    /** Creates a two-map catalog with in-memory gameplay definitions. */
     private static GameAssets fixtureAssets(TreeMazePuzzle puzzle) {
         Path path = Path.of("fixture");
         var village = new MapDefinition(path, false, 3, Map.of(), List.of(), null, List.of(), new PlayerSpawn(4, 4));

@@ -8,9 +8,9 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
 import java.util.List;
 import java.util.Locale;
-import org.AngelosAura.app.game.PacmanRun;
-import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
-import org.AngelosAura.app.game.content.TreeMazeRun;
+import org.AngelosAura.app.game.map.pacman.PacmanRun;
+import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun;
 import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.world.WorldCamera;
 import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
@@ -29,7 +29,7 @@ public final class MazePuzzleHud implements Disposable {
     private final BitmapFont font = new BitmapFont();
     private final GameTextures textures;
 
-    /** Borrows shared orb artwork in O(1) time and space, plus graphics setup. */
+    /** Borrows shared orb artwork. */
     public MazePuzzleHud(GameTextures textures) {
         this.textures = textures;
     }
@@ -150,7 +150,7 @@ public final class MazePuzzleHud implements Disposable {
         font.draw(batch, text, x, y, 0, Align.center, false);
     }
 
-    /** Releases the text batch and font in O(1) space, plus resource disposal. */
+    /** Releases the text batch and font. */
     @Override
     public void dispose() {
         batch.dispose();

@@ -1,7 +1,7 @@
-package org.AngelosAura.app.game;
+package org.AngelosAura.app.game.map;
 
 import java.util.List;
-import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
 
 /**
  * Describes a map's dimensions, terrain collision, and interactive door cells independently of graphics resources.
@@ -10,7 +10,7 @@ import org.AngelosAura.app.game.MapTeleport.Tile;
  * Space: O(n) for the doors, plus the collision index.
  */
 public record MapGeometry(int columns, int rows, TileCollisions collisions, List<Tile> memoizationDoors) {
-    /** Creates ordinary map geometry in O(1) time and space. */
+    /** Creates ordinary map geometry. */
     public MapGeometry(int columns, int rows, TileCollisions collisions) {
         this(columns, rows, collisions, List.of());
     }

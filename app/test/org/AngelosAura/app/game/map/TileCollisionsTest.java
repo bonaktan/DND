@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game;
+package org.AngelosAura.app.game.map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -11,11 +11,20 @@ import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer.Cell;
 import com.badlogic.gdx.maps.tiled.tiles.StaticTiledMapTile;
 import java.util.List;
+import org.AngelosAura.app.game.GroundItem;
 import org.junit.jupiter.api.Test;
 
 /** Verifies collision contact, sliding, overlap, and spatial-grid fallbacks using small in-memory maps. */
 final class TileCollisionsTest {
     private static final int TILE_SIZE = 24;
+
+    /** Prevents a nearby pickup across a wall from being collected through it. */
+    @Test
+    void pickupRequiresClearPath() {
+        var layer = new TiledMapTileLayer(12, 12, TILE_SIZE, TILE_SIZE);
+        layer.setCell(4, 3, new Cell().setTile(solidTile(2)));
+        assertFalse(GroundItem.touches(3.7f, 3f, 0.5, 3.3f, 3f, 3.3f, 3f, collisionsFor(layer)));
+    }
 
     /** Checks that the first obstacle wins in either travel direction and that a diagonal movement preserves its free axis. */
     @Test

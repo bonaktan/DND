@@ -7,15 +7,12 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.Navigation;
-import org.AngelosAura.app.game.TileCollisions.MobCollisions;
+import org.AngelosAura.app.game.map.TileCollisions.MobCollisions;
 
 /**
  * Follows an authored patrol or wanders between random map tiles along collision-checked routes.
  *
  * <p>Stores one route at a time and uses a tile graph to plan detours.
- *
- * <p>Time: O(1) average and worst case per steering segment, plus collision queries and route planning.<br>
- * Space: O(n + p) average and worst-case upper bound for n map tiles and p patrol checkpoints, including the search.
  */
 public final class Cat extends Mob {
     public static final int DEFAULT_SPAWN_AREA_SIZE = 15;
@@ -28,12 +25,7 @@ public final class Cat extends Mob {
     private MobCollisions routeCollisions;
     private Route route;
 
-    /**
-     * Creates a cat at the chosen spawn with the supplied footprint.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case beyond the supplied immutable patrol and footprint.
-     */
+    /** Creates a cat at the chosen spawn with the supplied footprint. */
     private Cat(int x, int y, int columns, int rows, GameTuning tuning, Stats stats, MobCollisions collisions, List<Waypoint> patrol) {
         super(x, y, stats);
         this.columns = columns;
@@ -124,9 +116,6 @@ public final class Cat extends Mob {
      * Returns a read-only view of the cat's unvisited waypoints in traversal order.
      *
      * <p>The view starts at the current route cursor and remains stable after the cat advances or replaces its route.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case for the view.
      */
     @Override
     public List<Waypoint> plannedRoute() {

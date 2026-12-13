@@ -1,17 +1,14 @@
-package org.AngelosAura.app.game.content;
+package org.AngelosAura.app.game.map.tree;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.AngelosAura.app.game.MapTeleport;
-import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.MapTeleport.Tile;
 
 /**
  * Defines the walkable corridors at one node of the tree maze.
  *
  * <p>Each eastbound arm overlaps the next room's west approach. Heading east, the upper arm is the left turn in the search tree.
- *
- * <p>Time: O(1) average and worst case per tile lookup.<br>
- * Space: O(1) average and worst case for the section geometry.
  */
 public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
     public static final int COLUMNS = 50;
@@ -74,9 +71,6 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
      * Returns whether a tile is on an open corridor in the selected forest template.
      *
      * <p>Checks the horizontal bands and connecting stem using bounds measured from the bottom-left of the maps.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
      */
     public boolean isFloor(int x, int y) {
         if (x < (hasParent ? 0 : 8) || x >= COLUMNS) {
@@ -100,9 +94,6 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
      * Reports whether the player's center has moved a tile into the selected arm.
      *
      * <p>The tile of clearance keeps adjustments on the shared approach from counting as a turn.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
      */
     boolean tookArm(float x, float y, boolean left) {
         float centerY = y + 0.5f;
@@ -113,9 +104,6 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
      * Checks whether the player crosses the pickup area during a movement step.
      *
      * <p>The area spans the only walkable corridor at this X coordinate. Checking both endpoints catches steps that pass over the pickup.
-     *
-     * <p>Time: O(1) average and worst case.<br>
-     * Space: O(1) average and worst case.
      */
     static boolean touchesXp(float previousX, float x) {
         return Math.min(previousX, x) <= XP_PICKUP.x() + 0.85f && Math.max(previousX, x) >= XP_PICKUP.x() - 0.85f;
@@ -154,9 +142,6 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
      * Selects distinct walkable spawn positions for the encounter at this depth.
      *
      * <p>Uses the west approach shared by forks and dead ends.
-     *
-     * <p>Time: O(1) average and worst case for up to eight spawns.<br>
-     * Space: O(1) average and worst case for the list view.
      */
     public List<Tile> hostilePositions(int depth) {
         return HOSTILE_POSITIONS.subList(0, Math.min(depth, HOSTILE_POSITIONS.size()));
@@ -166,9 +151,6 @@ public record TreeMaze(boolean hasParent, boolean hasLeft, boolean hasRight) {
      * Returns the previous spawn tiles in encounter order for restoring saves from the northbound maze.
      *
      * <p>Filters the old placement list by the old junction width for this section's child links.
-     *
-     * <p>Time: O(1) average and worst case for the fixed spawn list.<br>
-     * Space: O(1) average and worst case for the result.
      */
     public List<Tile> previousHostilePositions() {
         int left = hasLeft ? 8 : 17;

@@ -26,10 +26,10 @@ import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.Item;
-import org.AngelosAura.app.game.MapTeleport;
 import org.AngelosAura.app.game.Mob;
-import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.TileCollisions;
 import org.AngelosAura.app.game.mob.Cat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -58,12 +58,7 @@ class MapCollisionTest {
         assertTrue(MapRenderer.memoizationDoors(map).isEmpty());
     }
 
-    /**
-     * Checks that tagged scenery layers use their configured offsets and sort from far to near.
-     *
-     * <p>Time: O(1) average and worst case for three fixed layers.<br>
-     * Space: O(1) for the map and returned depths.
-     */
+    /** Checks that tagged scenery layers use their configured offsets and sort from far to near. */
     @Test
     void sceneryUsesConfiguredDepthsAndSortsFromBackToFront() {
         int tileSize = 24;
@@ -129,12 +124,7 @@ class MapCollisionTest {
         assertTrue(parallaxDepth.visibleIn(new Rectangle(3.5f, 0f, 0.125f, 0.125f)));
     }
 
-    /**
-     * Checks both oversized and local rectangles through short movement queries in the same index.
-     *
-     * <p>Time: O(1) average and worst case for the fixed synthetic arena.<br>
-     * Space: O(1) for the fixed synthetic arena.
-     */
+    /** Checks both oversized and local rectangles through short movement queries in the same index. */
     @Test
     void oversizedColliderAndLocalCollidersBothBlockMovement() {
         int tileSize = 32;
@@ -161,12 +151,7 @@ class MapCollisionTest {
         assertEquals(4f, session.player().x());
     }
 
-    /**
-     * Checks that a wall blocks attacks in both directions and that the same attacks land in open terrain.
-     *
-     * <p>Time: O(1) average and worst case for the fixed number of updates, plus collision work.<br>
-     * Space: O(1) for the fixed arena.
-     */
+    /** Checks that a wall blocks attacks in both directions and that the same attacks land in open terrain. */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void terrainBlocksMeleeDamageInBothDirections(boolean blocked) {
@@ -194,12 +179,7 @@ class MapCollisionTest {
         assertEquals(blocked, session.player().health() == session.player().maxHealth());
     }
 
-    /**
-     * Checks that a wall stops the player where it exists and permits passage beside it.
-     *
-     * <p>Time: O(1) average and worst case for the fixed number of steps, plus collision work.<br>
-     * Space: O(1) for the fixed map.
-     */
+    /** Checks that a wall stops the player where it exists and permits passage beside it. */
     @Test
     void wallsBlockMovementButLeaveOpenCellsPassable() {
         var tuning = new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 60));
@@ -218,12 +198,7 @@ class MapCollisionTest {
         assertTrue(open.player().x() > 4f);
     }
 
-    /**
-     * Verifies that hidden tile layers and groups leave the spawn open while visible terrain still blocks it.
-     *
-     * <p>Time: O(1) average and worst case for the fixed map, plus collision construction and placement.<br>
-     * Space: O(1) average and worst case for the fixed map, plus collision and session state.
-     */
+    /** Verifies that hidden tile layers and groups leave the spawn open while visible terrain still blocks it. */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void hiddenTerrainDoesNotBlockPlayerSpawn(boolean hideGroup) {
@@ -249,12 +224,7 @@ class MapCollisionTest {
         assertEquals(0f, session.player().y());
     }
 
-    /**
-     * Checks that a visible decorative layer leaves room to spawn and move while foreground walls still block movement.
-     *
-     * <p>Time: O(1) average and worst case for the fixed map and movement steps, plus collision work.<br>
-     * Space: O(1) average and worst case for the fixed map and session.
-     */
+    /** Checks that a visible decorative layer leaves room to spawn and move while foreground walls still block movement. */
     @Test
     void decorativeLayerAllowsSpawnAndMovement() {
         int tileSize = 32;
@@ -299,9 +269,6 @@ class MapCollisionTest {
      * Checks that the session spawns each configured cat and follows its patrol checkpoints in order.
      *
      * <p>Steps each cat at a fixed frame interval and tracks checkpoint changes through the debug route.
-     *
-     * <p>Time: O(c * f) average and worst-case frame checks for c cats and up to f frames each, plus simulation and map setup.<br>
-     * Space: O(c) average and worst case for the cat list, plus simulation and map state.
      */
     @Test
     void catsPatrolInOrderAndLoopBackToTheirSpawns() {
@@ -368,12 +335,7 @@ class MapCollisionTest {
         assertNull(destination.inventory().itemAt(2));
     }
 
-    /**
-     * Checks that the player stops at the obstacle's edge using the configured hitbox at the rendered scale.
-     *
-     * <p>Time: O(1) average and worst case for the fixed number of simulation steps, plus collision work.<br>
-     * Space: O(1) average and worst case for assertion state, plus game state.
-     */
+    /** Checks that the player stops at the obstacle's edge using the configured hitbox at the rendered scale. */
     @Test
     void configuredHitboxCollidesAtTheRenderedScale() {
         var hitbox = new TileCollisions.Hitbox(0.25f, 0f, 0.75f, 0.5f);
@@ -440,12 +402,7 @@ class MapCollisionTest {
         return obstacleAt(columns, rows, x, y, tileSize, obstacle);
     }
 
-    /**
-     * Builds collisions from a single occupied cell.
-     *
-     * <p>Time: O(c * r) average and worst case for c columns and r rows.<br>
-     * Space: O(c * r) for the tile layer.
-     */
+    /** Builds collisions from a single occupied cell. */
     private static TileCollisions obstacleAt(int columns, int rows, int x, int y, int tileSize, TiledMapTile obstacle) {
         var layer = new TiledMapTileLayer(columns, rows, tileSize, tileSize);
         layer.setCell(x, y, new Cell().setTile(obstacle));
@@ -478,12 +435,7 @@ class MapCollisionTest {
         return new GameAssets(UNUSED_PATH, UNUSED_PATH, UNUSED_PATH, false, 1, Map.of(), null, Map.of());
     }
 
-    /**
-     * Supplies the selected test map and its explicit gameplay configuration.
-     *
-     * <p>Time: O(n) average and O(n^2) worst-case copying bound for n registry entries and hitboxes.<br>
-     * Space: O(n) for the snapshots.
-     */
+    /** Supplies the selected test map and its explicit gameplay configuration. */
     private static GameAssets assets(
             Map<String, GameAssets.MapDefinition> maps, List<TileCollisions.Hitbox> hitboxes, Map<String, GameAssets.ItemArtwork> items) {
         return new GameAssets(

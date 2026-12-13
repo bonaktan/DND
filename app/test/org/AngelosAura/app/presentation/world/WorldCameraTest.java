@@ -90,12 +90,7 @@ class WorldCameraTest {
         assertEquals(tuning.get(CAMERA_VIEW_ROWS), camera.viewRows());
     }
 
-    /**
-     * Checks that map zoom changes scale both axes without requiring a window resize.
-     *
-     * <p>Time: O(1) average and worst case for the fixed settings and viewport assertions.<br>
-     * Space: O(1) for the camera and settings.
-     */
+    /** Checks that map zoom changes scale both axes without requiring a window resize. */
     @Test
     void scalesTheWholeViewportWhenTheMapZoomChanges() {
         var tuning = new GameTuning(Map.of(CAMERA_VIEW_COLUMNS, 24, CAMERA_VIEW_ROWS, 12, CAMERA_ZOOM_PERCENT, 100));

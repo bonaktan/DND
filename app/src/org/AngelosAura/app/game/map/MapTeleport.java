@@ -1,4 +1,4 @@
-package org.AngelosAura.app.game;
+package org.AngelosAura.app.game.map;
 
 /** Describes a source tile, target map ID, and arrival tile for a map transition. */
 public record MapTeleport(Tile tile, String targetMap, Tile arrival) {
@@ -17,7 +17,7 @@ public record MapTeleport(Tile tile, String targetMap, Tile arrival) {
      * time or positive infinity when there is no new entry.
      *
      * <p>Time: O(1) average and worst case for two axes.<br>
-     * Space: O(1) for interval endpoints and segment coordinates.
+     * Space: O(1) average and worst case for the interval endpoints.
      */
     public double entryTime(float startX, float startY, float endX, float endY) {
         // Track the center of the player's anchor tile along the resolved movement path.

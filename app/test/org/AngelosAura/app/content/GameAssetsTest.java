@@ -21,11 +21,12 @@ import java.util.Map;
 import java.util.Objects;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
-import org.AngelosAura.app.game.MapTeleport;
-import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
-import org.AngelosAura.app.game.content.TreeMaze;
+import org.AngelosAura.app.game.map.MapTeleport;
+import org.AngelosAura.app.game.map.TileCollisions;
+import org.AngelosAura.app.game.map.tree.TreeMaze;
+import org.AngelosAura.app.game.map.tree.TreeMazeRun;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -81,12 +82,7 @@ final class GameAssetsTest {
         assertEquals(List.of(new TextureFrame(cat, 70), new TextureFrame(sprite, 125)), assets.mobAnimations().get("player"));
     }
 
-    /**
-     * Checks that selecting a map applies its own cat settings, tuning, and fractional player start.
-     *
-     * <p>Time: O(1) average and worst case for the assertions, plus file reads and session setup.<br>
-     * Space: O(1) average and worst case for assertion state, plus loaded assets and session data.
-     */
+    /** Checks that selecting a map applies its own cat settings, tuning, and fractional player start. */
     @Test
     void selectedMapAppliesItsOwnOverrides(@TempDir Path root) throws IOException {
         Path baseMap = writeMap(root.resolve("base.tmx"));
@@ -134,12 +130,7 @@ final class GameAssetsTest {
         assertEquals(17.5f, session.player().y());
     }
 
-    /**
-     * Checks camera zoom and minimap visibility for authored maps, generated rooms, and restored mazes.
-     *
-     * <p>Time: O(1) average and worst case for the fixed assertions, plus content loading and maze generation.<br>
-     * Space: O(1) for the assertions, plus the loaded catalog and generated maze.
-     */
+    /** Checks camera zoom and minimap visibility for authored maps, generated rooms, and restored mazes. */
     @Test
     void resolvesMapDisplaySettingsForAuthoredMapsAndMazeRooms(@TempDir Path root) throws IOException {
         writeMap(root.resolve("level.tmx"));
@@ -250,12 +241,7 @@ final class GameAssetsTest {
         assertTrue(runtimeException.getMessage().contains(orderedMaps));
     }
 
-    /**
-     * Checks that teleport configuration resolves the destination and rejects an arrival outside its bounds.
-     *
-     * <p>Time: O(n) average and worst case for n characters in the fixed fixture files.<br>
-     * Space: O(n) for parsed configuration and map metadata.
-     */
+    /** Checks that teleport configuration resolves the destination and rejects an arrival outside its bounds. */
     @Test
     void resolvesTeleportAndRejectsAnOutOfBoundsArrival(@TempDir Path root) throws IOException {
         writeMap(root.resolve("source.tmx"));
@@ -279,12 +265,7 @@ final class GameAssetsTest {
         assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
     }
 
-    /**
-     * Loads generated sections, walks a parent crossing, and checks when the completion exit becomes available.
-     *
-     * <p>Time: O(d) average and worst case for a d-character branch address, plus fixture IO and session setup.<br>
-     * Space: O(d) for branch addresses, plus the fixture and session state.
-     */
+    /** Loads generated sections, walks a parent crossing, and checks when the completion exit becomes available. */
     @Test
     void selectsAndTraversesGeneratedMazeSections(@TempDir Path root) throws IOException {
         copyTexture(root);
@@ -338,7 +319,17 @@ final class GameAssetsTest {
         assertFalse(solved.mazeSection().reachedTarget(TreeMaze.END_SIGN.x(), TreeMaze.END_SIGN.y() - 2));
         assertTrue(solved.mazeSection().reachedTarget(TreeMaze.END_SIGN.x(), TreeMaze.END_SIGN.y() - 1.5f));
         var completion = new MapTeleport(TreeMaze.END_SIGN, "authored", new MapTeleport.Tile(2, 3));
-        assertEquals(completion, solved.mazeCompletionTeleport());
+        var target = new GameSession(TreeMaze.COLUMNS, TreeMaze.ROWS, tuning, solved);
+        target.arriveAt(TreeMaze.END_SIGN);
+        target.enterTreeRoom(new TreeMazeRun.Room(new TreeMazeRun(TreeMazeRun.Progress.NEW), solved, tuning));
+        int beforeReward = target.player().xp();
+        assertEquals(completion, target.takeTeleport());
+        assertTrue(target.completionBonus() > 0);
+        int rewarded = target.player().xp();
+        assertEquals(beforeReward + target.completionBonus(), rewarded);
+        assertEquals(completion, target.takeTeleport());
+        assertEquals(0, target.completionBonus());
+        assertEquals(rewarded, target.player().xp());
         var restored = assets.withMazePuzzles(Map.of("maze", assets.maps().get("maze").mazePuzzle()), solved.mapId());
         assertEquals(completion, restored.mazeCompletionTeleport());
         assertThrows(IllegalArgumentException.class, () -> solved.forMap(solved.mapId() + 'L'));
@@ -359,12 +350,7 @@ final class GameAssetsTest {
         assertNull(session.takeTeleport());
     }
 
-    /**
-     * Rejects a maze completion exit with an unknown destination or out-of-bounds arrival.
-     *
-     * <p>Time: O(n) average and worst case for the fixed fixtures plus maze generation and parsing.<br>
-     * Space: O(n) average and worst case for the generated tree and fixture contents.
-     */
+    /** Rejects a maze completion exit with an unknown destination or out-of-bounds arrival. */
     @Test
     void validatesMazeCompletionDestination(@TempDir Path root) throws IOException {
         copyTexture(root);
@@ -432,12 +418,7 @@ final class GameAssetsTest {
         return copyImage("Grass-Block.png", Files.createDirectories(root.resolve("textures/mobs")).resolve("cat.png"));
     }
 
-    /**
-     * Copies existing fixture bytes into the isolated test directory.
-     *
-     * <p>Time: O(n) average and worst case for n bytes.<br>
-     * Space: O(1) for the copy buffer relative to the input size.
-     */
+    /** Copies existing fixture bytes into the isolated test directory. */
     private static Path copyImage(String name, Path path) throws IOException {
         try (var input = GameAssetsTest.class.getResourceAsStream("/aseprite/" + name)) {
             Files.copy(Objects.requireNonNull(input, name), path);

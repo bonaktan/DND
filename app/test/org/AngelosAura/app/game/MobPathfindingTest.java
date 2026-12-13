@@ -18,6 +18,7 @@ import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob.Waypoint;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.map.TileCollisions;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
@@ -25,12 +26,7 @@ import org.junit.jupiter.api.Test;
 
 /** Verifies shared mob routing and the cat's use of reachable alternatives. */
 final class MobPathfindingTest {
-    /**
-     * Checks that the shortest detour uses diagonals where the footprint clears the wall.
-     *
-     * <p>Time: O(s) average and worst case for s route steps checked, plus setup and planning.<br>
-     * Space: O(1) average and worst case for the distance check.
-     */
+    /** Checks that the shortest detour uses diagonals where the footprint clears the wall. */
     @Test
     void takesTheShortestDetourWithoutCuttingThroughTheWall() {
         var session = sessionWithWall(3, 56, new GameTuning());
@@ -50,12 +46,7 @@ final class MobPathfindingTest {
         assertEquals(4 + 2 * Math.sqrt(2), distance, 1e-9);
     }
 
-    /**
-     * Checks that an unreachable destination produces an empty route or a reachable alternative according to the caller's choice.
-     *
-     * <p>Time: O(1) average and worst case for assertions, plus setup, planning, and simulation.<br>
-     * Space: O(1) average and worst case for assertion state.
-     */
+    /** Checks that an unreachable destination produces an empty route or a reachable alternative according to the caller's choice. */
     @Test
     void wandersWhenTheRequestedWaypointIsAcrossAnImpassableWall() {
         var tuning = new GameTuning();
@@ -78,12 +69,7 @@ final class MobPathfindingTest {
         assertTrue(cat.plannedRoute().isEmpty());
     }
 
-    /**
-     * Verifies that skeleton pursuit takes a detour and resumes direct steering within melee distance.
-     *
-     * <p>Time: O(1) average and worst case for the fixed arena and number of steps.<br>
-     * Space: O(1) for the fixed arena and route.
-     */
+    /** Verifies that skeleton pursuit takes a detour and resumes direct steering within melee distance. */
     @Test
     void skeletonFollowsADetourAroundTheWall() {
         var tuning = new GameTuning();
@@ -125,12 +111,7 @@ final class MobPathfindingTest {
         }
     }
 
-    /**
-     * Verifies that identical directed patrol legs reuse their immutable waypoint list.
-     *
-     * <p>Time: O(1) average and worst case for the fixed arena and route.<br>
-     * Space: O(1) for the fixed geometry and cached leg.
-     */
+    /** Verifies that identical directed patrol legs reuse their immutable waypoint list. */
     @Test
     void patrolLegsAreSharedForTheSameFootprint() {
         var session = sessionWithWall(3, 56, new GameTuning());
@@ -153,9 +134,6 @@ final class MobPathfindingTest {
      * Creates a session on a five-column test map with a narrow vertical wall.
      *
      * <p>Uses a geometry-only tile and the session's default mob footprint. The wall occupies x = 2.25 to 2.75.
-     *
-     * <p>Time: O(r) average and worst case for the tile layer with r rows, plus session setup.<br>
-     * Space: O(r) average and worst case for the tile layer, plus session state.
      */
     private static GameSession sessionWithWall(int rows, int wallHeight, GameTuning tuning) {
         int tileSize = 32;

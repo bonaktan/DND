@@ -20,6 +20,7 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.TimeUnit;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.map.MapTeleport;
 import org.AngelosAura.app.game.mob.Cat;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
@@ -152,15 +153,41 @@ class GameSessionTest {
         assertTrue(session.droppedItems().isEmpty());
     }
 
-    /** Verifies that a new stack fills the earliest empty inventory slot. */
+    /** Checks that a fast return recovers a whole stack exactly once after stepping away. */
     @Test
-    void addsAnItemToTheFirstEmptySlot() {
-        var inventory = new GameSession(31, 21).inventory();
-        var item = new Item("sample", true);
+    void recoversStackOnlyAfterLeavingAndReturning() {
+        var tuning = new GameTuning();
+        tuning.setAuthoredValues(Map.of(GameTuning.Setting.PLAYER_SPEED, 20, GameTuning.Setting.PLAYER_ACCELERATION, 100));
+        var session = new GameSession(31, 21, tuning);
+        var inventory = session.inventory();
+        var stack = new Item("sample", true);
+        inventory.addItem(stack);
+        inventory.addItem(stack);
+        session.dropSelectedItem();
+        session.update(0, 0, 0.1f);
+        session.update(1, 0, 0.2f);
+        assertNull(inventory.selectedItem());
+        session.update(-1, 0, 0.25f);
+        session.update(-1, 0, 0.25f);
+        assertSame(stack, inventory.selectedItem());
+        assertEquals(2, stack.qty);
+        assertTrue(session.droppedItems().isEmpty());
+    }
 
-        assertTrue(inventory.addItem(item));
-        assertSame(item, inventory.itemAt(1));
-        assertNull(inventory.itemAt(2));
+    /** Leaves the original drop available if a returning player has no free slot. */
+    @Test
+    void fullInventoryLeavesStackOnGround() {
+        var tuning = new GameTuning(Map.of(GameTuning.Setting.PLAYER_SPEED, 8, GameTuning.Setting.PLAYER_ACCELERATION, 80));
+        var session = new GameSession(31, 21, tuning);
+        var inventory = session.inventory();
+        var stack = new Item("sample", true);
+        inventory.addItem(stack);
+        session.dropSelectedItem();
+        for (int i = 0; i < inventory.slotCount(); i++) inventory.addItem(new Item("filler", false));
+        session.arriveAt(new MapTeleport.Tile(14, 10));
+        session.update(1, 0, 0.25f);
+        assertTrue(session.player().x() > 15);
+        assertSame(stack, session.droppedItems().getFirst().item());
     }
 
     /** Checks that two separately created inventories track selection independently. */
@@ -407,12 +434,7 @@ class GameSessionTest {
         assertEquals(cappedDuration, durations.get(2));
     }
 
-    /**
-     * Supplies a map with a starting item, sword, cat patrol, and skeleton for session tests.
-     *
-     * <p>Time: O(1) average and worst case for the fixed registries.<br>
-     * Space: O(1) for the fixed registries.
-     */
+    /** Supplies a map with a starting item, sword, cat patrol, and skeleton for session tests. */
     private static GameAssets combatAssets() {
         var unused = Path.of("unused");
         var map =
