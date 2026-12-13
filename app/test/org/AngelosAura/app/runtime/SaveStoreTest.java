@@ -1,0 +1,170 @@
+package org.AngelosAura.app.runtime;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.Inventory;
+import org.AngelosAura.app.game.Item;
+import org.AngelosAura.app.game.MapGeometry;
+import org.AngelosAura.app.game.Mob.Stats;
+import org.AngelosAura.app.game.SaveGame;
+import org.AngelosAura.app.game.SaveGame.MazeState;
+import org.AngelosAura.app.game.SaveGame.PlayerState;
+import org.AngelosAura.app.game.TileCollisions;
+import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
+import org.AngelosAura.app.game.content.GameAssets.MapDefinition;
+import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
+import org.AngelosAura.app.game.content.TreeMaze;
+import org.AngelosAura.app.game.content.TreeMazePuzzle;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Exercises save replacement, clean startup restoration, and invalid save handling. */
+class SaveStoreTest {
+    @TempDir Path directory;
+
+    /** Checks that a fresh runtime restores the exact deep room, inventory, encounters, and off-map drops. */
+    @Test
+    void restoresRunAgainstANewlyGeneratedCatalog() throws IOException {
+        var puzzle = TreeMazePuzzle.generate(new Random(17));
+        var assets = fixtureAssets(puzzle);
+        var room = wrongRoom(puzzle);
+        var selection = assets.forMap(room);
+        var geometry = new MapGeometry(TreeMaze.COLUMNS, TreeMaze.ROWS, TileCollisions.EMPTY);
+        var tuning = new GameTuning();
+        var village = new GameSession(geometry, tuning, assets, null, null);
+        var inventory = village.inventory();
+        inventory.addItem(inventory.itemAt(1));
+        inventory.addItem(new Item(inventory.itemAt(1).id(), false));
+        var maze = new GameSession(geometry, tuning, selection, inventory, null);
+        var spawn = selection.skeletonPositions().getFirst();
+        maze.arriveAt(spawn);
+        inventory.selectItem(2);
+        for (int i = 0; i < 7; i++) {
+            maze.update(0, 0, true, 0.25f, null);
+        }
+        assertEquals(0, maze.saveMap().skeletonHealth().get(spawn));
+        village.dropSelectedItem();
+        inventory.selectItem(7);
+        var player = new PlayerState(room, new PlayerSpawn(15.25f, 14.5f), new PlayerSpawn(spawn.x(), spawn.y()), 73);
+        maze.restorePlayer(player);
+        var saved =
+                new SaveGame(
+                        maze.savePlayer(room),
+                        inventory.saveState(),
+                        Map.of(room, maze.saveMap(), "village", village.saveMap()),
+                        Map.of("maze", new MazeState(puzzle, true)));
+
+        var path = directory.resolve("profile").resolve("save.json");
+        var firstStore = new SaveStore(path);
+        assertFalse(firstStore.exists());
+        firstStore.write(saved);
+        firstStore.write(saved);
+
+        var secondStore = new SaveStore(path);
+        assertTrue(secondStore.exists());
+        var loaded = secondStore.read();
+        assertEquals(saved, loaded);
+        try (var files = Files.list(path.getParent())) {
+            assertEquals(List.of(path), files.toList());
+        }
+
+        var differentPuzzle = TreeMazePuzzle.generate(new Random(23));
+        var restored = loaded.resolveAssets(fixtureAssets(differentPuzzle));
+        assertEquals(selection.mazeSection(), restored.mazeSection());
+        assertEquals(puzzle, restored.maps().get("maze").mazePuzzle());
+        assertTrue(loaded.mazes().get("maze").solved());
+        var restoredInventory = Inventory.fromSave(loaded.inventory(), restored);
+        assertEquals(inventory.saveState(), restoredInventory.saveState());
+        assertEquals(2, restoredInventory.saveState().slots().getFirst().quantity());
+        assertNull(restoredInventory.itemAt(2));
+        assertNotSame(restoredInventory.itemAt(1), restoredInventory.itemAt(3));
+        assertEquals(7, restoredInventory.selectedSlot());
+
+        var restoredMaze = new GameSession(geometry, tuning, restored, restoredInventory, null);
+        restoredMaze.restoreMap(loaded.maps().get(room), restored);
+        assertTrue(restoredMaze.mobs().size() < selection.skeletonPositions().size() + 1);
+        restoredMaze.restorePlayer(loaded.player());
+        assertEquals(player, restoredMaze.savePlayer(room));
+        assertEquals(loaded.maps().get(room), restoredMaze.saveMap());
+
+        var restoredVillageAssets = restored.forMap("village");
+        var restoredVillage = new GameSession(geometry, tuning, restoredVillageAssets, restoredMaze.inventory(), null);
+        restoredVillage.restoreMap(loaded.maps().get("village"), restoredVillageAssets);
+        assertSame(restoredMaze.inventory(), restoredVillage.inventory());
+        assertEquals(village.saveMap(), restoredVillage.saveMap());
+        assertEquals("guard-sword", restoredVillage.droppedItems().getFirst().item().id());
+    }
+
+    /** Checks that version mismatches, duplicate required fields, and missing item definitions fail without changing the file. */
+    @Test
+    void rejectsInvalidSaveFilesAndMissingContent() throws IOException {
+        var path = directory.resolve("save.json");
+        var store = new SaveStore(path);
+        Files.writeString(path, "{\"version\":2}");
+        assertEquals("Unsupported save version 2", assertThrows(IOException.class, store::read).getMessage());
+        Files.writeString(path, "{\"version\":1,\"version\":2}");
+        assertEquals("Invalid save file", assertThrows(IOException.class, store::read).getMessage());
+
+        var assets = fixtureAssets(TreeMazePuzzle.generate(new Random(31)));
+        var session = new GameSession(10, 10, new GameTuning(), assets);
+        session.inventory().addItem(new Item("removed-item", true));
+        var snapshot = new SaveGame(session.savePlayer("village"), session.inventory().saveState(), Map.of("village", session.saveMap()), Map.of());
+        store.write(snapshot);
+        var loaded = store.read();
+        assertEquals(
+                "Missing item definition: removed-item",
+                assertThrows(IllegalArgumentException.class, () -> loaded.resolveAssets(assets)).getMessage());
+        assertEquals(snapshot, store.read());
+    }
+
+    /**
+     * Selects a deep room on the first wrong branch.
+     *
+     * <p>Time: O(d²) average and worst case for d turns because each section resolves its address.<br>
+     * Space: O(d) average and worst case for the current address.
+     */
+    private static String wrongRoom(TreeMazePuzzle puzzle) {
+        String turns = puzzle.target() < puzzle.root().value() ? "R" : "L";
+        while (turns.length() < 4) {
+            var layout = puzzle.section(turns).layout();
+            turns += layout.hasLeft() ? "L" : "R";
+        }
+        return "maze/" + turns;
+    }
+
+    /** Creates a two-map catalog with in-memory gameplay definitions in O(1) time and space. */
+    private static GameAssets fixtureAssets(TreeMazePuzzle puzzle) {
+        Path path = Path.of("fixture");
+        var village = new MapDefinition(path, false, 3, Map.of(), List.of(), null, List.of(), new PlayerSpawn(4, 4));
+        var maze = new MapDefinition(null, false, 3, Map.of(), List.of(), null, List.of(), new PlayerSpawn(18, 1), path, puzzle);
+        return new GameAssets(
+                "village",
+                Map.of("village", village, "maze", maze),
+                path,
+                path,
+                Map.of("charm", new ItemArtwork(path, path, false), "guard-sword", new ItemArtwork(path, path, true)),
+                "charm",
+                Map.of(),
+                new Stats(500, 0, 1),
+                Stats.DEFAULT,
+                List.of(),
+                List.of(),
+                Map.of(),
+                Map.of());
+    }
+}

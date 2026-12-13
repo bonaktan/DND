@@ -6,15 +6,17 @@ DND is a single-player Java desktop RPG. The [engine guide](docs/02-engine.md) c
 
 Choose a map and select **Play** using the mouse or **Up/Down** and **Enter**. Press **Esc** to pause or resume; the pause menu also returns to map selection. Move with **WASD** or the **arrow keys**, use **1–8** to select an inventory slot, and press **Q** to drop the selected item if allowed. **F11** switches between fullscreen and windowed mode.
 
+Choose **Save Game** in the pause menu to write the current run to the single save slot. Choose **Continue** on the title screen to load it, including after restarting the app. The save file is `.dnd/save.json` inside your user home folder.
+
 Press **Shift+F4** to toggle a map inset showing each mob's remaining route, current position, and destination.
 
 ### Tree maze
 
-After building, launch the maze with `./run run --map tree-maze` on Linux or `.\run.bat run --map tree-maze` in Windows PowerShell. Read the target at the top of the screen and compare it with each sign. Turn left for a smaller target and right for a larger one. The matching sign is at a dead end, four to ten turns from the entrance. Turn back to retrace your steps. The correct route is quiet. Wrong branches have one skeleton per level of depth, up to eight per fork.
+Enter the tree maze through the Village door at `(32, 4)` or `(33, 4)`. Read the target at the top of the screen and compare it with each sign. Turn left for a smaller target and right for a larger one. The matching sign is at a dead end, four to ten turns from the entrance. Approach it to teleport to Pacman. Step onto Pacman's center tile at `(25, 14)` to enter Memoization.
 
 ## Combat
 
-Launch the original Village with `./run run --map village-legacy` on Linux or `.\run.bat run --map village-legacy` in Windows PowerShell after building. Press **2** to select the Guard Sword and **Space** to swing in a full circle. The skeleton starts east of the map center. Terrain can block melee hits in either direction. If the skeleton defeats you, you return to the map entry with full health. The door at tile `(35, 12)` leads to the Pacman map.
+The correct route through the tree maze is quiet. Wrong branches have one skeleton per level of depth, up to eight per fork. Press **2** to select the Guard Sword and **Space** to swing in a full circle. Terrain can block melee hits in either direction. If a skeleton defeats you, you return to the map entry with full health.
 
 ## Build
 

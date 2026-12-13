@@ -56,10 +56,7 @@ variants.
 
 Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `tmx` path. Set `startMap` to the default ID. The shipped default is
-`village`, which loads [TheVillage2.tmx](map/TheVillage2.tmx). The skeleton
-encounter and door to Pacman are on the original Village. To open it directly,
-run `./run run --map village-legacy` or pass `--map village-legacy` to the
-installed launcher.
+`village`, which loads [TheVillage2.tmx](map/TheVillage2.tmx).
 Older files with a single top-level `map` path still load as `village`.
 
 Set `playerSpawn` on a map entry to a position such as `{ "x": 8.25, "y": 17.5 }`
@@ -98,8 +95,11 @@ it. If the arrival is obstructed, the game uses the nearest tile where the
 player fits. Inventory, current health, and facing carry between maps. Drops and mobs
 belong to the map where they appeared.
 
-The door at `(35, 12)` in [the Village map](map/TheVillage.tmx) leads to
-Pacman. See [village.json](map/village.json) for its definition.
+The Village door uses tiles `(32, 4)` and `(33, 4)` to enter the tree maze. The
+maze's optional `completionTeleport` in `game.json` uses `targetMap`, `targetX`,
+and `targetY` to send the player to Pacman when they approach the matching sign.
+Pacman's center tile at `(25, 14)` leads to Memoization.
+[Village triggers](map/village-teleports.json) · [Maze exit](game.json) · [Pacman trigger](map/pacman.json)
 
 The same map config can set a `skeleton` with `x` and `y` tile coordinates
 and a `texture` path for its idle sheet.

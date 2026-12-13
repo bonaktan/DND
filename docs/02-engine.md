@@ -121,6 +121,8 @@ Both behaviors keep a route cursor and spend `speed × stepSeconds` distance per
 
 For each resolved movement segment, the player tests the center of its anchor tile against the trigger list. Crossing a tile can activate it between frames. The earliest entry along the segment wins in O(`t`) time for `t` triggers, and a player already inside a trigger must leave and re-enter to activate it.
 
+After movement in a generated maze, the runtime checks whether the player's origin is within 1.5 tiles of the matching sign. Reaching it records the solved state and starts the configured completion teleport. [Maze puzzle](../app/src/org/AngelosAura/app/game/content/TreeMazePuzzle.java) · [Maze configuration](../assets/game.json)
+
 The runtime presents a fully black frame, opens the destination synchronously, and fades back in. Gameplay input and simulation pause during the transition. A hash map retains each visited map's session, including local drops and mob state. The player carries the shared inventory and current health, with health capped at the destination maximum. The runtime reapplies map-specific authored tuning on entry. [MapTeleport](../app/src/org/AngelosAura/app/game/MapTeleport.java) · [TeleportFade](../app/src/org/AngelosAura/app/runtime/TeleportFade.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
 
 ### Melee combat

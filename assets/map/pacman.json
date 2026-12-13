@@ -1,4 +1,7 @@
 {
+  "teleports": [
+    { "x": 25, "y": 14, "targetMap": "memoization", "targetX": 20, "targetY": 2 }
+  ],
   "catPatrols": [
     [
       { "x": 16, "y": 12 },

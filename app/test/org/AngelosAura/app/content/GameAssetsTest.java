@@ -236,7 +236,7 @@ final class GameAssetsTest {
     }
 
     /**
-     * Loads generated sections through the map registry and triggers a return to the parent using player movement.
+     * Loads generated sections, walks a parent crossing, and checks when the completion exit becomes available.
      *
      * <p>Time: O(d) average and worst case for a d-character branch address, plus fixture IO and session setup.<br>
      * Space: O(d) for branch addresses, plus the fixture and session state.
@@ -248,7 +248,8 @@ final class GameAssetsTest {
         Files.writeString(
                 root.resolve("game.json"),
                 """
-                {"startMap":"maze","maps":{"maze":{"generator":"tree-maze","skeletonTexture":"textures/mobs/cat.png"},
+                {"startMap":"maze","maps":{"maze":{"generator":"tree-maze","skeletonTexture":"textures/mobs/cat.png",
+                  "completionTeleport":{"targetMap":"authored","targetX":2,"targetY":3}},
                   "authored":{"tmx":"level.tmx"}}}
                 """);
         var assets = GameAssets.load(root);
@@ -289,6 +290,13 @@ final class GameAssetsTest {
         var solved = next;
         assertTrue(solved.mazeSection().depth() >= 4 && solved.mazeSection().depth() <= 10);
         assertEquals(3, solved.teleports().size());
+        assertFalse(wrong.mazeSection().reachedTarget(TreeMaze.SIGN.x(), TreeMaze.SIGN.y()));
+        assertFalse(solved.mazeSection().reachedTarget(TreeMaze.SIGN.x(), TreeMaze.SIGN.y() - 2));
+        assertTrue(solved.mazeSection().reachedTarget(TreeMaze.SIGN.x(), TreeMaze.SIGN.y() - 1.5f));
+        var completion = new MapTeleport(TreeMaze.SIGN, "authored", new MapTeleport.Tile(2, 3));
+        assertEquals(completion, solved.mazeCompletionTeleport());
+        var restored = assets.withMazePuzzles(Map.of("maze", assets.maps().get("maze").mazePuzzle()), solved.mapId());
+        assertEquals(completion, restored.mazeCompletionTeleport());
         assertThrows(IllegalArgumentException.class, () -> solved.forMap(solved.mapId() + 'L'));
         int dx = exit.arrival().x() - exit.tile().x();
         int dy = exit.arrival().y() - exit.tile().y();
@@ -305,6 +313,30 @@ final class GameAssetsTest {
         var back = session.takeTeleport();
         assertEquals(assets, child.forMap(back.targetMap()));
         assertNull(session.takeTeleport());
+    }
+
+    /**
+     * Rejects a maze completion exit with an unknown destination or out-of-bounds arrival.
+     *
+     * <p>Time: O(n) average and worst case for the fixed fixtures plus maze generation and parsing.<br>
+     * Space: O(n) average and worst case for the generated tree and fixture contents.
+     */
+    @Test
+    void validatesMazeCompletionDestination(@TempDir Path root) throws IOException {
+        copyTexture(root);
+        writeMap(root.resolve("level.tmx"));
+        var game = root.resolve("game.json");
+        String configuration =
+                """
+                {"startMap":"maze","maps":{"maze":{"generator":"tree-maze",
+                  "completionTeleport":{"targetMap":"%s","targetX":%d,"targetY":3}},
+                  "authored":{"tmx":"level.tmx"}}}
+                """;
+        Files.writeString(game, configuration.formatted("missing", 2));
+        var missing = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
+        assertTrue(missing.getMessage().contains("maps.maze.completionTeleport"));
+        Files.writeString(game, configuration.formatted("authored", 32));
+        assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
     }
 
     /** Checks that an invalid map-specific setting reports the map and field. */

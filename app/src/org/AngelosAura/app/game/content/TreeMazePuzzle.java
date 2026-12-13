@@ -1,6 +1,8 @@
 package org.AngelosAura.app.game.content;
 
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import java.util.random.RandomGenerator;
 
 /**
@@ -29,11 +31,26 @@ public record TreeMazePuzzle(Node root, int target) {
         }
     }
 
-    /** Describes the sign, available corridors, and encounter eligibility at one reachable node. */
+    /**
+     * Describes the sign, available corridors, and encounter eligibility at one reachable node.
+     *
+     * <p>Time: O(1) average and worst case for section data and target proximity checks.<br>
+     * Space: O(1) average and worst case for the section and its corridor layout.
+     */
     public record Section(int value, int target, int depth, boolean onSearchPath, TreeMaze layout) {
         /** Reports whether the sign holds the puzzle's search target. */
         public boolean isTarget() {
             return value == target;
+        }
+
+        /**
+         * Checks whether the player is close enough to find the target sign in this section.
+         *
+         * <p>Time: O(1) average and worst case for a two-axis distance check.<br>
+         * Space: O(1) average and worst case for the offsets.
+         */
+        public boolean reachedTarget(float x, float y) {
+            return isTarget() && Math.hypot(x - TreeMaze.SIGN.x(), y - TreeMaze.SIGN.y()) <= 1.5;
         }
     }
 
@@ -63,6 +80,47 @@ public record TreeMazePuzzle(Node root, int target) {
         var eligible = new ArrayList<Integer>();
         collectAtDepth(root, depth, eligible);
         return new TreeMazePuzzle(root, eligible.get(random.nextInt(eligible.size())));
+    }
+
+    /**
+     * Restores the exact search tree from a preorder list with null child markers.
+     *
+     * <p>Validates the search ordering and target and rebuilds cached heights from the children.
+     *
+     * <p>Time: O(n) average and worst case for n entries.<br>
+     * Space: O(n) average and worst case for the tree and O(h) stack space for depth h.
+     */
+    public static TreeMazePuzzle fromPreorder(List<Integer> preorder, int target) {
+        var entries = preorder.iterator();
+        var root = readNode(entries, 0, KEY_COUNT + 1, 0);
+        var node = root;
+        while (node != null && node.value() != target) {
+            node = target < node.value() ? node.left() : node.right();
+        }
+        if (node == null || entries.hasNext()) {
+            throw new IllegalArgumentException("Invalid saved maze layout or target");
+        }
+        return new TreeMazePuzzle(root, target);
+    }
+
+    /**
+     * Consumes a subtree and checks each key against the range set by its ancestors.
+     *
+     * <p>Time: O(n) average and worst case for n entries in the subtree.<br>
+     * Space: O(n) for the nodes and O(h) stack space for depth h, bounded by the generator.
+     */
+    private static Node readNode(Iterator<Integer> entries, int min, int max, int depth) {
+        if (!entries.hasNext()) {
+            throw new IllegalArgumentException("Incomplete saved maze layout");
+        }
+        Integer value = entries.next();
+        if (value == null) {
+            return null;
+        }
+        if (depth > MAX_TARGET_DEPTH || value <= min || value >= max) {
+            throw new IllegalArgumentException("Invalid saved maze node");
+        }
+        return new Node(value, readNode(entries, min, value, depth + 1), readNode(entries, value, max, depth + 1));
     }
 
     /**

@@ -1,6 +1,6 @@
 {
   "teleports": [
-    { "x": 32, "y": 4, "targetMap": "pacman", "targetX": 11, "targetY": 0 },
-    { "x": 33, "y": 4, "targetMap": "pacman", "targetX": 11, "targetY": 0 }
+    { "x": 32, "y": 4, "targetMap": "tree-maze", "targetX": 18, "targetY": 1 },
+    { "x": 33, "y": 4, "targetMap": "tree-maze", "targetX": 18, "targetY": 1 }
   ]
 }

@@ -9,17 +9,23 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
+import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
 import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.MapGeometry;
 import org.AngelosAura.app.game.MapTeleport;
+import org.AngelosAura.app.game.SaveGame;
+import org.AngelosAura.app.game.SaveGame.MapState;
+import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.TreeMaze;
 import org.AngelosAura.app.game.content.TreeMazePuzzle.Section;
@@ -35,8 +41,8 @@ import org.AngelosAura.app.presentation.world.WorldRenderer;
 /**
  * Coordinates the game's desktop lifecycle.
  *
- * <p>Connects input, simulation workers, rendering, and diagnostics. Session and renderer caches preserve map state and reuse both maze terrain
- * variants across crossings.
+ * <p>Connects input, simulation workers, rendering, and diagnostics. Session and renderer caches preserve maps across crossings, and saved maps are
+ * applied as their sessions open.
  *
  * <p>Time: O(1) average and O(n) worst-case lookup for n visited maps. Frame work depends on the active session and the rendered scene.<br>
  * Space: O(n) for cached session entries, plus their state and active graphics resources.
@@ -48,24 +54,27 @@ public final class GameApplication extends ApplicationAdapter {
     private final GameAssets assets;
     private final GameTuning tuning;
     private final Path assetsRoot;
+    private final SaveStore saveStore = new SaveStore(Path.of(System.getProperty("user.home"), ".dnd", "save.json"));
     private final TimingWindow frameIntervals = new TimingWindow();
     private final TimingWindow renderTimes = new TimingWindow();
     private final TimingWindow simulationTimes = new TimingWindow();
     private final ForkJoinPool simulationWorkers = new ForkJoinPool(2);
     private final Map<String, GameSession> sessions = new HashMap<>();
+    private final Map<String, MapState> pendingMapStates = new HashMap<>();
+    private final Set<String> solvedMazes = new HashSet<>();
     private final Map<MazeRendererKey, LoadedMap> mazeRenderers = new HashMap<>();
     private TeleportFade teleportFade = new TeleportFade();
     private GameMenus menus;
     private MenuHud menuHud;
+    private String menuStatus = "";
     private long pausedAt;
     private WorldRenderer worldRenderer;
     private InventoryHud inventoryHud;
     private GameTextures textures;
     private GameSession gameSession;
-    private String activeMazeId;
+    private GameAssets activeAssets;
     private Section activeMazeSection;
     private MazePuzzleHud mazePuzzleHud;
-    private boolean mazeSolved;
     private WorldCamera camera;
     private DebugPopups debugPopups;
     private ShapeRenderer fadeOverlay;
@@ -84,12 +93,18 @@ public final class GameApplication extends ApplicationAdapter {
         this.assetsRoot = assetsRoot;
     }
 
-    /** Initializes shared textures, the HUD, the first map, and the transition overlay. */
+    /**
+     * Initializes shared textures, menus, and the transition overlay.
+     *
+     * <p>Time: O(n) average and worst case for n map IDs, plus graphics and save-file setup.<br>
+     * Space: O(n) average and worst case for menu entries, plus graphics resources.
+     */
     @Override
     public void create() {
         textures = new GameTextures(assets.items());
         inventoryHud = new InventoryHud(assetsRoot.resolve("UI"), textures);
         menus = new GameMenus(List.copyOf(assets.maps().keySet()), assets.mapId());
+        menus.setSaveAvailable(saveStore.exists());
         menuHud = new MenuHud();
         fadeOverlay = new ShapeRenderer();
         fadeOverlay.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, 1, 1));
@@ -100,22 +115,23 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Opens the requested map and restores or creates its simulation session.
      *
-     * <p>Preserves authored sessions and changes to maze encounters. Within the maze it translates the player and camera by the same tile offset,
-     * preserving movement and screen position as the overlapping paths exchange ownership.
+     * <p>Applies saved state before publishing a new run. Within the same maze it translates the player and camera by the same tile offset.
      *
-     * <p>Time: O(1) average and O(n) worst-case session lookup or resize for n visited maps, plus map loading and placement.<br>
-     * Space: O(n) retained session entries, plus the session state and renderer resources.
+     * <p>Time: O(1) average and O(n) worst-case session lookup for n visited maps, plus map loading, placement, and recovery of saved entries.<br>
+     * Space: O(n) for retained sessions and pending snapshots, plus their contents and the renderer resources.
      */
-    private void openMap(GameAssets mapAssets, MapTeleport transition) {
-        var previousAuthoredRenderer = activeMazeId == null ? worldRenderer : null;
+    private void openMap(GameAssets mapAssets, MapTeleport transition, SaveGame save) {
+        boolean startRun = transition == null;
+        var previousAuthoredRenderer = activeMazeSection == null ? worldRenderer : null;
         var arrival = transition == null ? null : transition.arrival();
         var mapPath = mapAssets.map();
         var mazeSection = mapAssets.mazeSection();
         boolean generated = mazeSection != null;
-        boolean continuous = generated && activeMazeId != null && transition != null;
+        boolean continuous = !startRun && generated && activeMazeSection != null && mapAssets.mazeRootId().equals(activeAssets.mazeRootId());
         int dx = continuous ? arrival.x() - transition.tile().x() : 0;
         int dy = continuous ? arrival.y() - transition.tile().y() : 0;
-        var session = sessions.get(mapAssets.mapId());
+        String id = mapAssets.mapId();
+        var session = startRun ? null : sessions.get(id);
         var loaded =
                 generated
                         ? mazeRenderer(mapAssets, mazeSection.layout())
@@ -127,13 +143,19 @@ public final class GameApplication extends ApplicationAdapter {
             if (session != null) {
                 session.arriveAt(arrival);
             } else {
-                var inventory = gameSession == null ? null : gameSession.inventory();
+                var inventory = save != null ? Inventory.fromSave(save.inventory(), mapAssets) : startRun ? null : gameSession.inventory();
                 session = new GameSession(loaded.geometry(), tuning, mapAssets, inventory, arrival);
+                var state = save != null ? save.maps().get(id) : startRun ? null : pendingMapStates.get(id);
+                if (state != null) {
+                    session.restoreMap(state, mapAssets);
+                }
             }
 
-            if (continuous) {
+            if (save != null) {
+                session.restorePlayer(save.player());
+            } else if (continuous) {
                 session.continueFrom(gameSession, dx, dy);
-            } else if (gameSession != null) {
+            } else if (!startRun) {
                 session.carryPlayerStateFrom(gameSession);
             }
             tuning.setAuthoredValues(mapAssets.tuning());
@@ -143,18 +165,30 @@ public final class GameApplication extends ApplicationAdapter {
                 nextCamera = new WorldCamera(player.x(), player.y(), columns, rows, tuning);
                 nextCamera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
             }
-            if (activeMazeId != null && !gameSession.hasPersistentMapState()) {
-                sessions.remove(activeMazeId);
+            if (startRun) {
+                sessions.clear();
+                pendingMapStates.clear();
+                solvedMazes.clear();
+                if (save != null) {
+                    pendingMapStates.putAll(save.maps());
+                    save.mazes()
+                            .forEach((root, maze) -> {
+                                if (maze.solved()) {
+                                    solvedMazes.add(root);
+                                }
+                            });
+                }
+                teleportFade = new TeleportFade();
+            } else if (activeMazeSection != null && !gameSession.hasPersistentMapState()) {
+                sessions.remove(activeAssets.mapId());
             }
             if (continuous) {
                 nextCamera.shiftOrigin(dx, dy);
             }
-            sessions.put(mapAssets.mapId(), session);
-            activeMazeId = generated ? mapAssets.mapId() : null;
+            pendingMapStates.remove(id);
+            sessions.put(id, session);
+            activeAssets = mapAssets;
             activeMazeSection = mazeSection;
-            if (generated && !continuous) {
-                mazeSolved = false;
-            }
             gameSession = session;
             camera = nextCamera;
         } catch (RuntimeException exception) {
@@ -176,9 +210,7 @@ public final class GameApplication extends ApplicationAdapter {
      * Space: O(d) for the lookup and O(n) for cached renderers, plus their assets.
      */
     private LoadedMap mazeRenderer(GameAssets mapAssets, TreeMaze layout) {
-        String id = mapAssets.mapId();
-        int separator = id.indexOf('/');
-        String root = separator < 0 ? id : id.substring(0, separator);
+        String root = mapAssets.mazeRootId();
         var key = new MazeRendererKey(root, layout);
         var renderer = mazeRenderers.get(key);
         if (renderer != null) {
@@ -234,7 +266,7 @@ public final class GameApplication extends ApplicationAdapter {
      * Advances and draws one desktop frame.
      *
      * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, minimap, HUD, diagnostics, and
-     * fade. Records phase durations in rolling timing windows and emits JFR events when enabled.
+     * fade. Reads maze completion from the simulation and records phase durations in rolling timing windows.
      *
      * <p>Time: Frame cost follows simulation and rendering. Each timing append is amortized O(1) and O(n) worst case for n buffered samples.<br>
      * Space: O(n) for timing window capacity, plus the simulation and render resources.
@@ -257,12 +289,7 @@ public final class GameApplication extends ApplicationAdapter {
         if (menus.screen() == GameMenus.Screen.MAIN) {
             Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-            var entries = new ArrayList<String>();
-            for (int i = 0; i < menus.maps().size(); i++) {
-                entries.add((i == menus.selectedMap() ? "[x] " : "[ ] ") + menus.maps().get(i));
-            }
-            entries.add("Play");
-            menuHud.render("Choose a map", entries, menus.selected(), false);
+            menuHud.render("Choose a map", menus.entries(), menus.selected(), false, menuStatus);
             // There is no world frame to report while the main menu is visible.
             frameEvent = null;
             return;
@@ -274,7 +301,7 @@ public final class GameApplication extends ApplicationAdapter {
         } else if (teleportFade.isActive()) {
             var destination = teleportFade.advance(simulationStart);
             if (destination != null) {
-                openMap(assets.forMap(destination.targetMap()), destination);
+                openMap(activeAssets.forMap(destination.targetMap()), destination, null);
                 teleportFade.arrived(System.nanoTime());
             }
         } else {
@@ -291,14 +318,11 @@ public final class GameApplication extends ApplicationAdapter {
         int minimapHeight = worldRenderer.renderMinimap(camera, gameSession.mobs(), player);
         inventoryHud.render(gameSession.inventory(), player);
         if (activeMazeSection != null) {
-            mazeSolved |=
-                    menus.screen() == GameMenus.Screen.PLAYING
-                            && activeMazeSection.isTarget()
-                            && Math.hypot(player.x() - TreeMaze.SIGN.x(), player.y() - TreeMaze.SIGN.y()) <= 1.5;
+            String root = activeAssets.mazeRootId();
             if (mazePuzzleHud == null) {
                 mazePuzzleHud = new MazePuzzleHud();
             }
-            mazePuzzleHud.render(camera, activeMazeSection, mazeSolved);
+            mazePuzzleHud.render(camera, activeMazeSection, solvedMazes.contains(root));
         }
         long renderEnd = System.nanoTime();
         frameIntervals.record(simulationStart, Math.round(dt * 1_000_000_000d));
@@ -333,7 +357,7 @@ public final class GameApplication extends ApplicationAdapter {
             renderTeleportFade();
         }
         if (menus.screen() == GameMenus.Screen.PAUSED) {
-            menuHud.render("Paused", List.of("Resume", "Main menu"), menus.selected(), true);
+            menuHud.render("Paused", menus.entries(), menus.selected(), true, menuStatus);
         }
         if (frameEvent != null) {
             frameEvent.finishCallback(simulationStart, renderStart, renderEnd, worldRenderer.terrainDrawCalls(), showPerformance);
@@ -341,12 +365,12 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Handles menu navigation and starts a fresh session for a chosen map.
+     * Routes keyboard and mouse menu input to gameplay, save, and load actions.
      *
-     * <p>Pause duration is excluded from the wall-clock teleport fade. Returning to the main menu keeps the old world until a new map is chosen.
+     * <p>Pause duration is excluded from the wall-clock teleport fade. Keyboard and mouse use the same visible row count.
      *
-     * <p>Time: O(n) average and worst case when clearing n retained sessions, plus map loading.<br>
-     * Space: O(1) beyond map loading and retained resources.
+     * <p>Time: O(n) average and worst case for hit testing n menu entries, plus the selected action.<br>
+     * Space: O(1) average and worst case before the selected action.
      */
     private void updateMenuInput() {
         var before = menus.screen();
@@ -358,29 +382,85 @@ public final class GameApplication extends ApplicationAdapter {
             if (Gdx.input.isKeyJustPressed(Input.Keys.DOWN) || Gdx.input.isKeyJustPressed(Input.Keys.S)) menus.move(1);
             boolean activate = Gdx.input.isKeyJustPressed(Input.Keys.ENTER);
             if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
-                int count = menus.screen() == GameMenus.Screen.MAIN ? menus.maps().size() + 1 : 2;
-                int entry = MenuHud.entryAt(Gdx.input.getX(), Gdx.input.getY(), Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), count);
+                int entry =
+                        MenuHud.entryAt(Gdx.input.getX(), Gdx.input.getY(), Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), menus.entryCount());
                 if (entry >= 0) {
                     menus.select(entry);
                     activate = true;
                 }
             }
             if (activate) {
-                String map = menus.activate();
-                if (map != null) {
-                    if (worldRenderer != null && activeMazeId == null) worldRenderer.dispose();
-                    worldRenderer = null;
-                    sessions.clear();
-                    gameSession = null;
-                    activeMazeId = null;
-                    activeMazeSection = null;
-                    teleportFade = new TeleportFade();
-                    openMap(assets.forMap(map), null);
+                switch (menus.activate()) {
+                    case PLAY -> {
+                        openMap(assets.forMap(menus.selectedMapId()), null, null);
+                        menus.startPlaying();
+                    }
+                    case CONTINUE -> continueGame();
+                    case SAVE -> saveGame();
+                    case NONE -> {}
                 }
             }
         }
-        if (before == GameMenus.Screen.PLAYING && menus.screen() == GameMenus.Screen.PAUSED) pausedAt = now;
-        if (before == GameMenus.Screen.PAUSED && menus.screen() == GameMenus.Screen.PLAYING) teleportFade.delay(now - pausedAt);
+        if (before != menus.screen()) {
+            menuStatus = "";
+            switch (menus.screen()) {
+                case MAIN -> menus.setSaveAvailable(saveStore.exists());
+                case PAUSED -> pausedAt = now;
+                case PLAYING -> {
+                    if (before == GameMenus.Screen.PAUSED) teleportFade.delay(now - pausedAt);
+                }
+            }
+        }
+    }
+
+    /**
+     * Saves the paused run once its map transition has finished.
+     *
+     * <p>Merges live room snapshots with saved rooms that have yet to be visited since loading.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n saved entries, plus file I/O.<br>
+     * Space: O(n) average and worst case for the snapshot.
+     */
+    private void saveGame() {
+        if (teleportFade.isActive()) {
+            menuStatus = "Resume and finish the transition before saving.";
+            return;
+        }
+        try {
+            var maps = new HashMap<>(pendingMapStates);
+            sessions.forEach((id, session) -> maps.put(id, session.saveMap()));
+            var mazes = new HashMap<String, MazeState>();
+            activeAssets
+                    .maps()
+                    .forEach((id, definition) -> {
+                        if (definition.mazePuzzle() != null) {
+                            mazes.put(id, new MazeState(definition.mazePuzzle(), solvedMazes.contains(id)));
+                        }
+                    });
+            saveStore.write(new SaveGame(gameSession.savePlayer(activeAssets.mapId()), gameSession.inventory().saveState(), maps, mazes));
+            menuStatus = "Game saved.";
+        } catch (IOException | IllegalArgumentException exception) {
+            menuStatus = "Could not save the game.";
+            Gdx.app.error("Save Game", menuStatus, exception);
+        }
+    }
+
+    /**
+     * Validates the stored snapshot and enters the restored run if it opens successfully.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n save and content entries, plus asset loading and placement.<br>
+     * Space: O(n) average and worst case for decoded state, plus the active session and graphics.
+     */
+    private void continueGame() {
+        try {
+            var save = saveStore.read();
+            openMap(save.resolveAssets(assets), null, save);
+            menus.startPlaying();
+        } catch (IOException | RuntimeException exception) {
+            menuStatus = "Could not load the game. " + exception.getMessage();
+            menus.setSaveAvailable(saveStore.exists());
+            Gdx.app.error("Continue", "Could not load the game.", exception);
+        }
     }
 
     /** Draws a black screen-sized rectangle at the transition's current opacity. */
@@ -487,8 +567,12 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Converts keyboard state to movement and attack input, advances the session with the worker pool, and starts a fade if movement entered a
-     * teleport tile.
+     * Advances the simulation and resolves teleports using the current run's catalog.
+     *
+     * <p>Checks the maze goal after movement so the target sign can mark the puzzle solved and start the map transition in the same step.
+     *
+     * <p>Time: O(1) average and worst case to sample inputs, plus simulation, destination lookup, and any transition work.<br>
+     * Space: O(1) for input state, plus simulation and transition resources.
      */
     private void updateSimulation(float dt) {
         int dx = 0;
@@ -507,21 +591,31 @@ public final class GameApplication extends ApplicationAdapter {
         }
         gameSession.update(dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
         var teleport = gameSession.takeTeleport();
+        var player = gameSession.player();
+        if (teleport == null && activeMazeSection != null && activeMazeSection.reachedTarget(player.x(), player.y())) {
+            solvedMazes.add(activeAssets.mazeRootId());
+            teleport = activeAssets.mazeCompletionTeleport();
+        }
         if (teleport != null) {
-            var destination = assets.forMap(teleport.targetMap());
-            if (activeMazeId != null && destination.map() == null) {
-                openMap(destination, teleport);
+            var destination = activeAssets.forMap(teleport.targetMap());
+            if (activeMazeSection != null && destination.mazeSection() != null && destination.mazeRootId().equals(activeAssets.mazeRootId())) {
+                openMap(destination, teleport, null);
             } else {
                 teleportFade.start(teleport, System.nanoTime());
             }
         }
     }
 
-    /** Shuts down the simulation pool and releases the application-owned drawing resources. */
+    /**
+     * Shuts down the simulation pool and releases the application-owned drawing resources.
+     *
+     * <p>Time: O(n) average and worst case for n cached renders, plus pool and resource cleanup.<br>
+     * Space: O(1) average and worst case to traverse the cache.
+     */
     @Override
     public void dispose() {
         simulationWorkers.shutdown();
-        if (worldRenderer != null && activeMazeId == null) {
+        if (worldRenderer != null && activeMazeSection == null) {
             worldRenderer.dispose();
         }
         mazeRenderers.values().forEach(map -> map.renderer().dispose());

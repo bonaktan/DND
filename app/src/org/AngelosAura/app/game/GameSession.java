@@ -2,11 +2,17 @@ package org.AngelosAura.app.game;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.MapTeleport.Tile;
+import org.AngelosAura.app.game.SaveGame.Drop;
+import org.AngelosAura.app.game.SaveGame.MapState;
+import org.AngelosAura.app.game.SaveGame.PlayerState;
+import org.AngelosAura.app.game.SaveGame.Stack;
 import org.AngelosAura.app.game.TileCollisions.Hitbox;
 import org.AngelosAura.app.game.TileCollisions.MobCollisions;
 import org.AngelosAura.app.game.content.GameAssets;
@@ -294,6 +300,70 @@ public final class GameSession {
     /** Returns the inventory carried by the player. */
     public Inventory inventory() {
         return inventory;
+    }
+
+    /** Captures the player and respawn origins separately in O(1) time and space. */
+    public PlayerState savePlayer(String mapId) {
+        return new PlayerState(mapId, new PlayerSpawn(player.x(), player.y()), entryPosition, player.health());
+    }
+
+    /**
+     * Restores the player after map construction and clears transient movement and attacks.
+     *
+     * <p>Uses the normal collision-aware placement for both origins in case terrain changed.
+     *
+     * <p>Time: O(1) typical and O(n) worst-case placement queries for n map tiles.<br>
+     * Space: O(1) average and worst case, plus collision scratch space.
+     */
+    public void restorePlayer(PlayerState state) {
+        var respawn = state.respawn();
+        var position = state.position();
+        if (respawn.x() >= columns || respawn.y() >= rows || position.x() >= columns || position.y() >= rows) {
+            throw new IllegalArgumentException("The saved player position is outside " + state.mapId());
+        }
+        arriveAt(respawn);
+        placeMob(player, playerCollisions, position.x(), position.y());
+        player.restoreHealth();
+        player.takeDamage(Math.max(0, player.maxHealth() - state.health()));
+    }
+
+    /**
+     * Captures ordered drops and the health of each originally spawned skeleton.
+     *
+     * <p>The encounter list retains defeated skeletons after the live mob list removes them.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n drops and skeletons.<br>
+     * Space: O(n) average and worst case for the snapshots.
+     */
+    public MapState saveMap() {
+        var drops = new ArrayList<Drop>(droppedItems.size());
+        for (var drop : droppedItems) {
+            drops.add(new Drop(new Stack(drop.item().id(), drop.item().qty), new PlayerSpawn(drop.x(), drop.y())));
+        }
+        var health = new HashMap<Tile, Integer>();
+        for (var encounter : skeletons) {
+            health.put(encounter.start, encounter.mob.health());
+        }
+        return new MapState(drops, health);
+    }
+
+    /**
+     * Applies saved drops and skeleton health to a newly constructed room.
+     *
+     * <p>Matches skeletons by spawn tile and compacts the live mob list to remove defeated ones.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n mobs, drops, and item definitions.<br>
+     * Space: O(n) average and worst case for drops and removal bookkeeping.
+     */
+    public void restoreMap(MapState state, GameAssets assets) {
+        for (var drop : state.drops()) {
+            droppedItems.add(new DroppedItem(drop.stack().restore(assets), drop.position().x(), drop.position().y()));
+        }
+        for (var encounter : skeletons) {
+            int health = state.skeletonHealth().getOrDefault(encounter.start, encounter.mob.maxHealth());
+            encounter.mob.takeDamage(Math.max(0, encounter.mob.maxHealth() - health));
+        }
+        mobs.removeIf(mob -> mob instanceof Skeleton && mob.health() == 0);
     }
 
     /** Stores the dropped stack and the world position from which the renderer centers its artwork. */

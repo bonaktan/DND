@@ -1,6 +1,10 @@
 package org.AngelosAura.app.game;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import org.AngelosAura.app.game.SaveGame.InventoryState;
+import org.AngelosAura.app.game.SaveGame.Stack;
+import org.AngelosAura.app.game.content.GameAssets;
 
 /**
  * Stores item stacks in eight selectable inventory slots.
@@ -11,8 +15,9 @@ import java.util.Arrays;
  * Space: O(n) for n slots, fixed at eight.
  */
 public class Inventory {
+    static final int SLOT_COUNT = 8;
     private static final Item EMPTY_SLOT = new Item();
-    private final Item[] items = new Item[8];
+    private final Item[] items = new Item[SLOT_COUNT];
     private int selectedItemIndex;
 
     /**
@@ -25,6 +30,38 @@ public class Inventory {
      */
     public Inventory() {
         Arrays.fill(items, EMPTY_SLOT);
+    }
+
+    /**
+     * Captures the inventory with empty slots and selection intact.
+     *
+     * <p>Time: O(n) average and worst case for n slots, fixed at eight.<br>
+     * Space: O(n) average and worst case for the snapshot.
+     */
+    public InventoryState saveState() {
+        var slots = new ArrayList<Stack>(items.length);
+        for (var item : items) {
+            slots.add(item == EMPTY_SLOT ? null : new Stack(item.id(), item.qty));
+        }
+        return new InventoryState(slots, selectedSlot());
+    }
+
+    /**
+     * Rebuilds the shared inventory by slot index, retaining gaps and independent stacks with the same ID.
+     *
+     * <p>Time: O(n) average and O(nm) worst case for n slots and m item definitions.<br>
+     * Space: O(n) average and worst case for the inventory and stacks.
+     */
+    public static Inventory fromSave(InventoryState state, GameAssets assets) {
+        var inventory = new Inventory();
+        for (int index = 0; index < inventory.items.length; index++) {
+            var stack = state.slots().get(index);
+            if (stack != null) {
+                inventory.items[index] = stack.restore(assets);
+            }
+        }
+        inventory.selectItem(state.selectedSlot());
+        return inventory;
     }
 
     /** Returns the number of selectable slots. */

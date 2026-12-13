@@ -8,6 +8,7 @@
  <tileset firstgid="55" source="../tilesets/terrain/cliffs.tsx"/>
  <tileset firstgid="66" source="../tilesets/terrain/ground.tsx"/>
  <tileset firstgid="84" source="../tilesets/terrain/water.tsx"/>
+ <tileset firstgid="99" source="Bush.tsx"/>
  <layer id="1" name="Ground and Paths" width="38" height="32">
   <data encoding="base64" compression="zlib">
    eJzt000KgzAQhuGczVYsbdWF/YHWqO39D9EvMAERgynETJRZPDsxL5lMpZSqhGAwwBNuCTSMfUDDl7HrDm/o4EUeo0auO2vpXlq6Iz1p7P/8X7Nyq23knKUQQuxJDVkCHVMHKBPo2FOXmXUeed6m60jnuhRwou9itZ3h4um64ZlLl3QtacjcXi7t7pyQTYbvnrqEbLG438zW2tY+6wd3m3K/
@@ -15,12 +16,12 @@
  </layer>
  <layer id="8" name="Cliffs" width="38" height="32">
   <data encoding="base64" compression="zlib">
-   eJztl1sKgCAQRd1VZQ9rC7X/vaSUZEOG47uYA/ejMDjYY26c1Qm3nF9lWpnpTJPN6MDmpZyEw7pUjOx5LwZwnNtLodwmEAHWlPByQbvnfs5cMff2i2yB1/dGlnCdJMB3sBbICwd54SAvHD5eM7t/A2FKeZnzPNV+h3rpHhl7tvt46Tnesasbxe5Ese5DDK+3LuhLrR2SvHA8/S98pYPbQvyLt5lbIoQfO9QQHSA=
+   eJztlusOgyAMRvtWbripewX3/u8yiRJJA6yUi43pSb4fEiQnXGtAJibSvm55bJmODN2MdmJe1mkm9GvFG8Jz8ULfvb0s1m1CmVGfK7woOPfe+4yKP7dSHVNr+y0ce/TyyfzXX9vlGKMF+AxSMdD2XKhXHuqVxx29Qm/Zv7T0WmC/t9ZESuF4+etXwyFEqZerI2u/mxwvt6+ecNZGtc8Ad99janilakEuUmtI9cojdsdKrW8pb4JyL0ZhUXj8AJ3jJcc=
   </data>
  </layer>
  <layer id="16" name="Flowers" width="38" height="32">
   <data encoding="base64" compression="zlib">
-   eJzt1TsKACAMA9CS+x/axUFEXfwkxTwourW2UCPsJNRQgtCsy8z4VPcCurtCnZgEG5ozQ13s+lb52X1j559hz+wnr/s8yudZ56Q4N5W939v5k26/Rb1nZtkV3c0AbQ==
+   eJztlcEKgCAQRGV/tQgS//8cggcZdBXRdgofDHpQ9ulKOVfmLIQB9GByi0hKhMVLHKcXwvbWEHa/zWYEaS8xQWDO4CmVWCPZyOB1pbHmZe2n1bfup3X9GtY9m4U3rB061810vFM0Sn39Yq9b55zBMbDnDa+gRPPCrGDFd99nGQW9eu4M964CvVj4y39gs3kAKzcSQQ==
   </data>
  </layer>
  <layer id="18" name="Pines (88 px)" width="38" height="32">

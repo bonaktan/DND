@@ -14,7 +14,8 @@
 
     "tree-maze": {
       "generator": "tree-maze",
-      "skeletonTexture": "Characters & NPC Mobs/Skeleton Idle.png"
+      "skeletonTexture": "Characters & NPC Mobs/Skeleton Idle.png",
+      "completionTeleport": { "targetMap": "pacman", "targetX": 11, "targetY": 0 }
     },
 
     "memoization":{

@@ -184,6 +184,67 @@ public final class GameAssets {
     }
 
     /**
+     * Returns the registered root ID for the current generated section.
+     *
+     * <p>Time: O(d) average and worst case for an ID of length d.<br>
+     * Space: O(d) average and worst case for a root ID copied from a section address.
+     */
+    public String mazeRootId() {
+        String id = selection.id();
+        int separator = id.indexOf('/');
+        return separator < 0 ? id : id.substring(0, separator);
+    }
+
+    /**
+     * Replaces generated layouts for a restored run before resolving its active room.
+     *
+     * <p>The new catalog retains authored definitions and contains the saved tree for each supplied maze root.
+     *
+     * <p>Time: O(n + d) average and O(n² + d) worst case for n catalog entries and an address of length d.<br>
+     * Space: O(n + d) average and worst case for the new catalog and active address.
+     */
+    public GameAssets withMazePuzzles(Map<String, TreeMazePuzzle> puzzles, String activeMapId) {
+        if (puzzles.isEmpty()) {
+            return forMap(activeMapId);
+        }
+        var maps = new LinkedHashMap<>(catalog.maps());
+        puzzles.forEach((id, puzzle) -> {
+            var map = maps.get(id);
+            if (map == null || map.mazePuzzle() == null) {
+                throw new IllegalArgumentException("Missing generated maze: " + id);
+            }
+            maps.put(
+                    id,
+                    new MapDefinition(
+                            map.path(),
+                            map.spawnCat(),
+                            map.spawnAreaSize(),
+                            map.tuning(),
+                            map.teleports(),
+                            map.skeleton(),
+                            map.catPatrols(),
+                            map.playerSpawn(),
+                            map.mazeSkeletonTexture(),
+                            puzzle,
+                            map.completionTeleport()));
+        });
+        return new GameAssets(
+                activeMapId,
+                maps,
+                catalog.playerTexture(),
+                catalog.catTexture(),
+                catalog.items(),
+                catalog.startingItem(),
+                catalog.baseTuning(),
+                catalog.playerStats(),
+                catalog.catStats(),
+                catalog.playerHitboxes(),
+                catalog.catHitboxes(),
+                catalog.mobAnimations(),
+                catalog.playerAnimationTextures());
+    }
+
+    /**
      * Resolves a map ID and follows a maze address just once.
      *
      * <p>Time: O(d) average and O(n + d) worst case for d ID characters and n registered maps.<br>
@@ -272,6 +333,16 @@ public final class GameAssets {
     public List<MapTeleport> teleports() {
         var section = selection.section();
         return section == null ? selection.definition().teleports() : section.layout().teleports(selection.id());
+    }
+
+    /**
+     * Returns the configured exit to use when the player finds the maze target, or null if omitted.
+     *
+     * <p>Time: O(1) average and worst case for an indexed definition lookup.<br>
+     * Space: O(1) average and worst case for the stored reference.
+     */
+    public MapTeleport mazeCompletionTeleport() {
+        return selection.definition().completionTeleport();
     }
 
     /**
@@ -701,7 +772,7 @@ public final class GameAssets {
     }
 
     /**
-     * Holds a map's spawn, mobs, tuning, transitions, and TMX path, which is absent for a generated maze.
+     * Holds a map's spawn, mobs, tuning, transitions, and either a TMX path or a generated maze.
      *
      * <p>Time: O(1) average and worst case for field access.<br>
      * Space: O(n) average and worst case for n authored settings, triggers, and patrol checkpoints.
@@ -716,8 +787,14 @@ public final class GameAssets {
             List<List<Waypoint>> catPatrols,
             PlayerSpawn playerSpawn,
             Path mazeSkeletonTexture,
-            TreeMazePuzzle mazePuzzle) {
-        /** Creates an authored map definition with no generated encounter artwork. */
+            TreeMazePuzzle mazePuzzle,
+            MapTeleport completionTeleport) {
+        /**
+         * Creates an authored map definition.
+         *
+         * <p>Time: O(n) average and O(n²) worst case for n tuning entries, triggers, and checkpoints.<br>
+         * Space: O(n) average and worst case for the copies.
+         */
         public MapDefinition(
                 Path path,
                 boolean spawnCat,
@@ -727,7 +804,27 @@ public final class GameAssets {
                 SkeletonSpawn skeleton,
                 List<List<Waypoint>> catPatrols,
                 PlayerSpawn playerSpawn) {
-            this(path, spawnCat, spawnAreaSize, tuning, teleports, skeleton, catPatrols, playerSpawn, null, null);
+            this(path, spawnCat, spawnAreaSize, tuning, teleports, skeleton, catPatrols, playerSpawn, null, null, null);
+        }
+
+        /**
+         * Creates a map definition without a completion teleport.
+         *
+         * <p>Time: O(n) average and O(n²) worst case for n tuning entries, triggers, and checkpoints.<br>
+         * Space: O(n) average and worst case for the copies.
+         */
+        public MapDefinition(
+                Path path,
+                boolean spawnCat,
+                int spawnAreaSize,
+                Map<Setting, Integer> tuning,
+                List<MapTeleport> teleports,
+                SkeletonSpawn skeleton,
+                List<List<Waypoint>> catPatrols,
+                PlayerSpawn playerSpawn,
+                Path mazeSkeletonTexture,
+                TreeMazePuzzle mazePuzzle) {
+            this(path, spawnCat, spawnAreaSize, tuning, teleports, skeleton, catPatrols, playerSpawn, mazeSkeletonTexture, mazePuzzle, null);
         }
 
         /**
@@ -783,14 +880,22 @@ public final class GameAssets {
                         new Config(
                                 game.location + ": " + field,
                                 entry,
-                                Set.of("tmx", "spawnCat", "catSpawnAreaSize", "config", "playerSpawn", "generator", "skeletonTexture"),
+                                Set.of(
+                                        "tmx",
+                                        "spawnCat",
+                                        "catSpawnAreaSize",
+                                        "config",
+                                        "playerSpawn",
+                                        "generator",
+                                        "skeletonTexture",
+                                        "completionTeleport"),
                                 Map.of("catSpeed", CAT_SPEED),
                                 tuning);
                 if (map.fields.containsKey("generator")) {
                     if (!"tree-maze".equals(map.string("generator", null))
                             || !tuning.isEmpty()
-                            || !Set.of("generator", "skeletonTexture").containsAll(map.fields.keySet())) {
-                        throw map.invalid("generator", "expected a tree-maze generator with optional skeletonTexture");
+                            || !Set.of("generator", "skeletonTexture", "completionTeleport").containsAll(map.fields.keySet())) {
+                        throw map.invalid("generator", "expected a tree-maze generator with optional skeletonTexture and completionTeleport");
                     }
                     var mazeSkeletonTexture = map.fields.containsKey("skeletonTexture") ? map.reference(root, "skeletonTexture", null) : null;
                     var entryTile = TreeMaze.ENTRY;
@@ -806,11 +911,15 @@ public final class GameAssets {
                                     List.of(),
                                     new PlayerSpawn(entryTile.x(), entryTile.y()),
                                     mazeSkeletonTexture,
-                                    TreeMazePuzzle.generate(new Random())));
+                                    TreeMazePuzzle.generate(new Random()),
+                                    loadCompletionTeleport(map)));
                     continue;
                 }
                 if (map.fields.containsKey("skeletonTexture")) {
                     throw map.invalid("skeletonTexture", "requires a tree-maze generator");
+                }
+                if (map.fields.containsKey("completionTeleport")) {
+                    throw map.invalid("completionTeleport", "requires a tree-maze generator");
                 }
                 var config = map.fields.containsKey("config") ? map.reference(root, "config", null) : null;
                 var details = config == null ? null : new Config(config, Set.of("teleports", "skeleton", "catPatrols"), Map.of(), Map.of());
@@ -843,26 +952,51 @@ public final class GameAssets {
         }
         for (var entry : maps.entrySet()) {
             var source = entry.getValue();
+            String field = "maps." + entry.getKey();
             for (var teleport : source.teleports()) {
-                var target = resolveMap(maps, teleport.targetMap());
-                if (target == null) {
-                    throw game.invalid(
-                            "maps." + entry.getKey(), "teleport at " + teleport.tile() + " references unknown map '" + teleport.targetMap() + "'");
-                }
                 validatePosition(bounds, source.path(), teleport.tile().x(), teleport.tile().y());
-                if (target.section() != null) {
-                    var arrival = teleport.arrival();
-                    if (arrival.x() >= TreeMaze.COLUMNS
-                            || arrival.y() >= TreeMaze.ROWS
-                            || !target.section().layout().isFloor(arrival.x(), arrival.y())) {
-                        throw game.invalid("maps." + entry.getKey(), "teleport arrival is outside the maze's walkable area");
-                    }
-                } else {
-                    validatePosition(bounds, target.definition().path(), teleport.arrival().x(), teleport.arrival().y());
-                }
+                validateTeleportArrival(game, field, maps, bounds, teleport);
+            }
+            if (source.completionTeleport() != null) {
+                validateTeleportArrival(game, field + ".completionTeleport", maps, bounds, source.completionTeleport());
             }
         }
         return maps;
+    }
+
+    /**
+     * Resolves a teleport destination and verifies that its arrival tile falls inside the destination.
+     *
+     * <p>Time: O(d) average and O(n + d) worst case for an ID of length d and n cached definitions, plus uncached TMX parsing.<br>
+     * Space: O(d) average and worst case for the resolved address, plus the shared bounds cache.
+     */
+    private static void validateTeleportArrival(
+            Config game, String field, Map<String, MapDefinition> maps, Map<Path, MapBounds> bounds, MapTeleport teleport) {
+        var target = resolveMap(maps, teleport.targetMap());
+        if (target == null) {
+            throw game.invalid(field, "teleport at " + teleport.tile() + " references unknown map '" + teleport.targetMap() + "'");
+        }
+        var arrival = teleport.arrival();
+        if (target.section() == null) {
+            validatePosition(bounds, target.definition().path(), arrival.x(), arrival.y());
+        } else if (arrival.x() >= TreeMaze.COLUMNS || arrival.y() >= TreeMaze.ROWS || !target.section().layout().isFloor(arrival.x(), arrival.y())) {
+            throw game.invalid(field, "teleport arrival is outside the maze's walkable area");
+        }
+    }
+
+    /**
+     * Reads an optional teleport destination for the generated maze's target sign.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n configuration fields.<br>
+     * Space: O(n) average and worst case for the indexed fields.
+     */
+    private static MapTeleport loadCompletionTeleport(Config map) {
+        var entry = map.fields.get("completionTeleport");
+        if (entry == null) {
+            return null;
+        }
+        var config = new Config(map.location + ": completionTeleport", entry, Set.of("targetMap", "targetX", "targetY"), Map.of(), Map.of());
+        return readTeleportDestination(config, TreeMaze.SIGN);
     }
 
     /**
@@ -940,12 +1074,22 @@ public final class GameAssets {
                             Map.of(),
                             Map.of());
             var tile = new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y"));
-            var arrival = new MapTeleport.Tile(config.coordinate("targetX"), config.coordinate("targetY"));
-            if (teleports.putIfAbsent(tile, new MapTeleport(tile, config.string("targetMap", null), arrival)) != null) {
+            if (teleports.putIfAbsent(tile, readTeleportDestination(config, tile)) != null) {
                 throw map.invalid("teleports", "duplicate source tile " + tile);
             }
         }
         return List.copyOf(teleports.values());
+    }
+
+    /**
+     * Combines a source tile with the configured destination ID and arrival coordinates.
+     *
+     * <p>Time: O(d) average and O(n + d) worst case for n indexed fields and an ID of length d.<br>
+     * Space: O(1) average and worst case for the transition and arrival.
+     */
+    private static MapTeleport readTeleportDestination(Config config, MapTeleport.Tile source) {
+        var arrival = new MapTeleport.Tile(config.coordinate("targetX"), config.coordinate("targetY"));
+        return new MapTeleport(source, config.string("targetMap", null), arrival);
     }
 
     /**

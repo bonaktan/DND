@@ -23,8 +23,13 @@ public final class MenuHud implements Disposable {
     private final SpriteBatch batch = new SpriteBatch();
     private final BitmapFont font = new BitmapFont();
 
-    /** Draws the title, entries and keyboard instructions. */
-    public void render(String title, List<String> entries, int selected, boolean overlay) {
+    /**
+     * Draws the title, entries, operation status, and keyboard instructions.
+     *
+     * <p>Time: O(n + c) average and worst case for n entries and c text characters.<br>
+     * Space: O(c) average and worst case for text layout.
+     */
+    public void render(String title, List<String> entries, int selected, boolean overlay, String status) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -48,7 +53,8 @@ public final class MenuHud implements Disposable {
             font.draw(batch, (i == selected ? ">  " : "") + entries.get(i), 0, y - i * spacing, width, Align.center, false);
         }
         font.setColor(Color.LIGHT_GRAY);
-        font.draw(batch, "Click or use Up / Down and Enter" + (overlay ? "    Esc: resume" : ""), 0, height * 0.12f, width, Align.center, false);
+        font.draw(batch, status, width * 0.1f, height * 0.17f, width * 0.8f, Align.center, true);
+        font.draw(batch, "Click or use Up / Down and Enter" + (overlay ? "    Esc: resume" : ""), 0, height * 0.09f, width, Align.center, false);
         batch.end();
     }
 
