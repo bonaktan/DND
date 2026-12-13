@@ -10,11 +10,14 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
+import com.badlogic.gdx.maps.tiled.tiles.AnimatedTiledMapTile;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ScreenUtils;
+import com.badlogic.gdx.utils.TimeUtils;
+import java.util.ArrayList;
 import java.util.List;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.mob.Player;
@@ -24,11 +27,12 @@ import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
 /**
  * Draws a circular view of the active map in the top-right corner.
  *
- * <p>Composites all visible layers and averages 2-by-2 texel blocks into a low-resolution grid. A stencil circle clips the terrain and the
- * full-resolution actor markers. A strip below the map reserves space for objectives.
+ * <p>Caches the terrain grid by camera view, adjoining terrain, and animation state. A stencil circle clips the cached terrain and the live actor
+ * markers. A strip below the map reserves space for objectives.
  *
- * <p>Time: O(n + p) average and worst case for n mobs and visited terrain layers and cells and p pixels drawn.<br>
- * Space: O(g²) for the two GPU buffers with grid width g, plus map renderer scratch space.
+ * <p>Time: O(m + a + p) average on a cache hit for m mobs, a sampled animations and p pixels drawn, plus cell traversal and buffer drawing on a miss.
+ * <br>
+ * Space: O(g² + r) for the GPU buffers with grid width g and r adjoining rooms, plus map renderer scratch space.
  */
 final class Minimap implements Disposable {
     private static final int MARGIN = 12;
@@ -51,16 +55,50 @@ final class Minimap implements Disposable {
     private final Rectangle seamClip = new Rectangle();
     private final Matrix4 screenProjection = new Matrix4();
     private final Vector2 playerMarker = new Vector2();
+    private final List<TerrainNeighbor> visibleTerrain = new ArrayList<>(3);
     private FrameBuffer sceneBuffer;
     private FrameBuffer pixelBuffer;
+    private TerrainView renderedTerrain;
+
+    /**
+     * Identifies adjoining terrain without retaining its simulation session.
+     *
+     * <p>Time: O(1) average and worst case to construct, plus seam equality when compared.<br>
+     * Space: O(1) for the references and revision.
+     */
+    private record TerrainNeighbor(MazeSeam seam, MapRenderer map, long revision) {}
+
+    /**
+     * Describes the terrain and projection stored in the pixel buffer.
+     *
+     * <p>Time: O(r) average and worst case to compare r adjoining rooms, plus seam comparisons.<br>
+     * Space: O(r) for the immutable snapshot of visible neighbors.
+     */
+    private record TerrainView(float x, float y, float diameter, MapRenderer map, long revision, List<TerrainNeighbor> neighbors, Texture buffer) {
+        /**
+         * Checks whether the cached pixels match the requested square projection, terrain, and buffer.
+         *
+         * <p>Time: O(r) average and worst case for r adjoining rooms, plus seam comparisons.<br>
+         * Space: O(1) comparison state.
+         */
+        boolean matches(OrthographicCamera view, MapRenderer map, long revision, List<TerrainNeighbor> neighbors, Texture buffer) {
+            return x == view.position.x
+                    && y == view.position.y
+                    && diameter == view.viewportWidth
+                    && this.map == map
+                    && this.revision == revision
+                    && this.buffer == buffer
+                    && this.neighbors.equals(neighbors);
+        }
+    }
 
     /**
      * Draws the frame, terrain, and markers and returns the occupied height from the top of the window.
      *
-     * <p>Draws the pixelated terrain through a circular stencil mask in screen coordinates, then draws markers in world coordinates. Restores the
-     * full-screen viewport and disables stencil testing before other HUD passes run.
+     * <p>Draws the cached terrain through a circular stencil mask in screen coordinates and redraws markers in world coordinates every frame.
+     * Restores the full-screen viewport and disables stencil testing before other HUD passes run.
      *
-     * <p>Time: O(n + p) average and worst case for n mobs and visited terrain layers and cells and p pixels drawn.<br>
+     * <p>Time: O(m + a + p) average and worst case for m mobs, a sampled animations and p pixels drawn, plus compositing on a cache miss.<br>
      * Space: O(1) local state, plus the minimap buffers and map renderer scratch space.
      */
     int render(MapRenderer map, ShapeRenderer shapes, WorldCamera worldCamera, List<Mob> mobs, Mob player, List<AdjoiningRoom> rooms) {
@@ -111,13 +149,14 @@ final class Minimap implements Disposable {
     }
 
     /**
-     * Composites the visible terrain and simplifies it with a 2-by-2 box filter.
+     * Updates the cached terrain grid when the view, visible neighbors, or animation frames change.
      *
-     * <p>The scene buffer is twice the grid width and height. Each grid pixel samples halfway between four scene texels, so hardware bilinear
-     * filtering gives their equally weighted average. Nearest-neighbor display keeps each grid pixel flat.
+     * <p>Samples one animation time across the active and adjoining maps. On a miss, renders terrain at twice the grid resolution and downsamples
+     * with bilinear filtering so each output pixel averages four scene texels.
      *
-     * <p>Time: O(n + g²) average and worst case for n visited layers and cells and grid width g, excluding terrain overdraw.<br>
-     * Space: O(g²) GPU buffer space, plus map renderer scratch space.
+     * <p>Time: O(a + r) average and worst case on a hit for a sampled animations and r adjoining rooms, plus O(n + g²) on a miss for n visited layers
+     * and cells and grid width g, excluding frame selection and terrain overdraw.<br>
+     * Space: O(g² + r) for the GPU buffers and room snapshot, plus map renderer scratch space.
      */
     private void simplifyTerrain(MapRenderer map, OrthographicCamera view, List<AdjoiningRoom> rooms) {
         if (sceneBuffer == null) {
@@ -133,22 +172,37 @@ final class Minimap implements Disposable {
             pixelBuffer.getColorBufferTexture().setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         }
 
+        // Use one tile clock across all passes so the cache describes the pixels actually drawn.
+        AnimatedTiledMapTile.updateAnimationBaseTime();
+        long now = TimeUtils.nanoTime();
+        long revision = map.sampleTerrainAnimation(now);
+        int size = sceneBuffer.getWidth();
+        visibleTerrain.clear();
+        for (var room : rooms) {
+            if (room.seam().clip(view, size, size, seamClip)) {
+                var terrain = room.renderer().terrain();
+                visibleTerrain.add(new TerrainNeighbor(room.seam(), terrain, terrain.sampleTerrainAnimation(now)));
+            }
+        }
+        var buffer = pixelBuffer.getColorBufferTexture();
+        if (renderedTerrain != null && renderedTerrain.matches(view, map, revision, visibleTerrain, buffer)) {
+            return;
+        }
+        renderedTerrain = null;
+
         sceneBuffer.begin();
         try {
             ScreenUtils.clear(GROUND_COLOR);
-            map.renderTerrain(view);
-            int size = sceneBuffer.getWidth();
-            for (var room : rooms) {
+            map.renderSampledTerrain(view);
+            for (var room : visibleTerrain) {
                 var seam = room.seam();
-                if (!seam.clip(view, size, size, seamClip)) {
-                    continue;
-                }
+                seam.clip(view, size, size, seamClip);
                 Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
                 try {
                     Gdx.gl.glScissor((int) seamClip.x, (int) seamClip.y, (int) seamClip.width, (int) seamClip.height);
                     ScreenUtils.clear(GROUND_COLOR);
                     seam.translateView(view, adjoiningView);
-                    room.renderer().renderTerrain(adjoiningView);
+                    room.map().renderSampledTerrain(adjoiningView);
                 } finally {
                     Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
                 }
@@ -164,6 +218,7 @@ final class Minimap implements Disposable {
         } finally {
             pixelBuffer.end();
         }
+        renderedTerrain = new TerrainView(view.position.x, view.position.y, view.viewportWidth, map, revision, List.copyOf(visibleTerrain), buffer);
     }
 
     /**

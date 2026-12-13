@@ -1,7 +1,9 @@
 package org.AngelosAura.app.presentation.assets;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.Texture.TextureFilter;
 import com.badlogic.gdx.utils.Disposable;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -12,9 +14,10 @@ import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 
 /**
- * Shares actor, inventory, and drop textures across the application.
+ * Shares actor, item, and maze terrain textures across the application.
  *
- * <p>Hash maps cache paths and explicit frame timelines on first use and retain the assets until disposal.
+ * <p>Hash maps cache paths and explicit frame timelines on first use and retain the assets until disposal. Maze terrain uses a separate cache to keep
+ * its sampling settings independent of actor and item artwork.
  *
  * <p>Time: O(1) average and O(n) worst-case cache lookup or resize for n artwork paths, plus loading on a miss.<br>
  * Space: O(n) cache entries, plus the loaded textures.
@@ -23,6 +26,15 @@ public final class GameTextures implements Disposable {
     private final Map<String, ItemArtwork> artwork;
     private final Map<Path, TextureAssets> textures = new HashMap<>();
     private final Map<List<TextureFrame>, TextureAssets> animations = new HashMap<>();
+    private final Map<MazeTexture, TextureAssets> mazeTextures = new HashMap<>();
+
+    /**
+     * Identifies maze artwork by its normalized file path and GPU sampling settings.
+     *
+     * <p>Time: O(1) average and worst case to construct the key, plus path hashing and comparison during lookup.<br>
+     * Space: O(1) for the key, plus the path.
+     */
+    private record MazeTexture(Path path, boolean mipMaps, TextureFilter min, TextureFilter mag) {}
 
     /**
      * Snapshots the item artwork registry.
@@ -62,6 +74,30 @@ public final class GameTextures implements Disposable {
     }
 
     /**
+     * Returns maze terrain artwork borrowed by every layout that uses the same file and sampling settings.
+     *
+     * <p>Normalizes relative path segments before looking up the asset and caches only fully loaded and filtered textures.
+     *
+     * <p>Time: O(1) average and O(n) worst case for n cached assets, plus path normalization and texture loading on a miss.<br>
+     * Space: O(1) scratch, plus the normalized path and any newly cached artwork.
+     */
+    public TextureAssets mazeTerrain(FileHandle file, boolean mipMaps, TextureFilter min, TextureFilter mag) {
+        var key = new MazeTexture(file.file().toPath().toAbsolutePath().normalize(), mipMaps, min, mag);
+        return mazeTextures.computeIfAbsent(
+                key,
+                settings -> {
+                    var asset = TextureAssets.load(file, settings.mipMaps());
+                    try {
+                        asset.setFilter(settings.min(), settings.mag());
+                        return asset;
+                    } catch (RuntimeException exception) {
+                        asset.dispose();
+                        throw exception;
+                    }
+                });
+    }
+
+    /**
      * Finds the artwork definition for an item ID.
      *
      * <p>Looks up the ID in the immutable hash map and reports missing definitions.
@@ -90,7 +126,7 @@ public final class GameTextures implements Disposable {
     }
 
     /**
-     * Releases all cached actor and item textures.
+     * Releases all cached actor, item, and maze terrain textures.
      *
      * <p>Iterates the hash map values, disposes each asset and its textures, then clears the cache.
      *
@@ -101,7 +137,9 @@ public final class GameTextures implements Disposable {
     public void dispose() {
         textures.values().forEach(TextureAssets::dispose);
         animations.values().forEach(TextureAssets::dispose);
+        mazeTextures.values().forEach(TextureAssets::dispose);
         textures.clear();
         animations.clear();
+        mazeTextures.clear();
     }
 }

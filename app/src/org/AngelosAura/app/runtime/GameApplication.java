@@ -252,7 +252,7 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Prepares the puzzle's terrain variants on entry and reuses them by corridor layout at every crossing.
+     * Prepares the puzzle's terrain variants with shared artwork and reuses them by corridor layout at every crossing.
      *
      * <p>Time: O(d) average and O(d + n) worst case for a d-character address and n variants, plus one-time renderer initialization.<br>
      * Space: O(d) for the lookup and O(n) for cached renderers, plus their assets.
@@ -268,9 +268,9 @@ public final class GameApplication extends ApplicationAdapter {
         // Every non-root fork uses one of four corridor shapes, regardless of its number.
         for (int mask = 0; mask < 4; mask++) {
             var branch = new MazeRendererKey(root, new TreeMaze(true, (mask & 1) != 0, (mask & 2) != 0));
-            mazeRenderers.computeIfAbsent(branch, variant -> loadMap(artwork, MapRenderer.forMaze(assetsRoot, variant.layout()), true));
+            mazeRenderers.computeIfAbsent(branch, variant -> loadMap(artwork, MapRenderer.forMaze(assetsRoot, variant.layout(), textures), true));
         }
-        return mazeRenderers.computeIfAbsent(key, variant -> loadMap(artwork, MapRenderer.forMaze(assetsRoot, variant.layout()), true));
+        return mazeRenderers.computeIfAbsent(key, variant -> loadMap(artwork, MapRenderer.forMaze(assetsRoot, variant.layout(), textures), true));
     }
 
     /**
@@ -313,8 +313,8 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Advances and draws one desktop frame.
      *
-     * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, minimap, HUD, diagnostics, and
-     * fade. Reads maze completion from the simulation and records phase durations in rolling timing windows.
+     * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, map-enabled minimap, HUD,
+     * diagnostics, and fade. Reads maze completion from the simulation and records phase durations in rolling timing windows.
      *
      * <p>Time: Frame cost follows simulation and rendering. Each timing append is amortized O(1) and O(n) worst case for n buffered samples.<br>
      * Space: O(n) for timing window capacity, plus the simulation and render resources.
@@ -363,7 +363,7 @@ public final class GameApplication extends ApplicationAdapter {
             camera.follow(player.x(), player.y(), dt);
         }
         worldRenderer.render(camera, gameSession, adjoiningRooms);
-        int minimapHeight = worldRenderer.renderMinimap(camera, gameSession.mobs(), player, adjoiningRooms);
+        int minimapHeight = activeAssets.showsMinimap() ? worldRenderer.renderMinimap(camera, gameSession.mobs(), player, adjoiningRooms) : 0;
         inventoryHud.render(gameSession.inventory(), player);
         if (activeMazeSection != null) {
             String root = activeAssets.mazeRootId();

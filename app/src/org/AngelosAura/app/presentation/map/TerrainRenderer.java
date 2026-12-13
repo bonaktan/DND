@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.maps.tiled.TiledMap;
+import com.badlogic.gdx.maps.tiled.TiledMapImageLayer;
 import com.badlogic.gdx.maps.tiled.TiledMapTile;
 import com.badlogic.gdx.maps.tiled.TiledMapTileLayer;
 import com.badlogic.gdx.maps.tiled.renderers.OrthogonalTiledMapRenderer;
@@ -28,6 +29,7 @@ import org.AngelosAura.app.presentation.map.MapRenderer.DepthLayer;
 final class TerrainRenderer extends OrthogonalTiledMapRenderer {
     private final TerrainBatch terrainBatch;
     private final Map<TiledMapTileLayer, Rectangle> artworkBounds = new IdentityHashMap<>();
+    private boolean sampledAnimations;
 
     /** Creates an orthogonal renderer with an owned multi-texture batch. */
     TerrainRenderer(TiledMap map, float unitScale) {
@@ -175,12 +177,51 @@ final class TerrainRenderer extends OrthogonalTiledMapRenderer {
         }
     }
 
-    /** Enables the terrain shader and batch behavior for the start of a map pass. */
+    /**
+     * Selects the pre-sampled animation state for a terrain snapshot.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) for the mode flag.
+     */
+    void useSampledAnimations(boolean sampledAnimations) {
+        this.sampledAnimations = sampledAnimations;
+    }
+
+    /**
+     * Draws an image layer with the snapshot texture when rendering cached terrain.
+     *
+     * <p>Time: O(1) average and worst-case setup, plus image drawing and any live frame selection.<br>
+     * Space: O(1) for the region reference.
+     */
+    @Override
+    public void renderImageLayer(TiledMapImageLayer layer) {
+        if (sampledAnimations && layer.getTextureRegion() instanceof TerrainAnimations.ImageRegion region) {
+            region.useSampled(true);
+            try {
+                super.renderImageLayer(layer);
+            } finally {
+                region.useSampled(false);
+            }
+        } else {
+            super.renderImageLayer(layer);
+        }
+    }
+
+    /**
+     * Enables terrain batching and advances the tile clock only for a live map pass.
+     *
+     * <p>Time: O(1) average and worst-case setup, plus batch and shader work.<br>
+     * Space: O(1) for the pass state.
+     */
     @Override
     protected void beginRender() {
         terrainBatch.drawingTerrain = true;
         terrainBatch.setShader(terrainBatch.terrainShader);
-        super.beginRender();
+        if (sampledAnimations) {
+            batch.begin();
+        } else {
+            super.beginRender();
+        }
     }
 
     /** Finishes the terrain pass and restores plain sprite drawing. */

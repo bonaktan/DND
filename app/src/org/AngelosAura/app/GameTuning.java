@@ -6,7 +6,12 @@ import java.util.Map;
 
 /** Resolves simulation and display settings from live overrides, authored values, and built-in defaults, in that order. */
 public final class GameTuning {
-    /** Defines the range, default, and adjustment step for each setting. */
+    /**
+     * Defines the range, default, and adjustment step for each setting.
+     *
+     * <p>Time: O(1) average and worst case for applying one setting's rules.<br>
+     * Space: O(1) metadata per setting.
+     */
     public enum Setting {
         PLAYER_SPEED("Player speed (tiles/s)", 8, 1, 30, 1),
         PLAYER_ACCELERATION("Player acceleration (tiles/s^2)", 60, 1, 100, 5),
@@ -19,6 +24,7 @@ public final class GameTuning {
         CAMERA_PIXEL_SNAP("Camera pixel snapping (0=off)", 0, 0, 1, 1),
         CAMERA_VIEW_COLUMNS("Minimum camera view columns", 40, 1, 120, 1),
         CAMERA_VIEW_ROWS("Minimum camera view rows", 25, 1, 120, 1),
+        CAMERA_ZOOM_PERCENT("Camera zoom (%)", 100, 25, 400, 5),
         RENDER_FPS("Render FPS cap (0=off)", 60, 0, 240, 1),
         RENDER_VSYNC("VSync (0=off)", 1, 0, 1, 1);
 

@@ -226,7 +226,8 @@ public final class GameAssets {
                             map.playerSpawn(),
                             map.mazeSkeletonTexture(),
                             puzzle,
-                            map.completionTeleport()));
+                            map.completionTeleport(),
+                            map.showMinimap()));
         });
         return new GameAssets(
                 activeMapId,
@@ -307,6 +308,16 @@ public final class GameAssets {
     /** Reports whether the selected map enables cat spawning. */
     public boolean spawnCat() {
         return selection.definition().spawnCat();
+    }
+
+    /**
+     * Reports whether the selected map or generated room displays the minimap.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) for the flag lookup.
+     */
+    public boolean showsMinimap() {
+        return selection.definition().showMinimap();
     }
 
     /** Returns the selected map's cat spawn-window size in tiles. */
@@ -524,6 +535,8 @@ public final class GameAssets {
                                 CAMERA_VIEW_COLUMNS,
                                 "cameraViewRows",
                                 CAMERA_VIEW_ROWS,
+                                "cameraZoomPercent",
+                                CAMERA_ZOOM_PERCENT,
                                 "renderFps",
                                 RENDER_FPS,
                                 "renderVsync",
@@ -772,7 +785,7 @@ public final class GameAssets {
     }
 
     /**
-     * Holds a map's spawn, mobs, tuning, transitions, and either a TMX path or a generated maze.
+     * Holds a map's spawn, mobs, display settings, transitions, and either a TMX path or a generated maze.
      *
      * <p>Time: O(1) average and worst case for field access.<br>
      * Space: O(n) average and worst case for n authored settings, triggers, and patrol checkpoints.
@@ -788,7 +801,8 @@ public final class GameAssets {
             PlayerSpawn playerSpawn,
             Path mazeSkeletonTexture,
             TreeMazePuzzle mazePuzzle,
-            MapTeleport completionTeleport) {
+            MapTeleport completionTeleport,
+            boolean showMinimap) {
         /**
          * Creates an authored map definition.
          *
@@ -825,6 +839,39 @@ public final class GameAssets {
                 Path mazeSkeletonTexture,
                 TreeMazePuzzle mazePuzzle) {
             this(path, spawnCat, spawnAreaSize, tuning, teleports, skeleton, catPatrols, playerSpawn, mazeSkeletonTexture, mazePuzzle, null);
+        }
+
+        /**
+         * Creates a map definition with the default minimap visibility.
+         *
+         * <p>Time: O(n) average and O(n²) worst case for n tuning entries, triggers, and checkpoints.<br>
+         * Space: O(n) average and worst case for the copies.
+         */
+        public MapDefinition(
+                Path path,
+                boolean spawnCat,
+                int spawnAreaSize,
+                Map<Setting, Integer> tuning,
+                List<MapTeleport> teleports,
+                SkeletonSpawn skeleton,
+                List<List<Waypoint>> catPatrols,
+                PlayerSpawn playerSpawn,
+                Path mazeSkeletonTexture,
+                TreeMazePuzzle mazePuzzle,
+                MapTeleport completionTeleport) {
+            this(
+                    path,
+                    spawnCat,
+                    spawnAreaSize,
+                    tuning,
+                    teleports,
+                    skeleton,
+                    catPatrols,
+                    playerSpawn,
+                    mazeSkeletonTexture,
+                    mazePuzzle,
+                    completionTeleport,
+                    true);
         }
 
         /**
@@ -886,16 +933,20 @@ public final class GameAssets {
                                         "catSpawnAreaSize",
                                         "config",
                                         "playerSpawn",
+                                        "showMinimap",
                                         "generator",
                                         "skeletonTexture",
                                         "completionTeleport"),
-                                Map.of("catSpeed", CAT_SPEED),
+                                Map.of("catSpeed", CAT_SPEED, "cameraZoomPercent", CAMERA_ZOOM_PERCENT),
                                 tuning);
+                boolean showMinimap = map.flag("showMinimap", true);
                 if (map.fields.containsKey("generator")) {
                     if (!"tree-maze".equals(map.string("generator", null))
-                            || !tuning.isEmpty()
-                            || !Set.of("generator", "skeletonTexture", "completionTeleport").containsAll(map.fields.keySet())) {
-                        throw map.invalid("generator", "expected a tree-maze generator with optional skeletonTexture and completionTeleport");
+                            || !Set.of("generator", "skeletonTexture", "completionTeleport", "cameraZoomPercent", "showMinimap")
+                                    .containsAll(map.fields.keySet())) {
+                        throw map.invalid(
+                                "generator",
+                                "expected a tree-maze generator with optional skeletonTexture, completionTeleport, cameraZoomPercent, and showMinimap");
                     }
                     var mazeSkeletonTexture = map.fields.containsKey("skeletonTexture") ? map.reference(root, "skeletonTexture", null) : null;
                     var entryTile = TreeMaze.ENTRY;
@@ -905,14 +956,15 @@ public final class GameAssets {
                                     null,
                                     false,
                                     spawnAreaSize,
-                                    Map.of(),
+                                    tuning,
                                     List.of(),
                                     null,
                                     List.of(),
                                     new PlayerSpawn(entryTile.x(), entryTile.y()),
                                     mazeSkeletonTexture,
                                     TreeMazePuzzle.generate(new Random()),
-                                    loadCompletionTeleport(map)));
+                                    loadCompletionTeleport(map),
+                                    showMinimap));
                     continue;
                 }
                 if (map.fields.containsKey("skeletonTexture")) {
@@ -947,7 +999,11 @@ public final class GameAssets {
                                 details == null ? List.of() : loadTeleports(details),
                                 skeleton,
                                 details == null ? List.of() : loadCatPatrols(details, tmx, bounds),
-                                playerSpawn));
+                                playerSpawn,
+                                null,
+                                null,
+                                null,
+                                showMinimap));
             }
         }
         for (var entry : maps.entrySet()) {

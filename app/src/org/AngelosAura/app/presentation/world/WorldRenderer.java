@@ -242,9 +242,14 @@ public final class WorldRenderer implements Disposable {
         batch.draw(texture, x, y, width, height);
     }
 
-    /** Draws terrain alone for an adjoining room's minimap pass. */
-    void renderTerrain(OrthographicCamera view) {
-        mapRenderer.renderTerrain(view);
+    /**
+     * Exposes the terrain for sampling and drawing an adjoining room on the minimap.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) for the returned reference.
+     */
+    MapRenderer terrain() {
+        return mapRenderer;
     }
 
     /**

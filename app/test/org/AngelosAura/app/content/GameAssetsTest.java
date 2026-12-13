@@ -1,5 +1,6 @@
 package org.AngelosAura.app.content;
 
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_ZOOM_PERCENT;
 import static org.AngelosAura.app.GameTuning.Setting.CAT_SPEED;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_ACCELERATION;
 import static org.AngelosAura.app.GameTuning.Setting.PLAYER_SPEED;
@@ -131,6 +132,49 @@ final class GameAssetsTest {
         var session = new GameSession(100, 100, new GameTuning(alternate.tuning()), alternate);
         assertEquals(8.25f, session.player().x());
         assertEquals(17.5f, session.player().y());
+    }
+
+    /**
+     * Checks camera zoom and minimap visibility for authored maps, generated rooms, and restored mazes.
+     *
+     * <p>Time: O(1) average and worst case for the fixed assertions, plus content loading and maze generation.<br>
+     * Space: O(1) for the assertions, plus the loaded catalog and generated maze.
+     */
+    @Test
+    void resolvesMapDisplaySettingsForAuthoredMapsAndMazeRooms(@TempDir Path root) throws IOException {
+        writeMap(root.resolve("level.tmx"));
+        copyTexture(root);
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {
+                  "startMap": "base",
+                  "cameraZoomPercent": 90,
+                  "maps": {
+                    "base": {"tmx": "level.tmx"},
+                    "detail": {"tmx": "level.tmx", "cameraZoomPercent": 160, "showMinimap": false},
+                    "maze": {"generator": "tree-maze", "cameraZoomPercent": 125, "showMinimap": false}
+                  }
+                }
+                """);
+
+        var base = GameAssets.load(root);
+        var detail = base.forMap("detail");
+        var maze = base.forMap("maze");
+        var room = maze.forMap(maze.teleports().getFirst().targetMap());
+        assertEquals(90, base.tuning().get(CAMERA_ZOOM_PERCENT));
+        assertEquals(160, detail.tuning().get(CAMERA_ZOOM_PERCENT));
+        assertEquals(125, maze.tuning().get(CAMERA_ZOOM_PERCENT));
+        assertEquals(125, room.tuning().get(CAMERA_ZOOM_PERCENT));
+        assertEquals(90, room.forMap("base").tuning().get(CAMERA_ZOOM_PERCENT));
+        assertTrue(base.showsMinimap());
+        assertFalse(detail.showsMinimap());
+        assertFalse(maze.showsMinimap());
+        assertFalse(room.showsMinimap());
+
+        var restored = base.withMazePuzzles(Map.of("maze", maze.maps().get("maze").mazePuzzle()), room.mapId());
+        assertEquals(125, restored.tuning().get(CAMERA_ZOOM_PERCENT));
+        assertFalse(restored.showsMinimap());
     }
 
     /** Verifies that the authored software frame cap and vertical sync can be set independently. */

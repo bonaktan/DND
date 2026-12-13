@@ -7,6 +7,7 @@ import static org.AngelosAura.app.GameTuning.Setting.CAMERA_PADDING_PERCENT;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_PIXEL_SNAP;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_COLUMNS;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_ROWS;
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_ZOOM_PERCENT;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.OrthographicCamera;
@@ -17,8 +18,8 @@ import org.AngelosAura.app.GameTuning;
 /**
  * Maintains a smooth orthographic view of the player and map.
  *
- * <p>Tracks the follow center, target, and interpolation progress separately. The viewport preserves aspect ratio, and optional pixel snapping
- * changes only the submitted render position.
+ * <p>Tracks the follow center, target, and interpolation progress separately. The viewport preserves aspect ratio as the authored or live zoom scales
+ * both dimensions. Optional pixel snapping changes only the submitted render position.
  *
  * <p>Time: O(1) average and worst case per update for the fixed number of coordinates and settings. <br>
  * Space: O(1) for two center vectors and scalar state.
@@ -152,13 +153,21 @@ public final class WorldCamera {
         camera.position.set(x, y, 0f);
     }
 
-    /** Preserves the screen aspect ratio by expanding whichever world dimension needs more space to meet both configured minimums. */
+    /**
+     * Fits the base view to the screen aspect ratio and applies the active map's zoom.
+     *
+     * <p>Scales both axes by the same reciprocal zoom factor so the projection, edge bounds, and minimap all use the resulting world span.
+     *
+     * <p>Time: O(1) average and worst case for the fixed number of settings and axes.<br>
+     * Space: O(1) for the aspect ratio and scale.
+     */
     private void updateViewSize() {
         int minColumns = tuning.get(CAMERA_VIEW_COLUMNS);
         int minRows = tuning.get(CAMERA_VIEW_ROWS);
         double aspectRatio = screenAspectRatio > 0 ? screenAspectRatio : (double) minColumns / minRows;
-        camera.viewportWidth = Math.max(minColumns, (float) (minRows * aspectRatio));
-        camera.viewportHeight = Math.max(minRows, (float) (minColumns / aspectRatio));
+        double scale = PERCENT_PER_WHOLE / (double) tuning.get(CAMERA_ZOOM_PERCENT);
+        camera.viewportWidth = (float) (Math.max(minColumns, minRows * aspectRatio) * scale);
+        camera.viewportHeight = (float) (Math.max(minRows, minColumns / aspectRatio) * scale);
     }
 
     /** Chooses the nearest center that puts the target inside the current axis's deadzone. */

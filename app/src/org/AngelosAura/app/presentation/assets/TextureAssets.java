@@ -121,9 +121,24 @@ public final class TextureAssets implements Disposable {
         return maxAspectRatio;
     }
 
-    /** Selects the current texture using the time elapsed since the asset was loaded. */
+    /**
+     * Selects the current texture using the time elapsed since the asset was loaded.
+     *
+     * <p>Time: O(f) average and worst-case upper bound for f animation frames.<br>
+     * Space: O(1) for the sampled time and frame.
+     */
     public Texture current() {
-        return at(TimeUtils.timeSinceNanos(started) / 1_000_000);
+        return current(TimeUtils.nanoTime());
+    }
+
+    /**
+     * Selects a texture at a monotonic timestamp so several animations can be sampled together.
+     *
+     * <p>Time: O(f) average and worst-case upper bound for f animation frames.<br>
+     * Space: O(1) for the elapsed time and frame.
+     */
+    public Texture current(long nowNanos) {
+        return at((nowNanos - started) / 1_000_000);
     }
 
     /**

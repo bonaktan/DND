@@ -29,6 +29,7 @@ import java.util.List;
 import org.AngelosAura.app.game.MapGeometry;
 import org.AngelosAura.app.game.TileCollisions;
 import org.AngelosAura.app.game.content.TreeMaze;
+import org.AngelosAura.app.presentation.assets.GameTextures;
 import org.AngelosAura.app.presentation.assets.TextureAssets;
 
 /**
@@ -58,6 +59,7 @@ public final class MapRenderer implements Disposable {
     private final int[] backgroundLayers;
     private final List<DepthLayer> depthLayers;
     private final List<DepthLayer> visibleDepthLayers = new ArrayList<>();
+    private TerrainAnimations terrainAnimations;
 
     /**
      * Loads an authored TMX and initializes its terrain render passes.
@@ -66,7 +68,17 @@ public final class MapRenderer implements Disposable {
      * Space: O(n) for the map, layer indices, and resource bookkeeping, plus textures.
      */
     public MapRenderer(Path mapPath) {
-        this(new RelativeTilesetMapLoader().load(mapPath.toString()));
+        this(new RelativeTilesetMapLoader(null).load(mapPath.toString()));
+    }
+
+    /**
+     * Loads a standalone maze map with locally owned artwork.
+     *
+     * <p>Time: O(n) average and worst case for masking n ground cells, plus map and texture loading.<br>
+     * Space: O(n) for the map cells, plus the owned textures.
+     */
+    public static MapRenderer forMaze(Path assetsRoot, TreeMaze maze) {
+        return forMaze(assetsRoot, maze, null);
     }
 
     /**
@@ -102,15 +114,15 @@ public final class MapRenderer implements Disposable {
      * Loads the appropriate forest template and fills closed corridors with solid ground.
      *
      * <p>The ground tile at the map's corner also covers paths that this node does not use. Reusing that tile keeps the visuals and the ground
-     * tileset's collision aligned.
+     * tileset's collision aligned. The map borrows artwork when a shared texture cache is supplied.
      *
      * <p>Time: O(n) average and worst case to mask n ground cells, plus loading and texture decoding.<br>
-     * Space: O(1) extra space for masking, plus the loaded tile layers and textures.
+     * Space: O(1) extra space for masking, plus the loaded tile layers and any new cached textures.
      */
-    public static MapRenderer forMaze(Path assetsRoot, TreeMaze maze) {
+    public static MapRenderer forMaze(Path assetsRoot, TreeMaze maze, GameTextures textures) {
         String filename = maze.hasChildren() ? "The Gloomy Forest.tmx" : "The Gloomy END.tmx";
         var template = assetsRoot.resolve("map/tree-maze").resolve(filename);
-        var map = new RelativeTilesetMapLoader().load(template.toString());
+        var map = new RelativeTilesetMapLoader(textures).load(template.toString());
         try {
             if (!(map.getLayers().get("Ground") instanceof TiledMapTileLayer ground)
                     || ground.getWidth() != TreeMaze.COLUMNS
@@ -175,7 +187,23 @@ public final class MapRenderer implements Disposable {
     }
 
     /**
-     * Composites the visible background and depth-sorted scenery layers for the minimap.
+     * Samples this map's terrain animations and returns their revision for minimap caching.
+     *
+     * <p>The caller updates the shared tiled-map clock once before sampling all contributing maps. Builds the animation index on first use so maze
+     * layouts that never appear in the minimap only incur their normal world rendering setup.
+     *
+     * <p>Time: O(a) average and worst case to sample a animations, plus their frame selection work and first-use indexing of layers and cells.<br>
+     * Space: O(a) for the animation index and O(1) extra scratch per sample.
+     */
+    public long sampleTerrainAnimation(long nowNanos) {
+        if (terrainAnimations == null) {
+            terrainAnimations = new TerrainAnimations(map.getLayers());
+        }
+        return terrainAnimations.sample(nowNanos);
+    }
+
+    /**
+     * Composites visible background and depth-sorted scenery for a terrain-only pass.
      *
      * <p>Time: O(n) average and worst case for n visited layers and cells, plus drawing.<br>
      * Space: O(d) for the reused list of d visible depth layers.
@@ -185,6 +213,23 @@ public final class MapRenderer implements Disposable {
         int count = visibleDepthLayers().size();
         if (count > 0) {
             renderDepthLayers(0, count);
+        }
+    }
+
+    /**
+     * Composites the minimap terrain using the sampled animation state.
+     *
+     * <p>Draws the background followed by depth-sorted scenery without advancing the animation clock between passes.
+     *
+     * <p>Time: O(n) average and worst case for n visited layers and cells, plus drawing.<br>
+     * Space: O(d) for the reused list of d visible depth layers.
+     */
+    public void renderSampledTerrain(OrthographicCamera camera) {
+        renderer.useSampledAnimations(true);
+        try {
+            renderTerrain(camera);
+        } finally {
+            renderer.useSampledAnimations(false);
         }
     }
 
@@ -289,20 +334,32 @@ public final class MapRenderer implements Disposable {
         map.dispose();
     }
 
-    /** Extends the TMX loader with TSX-relative paths and embedded texture animation support. */
+    /**
+     * Loads TSX-relative artwork and embedded animations with local or shared texture ownership.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n dependencies and tile entries, plus decoding and map loading.<br>
+     * Space: O(n) for dependency lookups and animation bindings, plus new textures and map data.
+     */
     static class RelativeTilesetMapLoader extends TmxMapLoader {
         private final ObjectMap<Texture, TextureAssets> animations = new ObjectMap<>();
+        private final GameTextures sharedMazeTextures;
 
-        /** Resolves the map's starting filename as an absolute path. */
-        RelativeTilesetMapLoader() {
+        /**
+         * Uses absolute map paths and optionally borrows artwork from the maze texture cache.
+         *
+         * <p>Time: O(1) average and worst case.<br>
+         * Space: O(1) for the resolver and cache reference.
+         */
+        RelativeTilesetMapLoader(GameTextures sharedMazeTextures) {
             super(new AbsoluteFileHandleResolver());
+            this.sharedMazeTextures = sharedMazeTextures;
         }
 
         /**
-         * Loads a TMX with owned texture assets and embedded animation support.
+         * Loads a TMX with embedded animation support and records ownership for locally loaded assets.
          *
          * <p>Parses dependencies and caches each unique path in an ObjectMap before passing first-frame regions to libGDX. Transfers ownership to the
-         * map after loading succeeds.
+         * map after loading succeeds when no shared cache was supplied.
          *
          * <p>Time: O(n) average and O(n^2) worst-case hash bound for n dependencies, plus XML parsing, texture loading, and map construction.<br>
          * Space: O(n) for caches, plus the loaded map and textures.
@@ -315,20 +372,32 @@ public final class MapRenderer implements Disposable {
             try {
                 for (FileHandle file : getDependencyFileHandles(mapFile)) {
                     if (!textures.containsKey(file.path())) {
-                        var texture = TextureAssets.load(file, parameters.generateMipMaps);
-                        textures.put(file.path(), texture);
-                        texture.setFilter(parameters.textureMinFilter, parameters.textureMagFilter);
+                        TextureAssets texture;
+                        if (sharedMazeTextures == null) {
+                            texture = TextureAssets.load(file, parameters.generateMipMaps);
+                            textures.put(file.path(), texture);
+                            texture.setFilter(parameters.textureMinFilter, parameters.textureMagFilter);
+                        } else {
+                            texture =
+                                    sharedMazeTextures.mazeTerrain(
+                                            file, parameters.generateMipMaps, parameters.textureMinFilter, parameters.textureMagFilter);
+                            textures.put(file.path(), texture);
+                        }
                         if (texture.frames().size() > 1) {
                             animations.put(texture.first(), texture);
                         }
                     }
                 }
                 TiledMap map = loadTiledMap(mapFile, parameters, path -> new TextureRegion(textures.get(path).first()));
-                map.setOwnedResources(textures.values().toArray());
+                if (sharedMazeTextures == null) {
+                    map.setOwnedResources(textures.values().toArray());
+                }
                 return map;
             } catch (RuntimeException exception) {
-                for (var texture : textures.values()) {
-                    texture.dispose();
+                if (sharedMazeTextures == null) {
+                    for (var texture : textures.values()) {
+                        texture.dispose();
+                    }
                 }
                 throw exception;
             } finally {
@@ -420,13 +489,7 @@ public final class MapRenderer implements Disposable {
                         if (animation == null) {
                             return still;
                         }
-                        return new TextureRegion(still) {
-                            /** Selects the active animation texture whenever the layer renderer reads the region. */
-                            @Override
-                            public Texture getTexture() {
-                                return animation.current();
-                            }
-                        };
+                        return new TerrainAnimations.ImageRegion(still, animation);
                     });
         }
 

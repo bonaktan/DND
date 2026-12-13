@@ -6,6 +6,7 @@ import static org.AngelosAura.app.GameTuning.Setting.CAMERA_PADDING_PERCENT;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_PIXEL_SNAP;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_COLUMNS;
 import static org.AngelosAura.app.GameTuning.Setting.CAMERA_VIEW_ROWS;
+import static org.AngelosAura.app.GameTuning.Setting.CAMERA_ZOOM_PERCENT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -87,6 +88,31 @@ class WorldCameraTest {
         assertTrue(camera.viewRows() > minRows);
         assertTrue(camera.viewColumns() > 2 * minColumns);
         assertEquals(tuning.get(CAMERA_VIEW_ROWS), camera.viewRows());
+    }
+
+    /**
+     * Checks that map zoom changes scale both axes without requiring a window resize.
+     *
+     * <p>Time: O(1) average and worst case for the fixed settings and viewport assertions.<br>
+     * Space: O(1) for the camera and settings.
+     */
+    @Test
+    void scalesTheWholeViewportWhenTheMapZoomChanges() {
+        var tuning = new GameTuning(Map.of(CAMERA_VIEW_COLUMNS, 24, CAMERA_VIEW_ROWS, 12, CAMERA_ZOOM_PERCENT, 100));
+        var camera = new WorldCamera(50f, 50f, 100, 100, tuning);
+        camera.resize(900, 600);
+        assertEquals(24f, camera.viewColumns());
+        assertEquals(16f, camera.viewRows());
+
+        tuning.setAuthoredValues(Map.of(CAMERA_VIEW_COLUMNS, 24, CAMERA_VIEW_ROWS, 12, CAMERA_ZOOM_PERCENT, 200));
+        camera.follow(50f, 50f, 0f);
+        assertEquals(12f, camera.viewColumns());
+        assertEquals(8f, camera.viewRows());
+
+        tuning.setAuthoredValues(Map.of(CAMERA_VIEW_COLUMNS, 24, CAMERA_VIEW_ROWS, 12, CAMERA_ZOOM_PERCENT, 50));
+        camera.follow(50f, 50f, 0f);
+        assertEquals(48f, camera.viewColumns());
+        assertEquals(32f, camera.viewRows());
     }
 
     /** Verifies that the camera stops at both horizontal map limits. */

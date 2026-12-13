@@ -59,6 +59,15 @@ Register a map in `game.json` under `maps` with a unique lowercase ID and a
 `village`, which loads [TheVillage2.tmx](map/TheVillage2.tmx).
 Older files with a single top-level `map` path still load as `village`.
 
+Set `cameraZoomPercent` on a map entry to customize its camera zoom. Use an
+integer from `25` to `400`. At `100` the camera uses its base view, `200` shows
+half as many tiles on each axis, and `50` shows twice as many. Maps without a
+value inherit the top-level `cameraZoomPercent`, which defaults to `100`.
+Generated maze rooms use the zoom configured on their `tree-maze` entry.
+
+Set `showMinimap` to `false` on a map entry to hide its minimap. The default is
+`true`. A generated maze applies its setting to every room.
+
 Set `playerSpawn` on a map entry to a position such as `{ "x": 8.25, "y": 17.5 }`
 for direct starts. Coordinates accept whole or fractional tile units and start at
 `(0, 0)` in the bottom-left. If the spawn is omitted, the game starts from the
@@ -129,7 +138,9 @@ images, image paths resolve relative to the TSX.
 Open [The Gloomy Forest.tmx](map/tree-maze/The%20Gloomy%20Forest.tmx) or
 [The Gloomy END.tmx](map/tree-maze/The%20Gloomy%20END.tmx) in Tiled. Keep the
 50 × 50 grid, 24 × 24 tiles, and the `Ground` layer. The solid ground tile at
-`(0, 0)` fills paths that the current node cannot use. The tree layer is scenery.
+`(0, 0)` fills paths that the current node cannot use. Place all 25 tiles of each
+forest tree on the same trunk-depth layer. Keep each tree within the map and on
+one side of each room seam at tile edges `x = 11`, `x = 38`, `y = 10`, and `y = 38`.
 
 Measure puzzle coordinates from the bottom-left. Keep the west approach at
 rows 23–26 and the east corridors at rows 37–40 for smaller values and 9–12
