@@ -39,14 +39,19 @@ public final class InventoryHud implements Disposable {
     private final BitmapFont statsFont;
     private final GlyphLayout statLayout = new GlyphLayout();
 
-    /** Loads the authored UI sprites and borrows the shared item artwork cache. */
+    /**
+     * Loads the three inventory sprites and borrows the shared item artwork cache.
+     *
+     * <p>Time: O(p) average and worst case for p decoded pixels, plus file parsing.<br>
+     * Space: O(p) average and worst case for the loaded textures.
+     */
     public InventoryHud(Path ui, GameTextures itemTextures) {
         this.itemTextures = itemTextures;
-        normal = load(ui.resolve("Tool Bar Default.ase"));
+        normal = load(ui.resolve("slot.ase"));
         try {
-            selected = load(ui.resolve("Tool Bar Selectedt.ase"));
+            selected = load(ui.resolve("slot-selected.ase"));
             try {
-                stats = load(ui.resolve("HP,Stm,XP.ase"));
+                stats = load(ui.resolve("stats.ase"));
             } catch (RuntimeException exception) {
                 selected.dispose();
                 throw exception;

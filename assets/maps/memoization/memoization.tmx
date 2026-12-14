@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="46" height="10" tilewidth="32" tileheight="32" infinite="0" nextlayerid="4" nextobjectid="1">
+ <tileset firstgid="1" source="../../tilesets/dungeon/ground.tsx"/>
+ <tileset firstgid="10" source="../../tilesets/dungeon/houses.tsx"/>
+ <tileset firstgid="17" source="../../tilesets/scenery/doors.tsx"/>
+ <layer id="2" name="Walls" width="46" height="10">
+  <data encoding="base64" compression="zlib">
+   eJzjZ2Bg4B+BmIFK+ik1Z6D8Taq7BxsYyPAbSPtH3T008Ki7h6e7Ad2NF9o=
+  </data>
+ </layer>
+ <layer id="1" name="Paths and Wall Details" width="46" height="10">
+  <data encoding="base64" compression="zlib">
+   eJxjYBjagH+A7OHHIT5cAeMgwwMFBtp+csGou+kLRt1NX0AvdwMAOo4AbQ==
+  </data>
+ </layer>
+ <layer id="3" name="Dungeon Doors" width="46" height="10">
+  <properties>
+   <property name="depthY" type="int" value="96"/>
+   <property name="memoizationDoors" type="bool" value="true"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJxjYBgFAwEE8fDJlSNFPTZ9o2AUjIJRMApwAwCnuQCr
+  </data>
+ </layer>
+</map>

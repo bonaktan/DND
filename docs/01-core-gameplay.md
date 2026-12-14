@@ -1,5 +1,19 @@
 # DND - Core Gameplay
-**Use of AI Declaration:** AI was **not used** to create this.
+**Use of AI Declaration:** AI was **not used** to create the original requirements and story treatment. AI was used to document the playable build.
+
+## Playable build
+
+The standard run visits five map entries. See the [player guide](../README.md#play) for controls and the [algorithm guide](03-data-structures-and-algorithms.md) for code and test references.
+
+| Map | What the player does |
+| --- | --- |
+| Village | Start as Raven, speak to Dove, and enter the Gloomy Forest through the Village door. |
+| Tree maze | Compare a target with the signs at each fork in a generated AVL tree. Correct first choices earn XP, and wrong branches contain skeletons. |
+| Pacman | Recover five Emerald Keys while avoiding XP-draining orbs and skeletons. An optional Route Guide weighs enemy exposure, XP, and walking distance. |
+| Memoization | Reuse earlier door passwords and solve the final sum. Pen and Paper and the Calculator are optional shop tools. |
+| Boss arena | Fight Dove and her skeleton waves with the Guard Sword, potions, and the Necklace's temporary defense. Defeating Dove wins the run. |
+
+Save and load are available through five local slots. The course brief and original story treatment below record the design targets for the project.
 
 ##  Deliverables Overview
 The project's goal is to make an RPG Dungeon and Dragons game that satisfies the requirements, restrictions, and criteria set by the course instructor.

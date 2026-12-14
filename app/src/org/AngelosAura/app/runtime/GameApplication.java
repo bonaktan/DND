@@ -141,9 +141,9 @@ public final class GameApplication extends ApplicationAdapter {
     @Override
     public void create() {
         textures = new GameTextures(assets.items(), assetsRoot);
-        inventoryHud = new InventoryHud(assetsRoot.resolve("UI"), textures);
+        inventoryHud = new InventoryHud(assetsRoot.resolve("textures/ui/inventory"), textures);
         menus = new GameMenus(List.copyOf(assets.maps().keySet()));
-        menuHud = new MenuHud(assetsRoot.resolve("Main Menu.ase"));
+        menuHud = new MenuHud(assetsRoot.resolve("textures/ui/title/main-menu.ase"));
         fadeOverlay = new ShapeRenderer();
         fadeOverlay.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, 1, 1));
         desktopWindow.installFullscreenShortcut();

@@ -1,0 +1,12 @@
+{
+  "boss": {
+    "x": 4,
+    "y": 5,
+    "texture": "textures/mobs/dove/idle.ase",
+    "skeletonTexture": "textures/mobs/skeleton/idle.png",
+    "projectileTexture": "textures/effects/dove/volley.ase",
+    "ringTexture": "textures/effects/dove/ring.ase",
+    "impactTexture": "textures/effects/dove/impact.ase",
+    "summonSpawns": [{ "x": 2, "y": 8 }, { "x": 7, "y": 8 }, { "x": 1, "y": 8 }, { "x": 8, "y": 8 }]
+  }
+}

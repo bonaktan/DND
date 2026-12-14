@@ -1,6 +1,6 @@
 {
-  "texture": "Chicken Right.ase",
-  "leftTexture": "Chicken Left.ase",
+  "texture": "textures/mobs/chicken/right.ase",
+  "leftTexture": "textures/mobs/chicken/left.ase",
   "speed": 4,
   "spawnAreaSize": 15
 }

@@ -43,11 +43,11 @@ public final class GameTextures implements Disposable {
      */
     public GameTextures(Map<String, ItemArtwork> artwork, Path assetsRoot) {
         this.artwork = Map.copyOf(artwork);
-        pacmanExitBlock = assetsRoot.resolve("textures/terrain/Wooden Wall.ase");
-        experienceOrb = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/exp orb.ase");
-        memoizationScroll = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/Scroll.ase");
-        memoizationPaper = assetsRoot.resolve("UI/Paper.ase");
-        memoizationCalculator = assetsRoot.resolve("UI/Calculator.ase");
+        pacmanExitBlock = assetsRoot.resolve("textures/scenery/dungeon/wooden-wall.ase");
+        experienceOrb = assetsRoot.resolve("textures/items/experience-orb.ase");
+        memoizationScroll = assetsRoot.resolve("textures/ui/memoization/scroll.ase");
+        memoizationPaper = assetsRoot.resolve("textures/ui/memoization/paper.ase");
+        memoizationCalculator = assetsRoot.resolve("textures/ui/memoization/calculator.ase");
     }
 
     /** Returns the shared orb sprite. */

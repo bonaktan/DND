@@ -121,8 +121,8 @@ public final class MapRenderer implements Disposable {
      * Space: O(1) extra space for masking, plus the loaded tile layers and any new cached textures.
      */
     public static MapRenderer forMaze(Path assetsRoot, TreeMaze maze, GameTextures textures) {
-        String filename = maze.hasChildren() ? "The Gloomy Forest.tmx" : "The Gloomy END.tmx";
-        var template = assetsRoot.resolve("map/tree-maze").resolve(filename);
+        String filename = maze.hasChildren() ? "fork.tmx" : "dead-end.tmx";
+        var template = assetsRoot.resolve("maps/tree-maze").resolve(filename);
         var map = new RelativeTilesetMapLoader(textures).load(template.toString());
         try {
             if (!(map.getLayers().get("Ground") instanceof TiledMapTileLayer ground)

@@ -11,30 +11,30 @@
    <property name="player.walkLeft" type="int" value="1"/>
    <property name="player.walkRight" type="int" value="2"/>
   </properties>
-  <image source="../../drive-download-20261207T033226Z-1-001/Characters/Raven Set/Raven Idle.ase" width="384" height="256"/>
+  <image source="../../textures/mobs/raven/idle.ase" width="384" height="256"/>
   <objectgroup draworder="index" id="3">
    <object id="3" x="174.333" y="154.333" width="52" height="76.3333"/>
   </objectgroup>
  </tile>
  <tile id="1">
-  <image source="../../drive-download-20261207T033226Z-1-001/Characters/Raven Set/Raven Walking Left.ase" width="384" height="256"/>
+  <image source="../../textures/mobs/raven/walk-left.ase" width="384" height="256"/>
  </tile>
  <tile id="2">
-  <image source="../../drive-download-20261207T033226Z-1-001/Characters/Raven Set/Raven Walking Right.ase" width="384" height="256"/>
+  <image source="../../textures/mobs/raven/walk-right.ase" width="384" height="256"/>
  </tile>
  <tile id="3">
-  <image source="../../drive-download-20261207T033226Z-1-001/Characters/Raven Set/Raven Walking Back.ase" width="384" height="256"/>
+  <image source="../../textures/mobs/raven/walk-back.ase" width="384" height="256"/>
  </tile>
  <tile id="4">
-  <image source="../../drive-download-20261207T033226Z-1-001/Characters/Raven Set/Raven Walking Front.ase" width="384" height="256"/>
+  <image source="../../textures/mobs/raven/walk-front.ase" width="384" height="256"/>
  </tile>
  <tile id="5">
-  <image source="../../drive-download-20261207T033226Z-1-001/Characters/Raven Set/Raven Idle Left.ase" width="384" height="256"/>
+  <image source="../../textures/mobs/raven/idle-left.ase" width="384" height="256"/>
  </tile>
  <tile id="6">
-  <image source="../../drive-download-20261207T033226Z-1-001/Characters/Raven Set/Raven Idle Right.ase" width="384" height="256"/>
+  <image source="../../textures/mobs/raven/idle-right.ase" width="384" height="256"/>
  </tile>
  <tile id="7">
-  <image source="../../drive-download-20261207T033226Z-1-001/Characters/Raven Set/Raven Idle Back.ase" width="384" height="256"/>
+  <image source="../../textures/mobs/raven/idle-back.ase" width="384" height="256"/>
  </tile>
 </tileset>

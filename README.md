@@ -1,16 +1,22 @@
 # DND
 
-DND is a single-player Java desktop RPG. The [engine guide](docs/02-engine.md) covers the runtime, data structures, and algorithms, and the [asset guide](assets/README.md) explains how to edit game content.
+DND is a single-player Java desktop RPG.
+
+- [Core gameplay](docs/01-core-gameplay.md) covers the course requirements, story treatment, and playable maps.
+- The [engine guide](docs/02-engine.md) explains the runtime, and the [data structures and algorithms guide](docs/03-data-structures-and-algorithms.md) connects the implementation to the course rubric.
+- The [asset guide](assets/README.md) explains how to edit game content. The [architecture decision record](docs/adr/0001-technical-architecture.md) records the project's technical decisions.
 
 ## Play
 
-Select **Play** using the mouse or **Up/Down** and **Enter** to start in the Village. Press **Esc** to pause or resume. The pause menu also lets you return to the title screen. Move with **WASD** or the **arrow keys**, click an inventory slot or press **1–8** to hold its item, and press **Q** to drop it if allowed. Step away and walk back over the drop to recover the stack when you have a free slot. **F11** switches between fullscreen and windowed mode.
+Select **Play** using the mouse or **Up/Down** and **Enter** to start in the Village. Press **Esc** to pause or resume. The pause menu also lets you return to the title screen. Move with **WASD** or the **arrow keys**, click an inventory slot or press **1–8** to hold its item, and press **Q** to drop it if allowed. Step away and walk back over the drop to recover the stack when you have room in your inventory. **F11** switches between fullscreen and windowed mode.
 
 Choose **Save Game** in the pause menu and select one of five slots. Selecting an occupied slot replaces its save. Choose **Load Game** on the title screen and select a saved slot to resume that run after restarting the app.
 
-Each slot has its own JSON file in the `.dnd` folder inside your user home folder. Slot 1 uses the existing `save.json` file. Slots 2–5 use `save-2.json` through `save-5.json`.
+Each slot has its own JSON file in the `.dnd` folder inside your user home folder. Slot 1 uses the existing `save.json` file. Slots 2–5 use `save-2.json` through `save-5.json`. If you pause during a map fade, resume and finish the transition before saving.
 
-Press **Shift+F4** to toggle a map inset showing each mob's remaining route, current position, and destination.
+Approach Dove in the Village and press **E** to read her story. Press **E** or **Esc** to close it.
+
+Press **Shift+F4** to toggle a map inset showing each mob's remaining route, current position, and destination. **Shift+F1**, **Shift+F2**, and **Shift+F3** open performance diagnostics, environment diagnostics, and live tuning.
 
 For economy debugging, press **Shift+F5** to add **50 spendable XP** or **Shift+F6** to toggle the full shop on any map during play. You can add XP while the shop is open.
 
@@ -22,7 +28,7 @@ Enter the tree maze through the Village door at `(32, 4)` or `(33, 4)`. Read the
 
 Take the correct path on your first try at a junction to spawn XP orbs on the approach to the next junction or target sign. Walk over them to collect them. The first correct choice drops **1 XP**, and each consecutive correct choice adds one more orb to the next drop. A wrong turn resets the streak. Finishing awards up to **10 bonus XP** based on your time. The benchmark adds one second per decision to the theoretical shortest traversal at the current movement settings. The timer pauses with the game, and saves keep the timer, streak, and uncollected orbs.
 
-In the XP shop, click an offer or press its number to buy it. Puzzle tools each need one free inventory slot. Buy what you need, then select **Continue** or press **Esc** to leave.
+In the XP shop, click an offer or press its number to buy it. Puzzle tools each need one free inventory slot. The Route Guide costs **8 XP** in the shop after the tree maze. Select **Continue** or press **Esc** to leave.
 
 ### Pacman
 
@@ -40,7 +46,7 @@ Walk up to a numbered door and press **E** to read its scroll. One door has a st
 
 Open a scroll to see your purchased **Pen and Paper** below it on the left and your **Calculator** on the right. Click a tool to type into it, or press **Tab** for notes and **C** for the calculator from the scroll. Click the scroll or press **Esc** to return to the tumblers. Away from a door, select either tool in the inventory to open it.
 
-The **Calculator** costs **10 XP** in the shop after Pacman. Type two whole numbers with **+**, **-**, **\***, or **/**, then press **Enter** to calculate. Press **Delete** to clear.
+In the shop after Pacman, **Pen and Paper** costs **12 XP** and the **Calculator** costs **10 XP**. In the calculator, type two whole numbers with **+**, **-**, **\***, or **/**, then press **Enter** to calculate. Press **Delete** to clear.
 
 ## Combat
 
@@ -50,7 +56,7 @@ During the boss fight, carrying the Necklace adds **5 sword damage**. Select it 
 
 The correct route through the tree maze is quiet. Wrong branches have one skeleton per level of depth, up to eight per fork. Press **2** to select the Guard Sword and **Space** to swing in a full circle. Terrain can block melee hits in either direction. On the **You Died** screen, select **Shop** to spend XP before retrying. Choose **Back** or press **Esc** to return to the death screen, then select **Continue** to resume at your last entry point with full health.
 
-Buy potions with XP. Select a potion and press **F** to drink one.
+The shop sells permanent Strength and Speed upgrades for **5 XP** each. Each Strength purchase adds **10 max HP** and **5 sword damage**. Each Speed purchase adds **15% of base movement speed**. The shop also sells potions. Select a potion and press **F** to drink one.
 
 | Potion | Cost | Effect |
 | --- | --- | --- |
@@ -74,7 +80,7 @@ From the project root:
 
 Use JDK 25 to build and test. The repository launchers apply Spotless formatting before either command. To start an existing build, a Java 25 runtime is sufficient. Point `JAVA_HOME` at the runtime folder or make `java` available on `PATH`. `-h` also shows help.
 
-Both wrappers pass arguments after `run` to the installed app.
+The installed app currently accepts zero command-line arguments.
 
 ## Pre-commit Java formatting
 

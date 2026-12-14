@@ -1,5 +1,5 @@
 {
-  "inventoryTexture": "textures/items/Necklace.ase",
-  "droppedTexture": "textures/items/Necklace-Dropped.ase",
+  "inventoryTexture": "textures/items/necklace.ase",
+  "droppedTexture": "textures/items/necklace-dropped.ase",
   "droppable": false
 }

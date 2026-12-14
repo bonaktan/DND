@@ -1,0 +1,428 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="38" height="32" tilewidth="24" tileheight="24" infinite="0" nextlayerid="72" nextobjectid="16">
+ <tileset firstgid="1" source="../../tilesets/scenery/fences.tsx"/>
+ <tileset firstgid="2" source="../../tilesets/scenery/flowers.tsx"/>
+ <tileset firstgid="3" source="../../tilesets/scenery/houses.tsx"/>
+ <tileset firstgid="21" source="../../tilesets/scenery/street-furniture.tsx"/>
+ <tileset firstgid="23" source="../../tilesets/scenery/trees.tsx"/>
+ <tileset firstgid="55" source="../../tilesets/terrain/cliffs.tsx"/>
+ <tileset firstgid="66" source="../../tilesets/terrain/ground.tsx"/>
+ <tileset firstgid="84" source="../../tilesets/terrain/water.tsx"/>
+ <tileset firstgid="99" source="tilesets/bushes.tsx"/>
+ <tileset firstgid="109" source="tilesets/forest-tree.tsx"/>
+ <layer id="1" name="Ground and Paths" width="38" height="32">
+  <data encoding="base64" compression="zlib">
+   eJzt1MsKgzAQheE8m1YqVu3CtoKXavv+D9ETmICIYlRyaZjFhxs1P4ljKYQoGXNghBoeHjRMfaCHr8OuJ7Twhoa8Jo2u9qyjfeloj/pZ47DzfZXhVtXo8iwZYywkd4g86JiLofCgI6QuedaJ5fOWXRdad80VUrrPVlsGN035H595qF1H/ls2uo6sYbJLzbycsa05XJrLvc8kGk0ZXXXn76yze1gtMPkNhdhmeq0foRVyFQ==
+  </data>
+ </layer>
+ <layer id="8" name="Cliffs" width="38" height="32">
+  <data encoding="base64" compression="zlib">
+   eJztlm0KwyAMhnOrbnbrxxW6U+z+F2illUlQiYm6UHzg/VGx8uBnDOjERNq3I48j05WhmdFJzMs6zYR+tXhDeC5e6Lu1l8W6TSgz6vMPLwrOvfU+o+LPrVbH1Np+hGOPXtbMf/21Xa4xaoDPIBUDdc9F98qje+VxR6/QWyaJ1GuB897aEpHC8fLXr4RDCKmXqyNLv5scL7evnvCrjUqfAe6+x5TwStWCXLTWkC29vhl9tc5X7I7VWt9S3oTOvRiVpcNjB/XBJ+I=
+  </data>
+ </layer>
+ <layer id="16" name="Flowers" width="38" height="32">
+  <data encoding="base64" compression="zlib">
+   eJztl+EKhSAMRmWv2iW44fv/DkFhrM3WVLZ76cCHBZUnZ1Yp8XyYRIB6RHIrQE0hihekmF472Y821yL7UbcovF6/B9wf4gKQ7QieeC3dUbwB1Ebwan1LXt5+vfnkXc+Reb5NiuQ1+gyu8HrKscBPSzY6jnh9a3pwddXW2quOHNx9zvay+N+Nf7uu1SvXPqS250XzxE8LpOt/SOvfyoFihXrhcdOeOxOphtp1o8C9Z2e+07y+xaT7WpWX/+cEMJpPoA==
+  </data>
+ </layer>
+ <layer id="52" name="Forest trees (48 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="48"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrsNwCAAQ0EGTyAf2DsegQaF4k56pSWXMudIZ6qppWtyt9qdnvSmnsa/dwAAAADYzAcBSwUG
+  </data>
+ </layer>
+ <layer id="55" name="Forest trees (72 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="72"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztyjkOgDAQBEH/Gsxlzn/T8UYLkrMuqaOZUv4baKRKE82JPX56WGiljRrtiT1+ejjopItuehJ7/EiSJEmSJOmbF8U7EEU=
+  </data>
+ </layer>
+ <layer id="18" name="Pines (88 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="88"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzsERgCAQwMDrBlFBUfuvzTyxgvORnck/EV+FlviXSitttCe/zBp1OuhMfpkNuuimJ/lFkiRJkiQp2wuF7AJ+
+  </data>
+ </layer>
+ <layer id="19" name="Pines (112 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="112"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzsENgCAUwFC2ERUF1P1ns0fCAj+avqT3pvRdC+XoiclKG+1Ugl9GB51UqQW/jDpddNMT/CJJkiRJkv7pBdnSAn4=
+  </data>
+ </layer>
+ <layer id="20" name="Pines (136 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="136"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEOABAQBVG3IQiC+5/NrzcahWwzL5l+QsCLqJL3xEVWRVXvEaOprob3iDHVUtt7BAAAAAAAfHcA9twB9w==
+  </data>
+ </layer>
+ <layer id="56" name="Forest trees (144 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="144"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztyccJwDAUBFE17Jxz7ttTgeAfJIPZB3Ma5/4hoZQyyqnw/JhKqqimhlrPj6mjngYaaTL+UGZaaKWNduMP5aCTLrrpMX4RERERERER+c4LZ4UV1w==
+  </data>
+ </layer>
+ <layer id="57" name="Forest trees (168 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="168"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzkkSgkAUwNC+MLOgoMjkwc2quQGfRV5V9klJVyiopIpqamJ3spY6elBPQ+xO9qQXjTTRO3Yn+9BMX1poDb05bbTTQb/gF0mSJEmS7uYPJzcLTQ==
+  </data>
+ </layer>
+ <layer id="21" name="Pines (184 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="184"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEOgCAUwFBuIyoKqPc/mx0Jm4P5S1/SvSlJ/1ooR09MVtpopxL8MjropEot+GXU6aKbnuAXSZIkSZK+egG6jgJ+
+  </data>
+ </layer>
+ <layer id="22" name="Houses (187 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="187"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEBAAAIA6BlsH9YK8zLBxKQANzNdwAAAABKCxzXABM=
+  </data>
+ </layer>
+ <layer id="58" name="Forest trees (216 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="216"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjcSg1AQwFAujAGTDQ6ke6PqcwJmXejNqFeWSf8tpwcVVFIVu5M8qaaGWupid5KeBhrpRVPsTjLTmz70pV/ozWWhlTba6YjdkSRJkiTd4ARwmgvS
+  </data>
+ </layer>
+ <layer id="23" name="Pines (232 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="232"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzsENgCAUwFC2ERUF1P1ns0fCAt/EvqT3piTpyxbK0ROTlTbaqQS/jA46qVILfhl1uuimJ/hFkiRJkv7oBZ4hAn4=
+  </data>
+ </layer>
+ <layer id="59" name="Forest trees (264 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="264"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjcOwDAQA0F92DlbzuHf3hfouisMDrANK4YgIn+TUU4FlVQZu5eaGmqpo97YvQw00kQzRWP3stBKG+10GLuXM7FfdNNDr9sjERERERGRtA8SKxWV
+  </data>
+ </layer>
+ <layer id="24" name="Pines (280 px) 1" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="280"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztycsJgDAQANF0E43fqP3X5nQQWNmDMA/mNKVI0n9Vmj78DDM1WmgN/Cwb7XTQGfhZOl100xP4kiRJkjTyAkAXBPs=
+  </data>
+ </layer>
+ <layer id="25" name="Pines (280 px) 2" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="280"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzsENgCAUwFC2ERUF1P1ns0fCAj+avqT3piRJ/7NQjp6YrLTRTiX4ZXTQSZVa8Muo00U3PcEvkiRJkr7tBZWcAn4=
+  </data>
+ </layer>
+ <layer id="26" name="Pines (328 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="328"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztyrkNwDAQxEB14/93/7WZBaydWYk4AIM9XCmSpFZ01H/st9ufBhppojns9FPDQitttIedfmo46KSL7rDTjyRJktS6B+7QB3g=
+  </data>
+ </layer>
+ <layer id="60" name="Forest trees (336 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="336"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjcSg1AQwFAujAGTDQ6ke6PqcwJmXejNqFeWSZL+VU4PKqikKnYneVJNDbXUxe4kPQ000oum2J1kpjd96Eu/0JvLQitttNMRuyNJkiTd5gT7fgvS
+  </data>
+ </layer>
+ <layer id="61" name="Forest trees (360 px) 1" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="360"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjkKgwAUAFEvbBRj1MQlrvfOFKJYpvoI82D6SRJJkv6T7j0oozx256KgJ5X0oip251BTQ2/6UBu7c+iop4G+NIbenCaaaaGVttgdSZIk3dwPnX0Lzg==
+  </data>
+ </layer>
+ <layer id="62" name="Forest trees (360 px) 2" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="360"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrcOwlAUwNB8cQqpQHr573jhMTNdCflI3p1lkiT9LqeCSqqCXz4eVFNDLXWxO0lPAz3pRe/YnWSkiWZaaA29+dpop4NOumJ3JEmS9Aduhz4LZQ==
+  </data>
+ </layer>
+ <layer id="27" name="Pines (376 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="376"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEOgCAUwFBuIyoKqPc/mx0JqyZ/6Uu6NyVJkvTVQjl6YrLSRjuV4JfRQSdVasEvo04X3fQEv0iSJOlfL3qeAn4=
+  </data>
+ </layer>
+ <layer id="28" name="Houses (395 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="395"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzlEKgCAQAFHBskzr/sd1PvcCsSDzYP6nFEmSpP9UOuiklvwSXXRTpyf5JRo06aUv+UWSJGkXC/f1AGc=
+  </data>
+ </layer>
+ <layer id="29" name="Pines (400 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="400"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzsENgCAUwFC2ERUF1P1ns0fCAj+avqT3piRJkr5soRw9MVlpo51K8MvooJMqteCXUaeLbnqCXyRJkv7oBUYDAn4=
+  </data>
+ </layer>
+ <layer id="63" name="Forest trees (408 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="408"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrcRw0AQwEA2TCNaid72LUTPEi7BziBHlkmSpAg5FVRSRZ/YnaSmhlrqqI/dSQb60o9GmmJ3kpkWWmmjPfTmddBJF930xO5IkiSF+gPSVAvS
+  </data>
+ </layer>
+ <layer id="30" name="Pines (424 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="424"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEOgCAUwFBuIyoKqPc/mx0JqyZ/6Uu6NyVJkqTvFsrRE5OVNtqpBL+MDjqpUgt+GXW66KYn+EWSJOlPL/N9An4=
+  </data>
+ </layer>
+ <layer id="31" name="Houses (429 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="429"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztziEBAAAIA7BHoH9aElwhMFuCJQAAcDffAQCAYgGdgAAR
+  </data>
+ </layer>
+ <layer id="32" name="Pines (448 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="448"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztx7sNgDAQwNBsEwjfAPvPhssUJ9or8JNcuBRJkqR/qTR9fIaZGi20Bp9lo50OOoPP0umim57gJUmSRi9UFAT7
+  </data>
+ </layer>
+ <layer id="64" name="Forest trees (456 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="456"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztyMcNgEAQxdBtmJxZcugbF8BcRyD9J/niEERERES+LaWMciooeXneSqqopoZa43nrqKeBRorG8zbRTAuttBnP204HnXTRbTwRERH5twfqYBc2
+  </data>
+ </layer>
+ <layer id="33" name="Pines (472 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="472"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEOgCAUwFBuIyoKqPc/mx0Jg6N/6Uu6NyVJkiT9baEcPTFZaaOdSvDL6KCTKrXgl1Gni256gl8kSdK3F/7gAn4=
+  </data>
+ </layer>
+ <layer id="34" name="Posts (495 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="495"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztyjENAAAIAzBMgH+pmBgHSXu3CgAAuDKhk9ahAwAfLH6CAFc=
+  </data>
+ </layer>
+ <layer id="35" name="Large trees (498 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="498"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrsNgDAQwNBsEQiEP+w/YlyGFgld4ye5d0qSJEnSPzINNFIJfulNNFOlJfilt9JGOx2xKy8nXXTTE/wiSdIXDYASAek=
+  </data>
+ </layer>
+ <layer id="36" name="Houses (500 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="500"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEBAAAIA6A1sH9bW8xDSEACAAB8NNcBAChZe0wAEA==
+  </data>
+ </layer>
+ <layer id="65" name="Forest trees (504 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="504"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjkOg1AQwFAuTICwB7Kw3RtXn5JypMhPcu8skyRJ0r/J6UEFlVTF7iRPqqmhlrrYnaSngUZ60RS7k8z0pg996Rd6c1lopY12OmJ3JEm6dQLAUAvS
+  </data>
+ </layer>
+ <layer id="66" name="Forest trees (528 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="528"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzksSQ1AUAFEb9hdBgiD2rUfPDtxJn6qed5ZJkiRJ8XIqqKSK6tidpKGWOnpRH7uTvGmgkSb6xO4kX5ppoZV+oTe3jXY66E9n7I4k6WEXcOQL0g==
+  </data>
+ </layer>
+ <layer id="37" name="Fences (544 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="544"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztw7EJAAAIA7D6/9M+UNyFBJIAAABwmRKAPxYvwAAG
+  </data>
+ </layer>
+ <layer id="38" name="Large trees (546 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="546"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztyckJwDAQwEB3kds5nf5LtGpYspCHBvRSKZIkSZK+MtBIE82Bn2WhlTaqgZ9lp4NOugI/y00PNXoDX5L0Lx0NtwPR
+  </data>
+ </layer>
+ <layer id="67" name="Forest trees (552 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="552"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjcKgAAUwFAvbMGCBQuWg5vxb44fJA+ypygkSZIkfSmpopqa5JeopY56GpJfopEmmmlJfolW2minI/klOumim57kF0n6oxd54wlr
+  </data>
+ </layer>
+ <layer id="39" name="Large trees (570 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="570"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrsNgDAQwNBsEQiEP+w/YlyGkgJd4ye5d0qSJEmS9F2mgUYqwS+9iWaqtAS/9FbaaKcjduXlpItueoJfJOkvDezWAek=
+  </data>
+ </layer>
+ <layer id="68" name="Forest trees (576 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="576"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzlkKg1AUwFA3bNU6Vzs47dt8PTcgXAo5kP9kmSRJkqR/ktODCiqpit1JnlRTQy11sTtJTwON9KIpdieZ6U0f+tIv9Oay0Eob7XTE7kjSLU6XJgvS
+  </data>
+ </layer>
+ <layer id="40" name="Pines (592 px) 1" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="592"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEOgCAUwFBuIyoKqPc/mx0Jk5N/6Uu6NyVJkiRJ+sdCOXpistJGO5Xgl9FBJ1VqwS+jThfd9AS/SNJXL5FrAn4=
+  </data>
+ </layer>
+ <layer id="41" name="Pines (592 px) 2" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="592"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrEJACEQAEHLERQUtP/avAL85EEumYHNtxQAAIC3avbAhxb17ImLEc3siYsV7ewJgB8O/9IBRg==
+  </data>
+ </layer>
+ <layer id="42" name="Large trees (594 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="594"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztztsNgCAUwFC2QFF86/4j0k+c4EbTk/S/KUmSJEnSv2QaaKQS/NKbaKZKS/BLb6WNdjpiV15OuuimJ/hF0rc1w2cB6Q==
+  </data>
+ </layer>
+ <layer id="43" name="Large trees (618 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="618"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrsNgDAQwNBsEQiEP+w/YlyGFgld4ye5d0qSJEmSpC8yDTRSCX7pTTRTpSX4pbfSRjsdsSsvJ1100xP8IukfDf0YAek=
+  </data>
+ </layer>
+ <layer id="44" name="Houses (638 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="638"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzgEJAAAMA6BVeP+yjzEGmsAEAAAAWHDtAIx6SfwAEg==
+  </data>
+ </layer>
+ <layer id="45" name="Posts (639 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="639"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrENAAAEADBP8P+pVotZJO0FjQAAAACmug4s8joATzWrJAAs
+  </data>
+ </layer>
+ <layer id="46" name="Fences and Pines (640 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="640"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzrkNgDAUBFFTDeYwp/uvjQktR0gEn2CeNOFKm5IkSZIk6a9GytEnOhPNtNAa/KVVaKOdjuAvrZMuuqm+3Axdkr55AKASAoI=
+  </data>
+ </layer>
+ <layer id="47" name="Pines (664 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="664"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjEOABAQBVG3IQiC+5/NrzcSnW3mJdNPCAAAAAAAvEWVvCcusiqqeo8YTXU1vEeMqZba3iPARwdYBQH3
+  </data>
+ </layer>
+ <layer id="69" name="Forest trees (672 px)" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="672"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjcSg1AQwFAujAGTDQ6ke6PqM5xgC+vNqFeWSZIkSZJ0l9ODCiqpit1JnlRTQy11sTtJTwON9KIpdieZ6U0f+tIv9Oay0Eob7XTE7ugPnCaaC9I=
+  </data>
+ </layer>
+ <layer id="70" name="Forest trees (696 px) 1" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="696"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzjcSg1AQwFAujAGTDQ6ke6PqcwJmXejNqFeWSZIkSZL033J6UEElVbE7yZNqaqilLnYn6WmgkV40xe4kM73pQ1/6hd5cFlppo52O2B3d4ASAoQvS
+  </data>
+ </layer>
+ <layer id="71" name="Forest trees (696 px) 2" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="696"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJztzkcKgAAQwEA/bMGCBQuWh5vjPkBYhAzknqKQJEmSJOk/Sqqopib5JWqpo56G5JdopIlmWpJfopU22ulIfolOuuimJ/lF33kB7kUJaw==
+  </data>
+ </layer>
+ <layer id="48" name="Pines (736 px) 1" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="736"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJzty0kOgCAQBVFuo+KEw/3PZi1YGOK+SayX1KJ/ICVJkiRJkvQnA40dbO97okwzLYFbe6+00U6l/onY2vugky6665+I7etNjx7/tRPp
+  </data>
+ </layer>
+ <layer id="49" name="Pines (736 px) 2" width="38" height="32">
+  <properties>
+   <property name="depthY" type="int" value="736"/>
+  </properties>
+  <data encoding="base64" compression="zlib">
+   eJzty0sKwFAIQ1F30/+/+19b82ZSnIiTQu+BgAloBgAAAAAA/qJ3d/fqmS3aK7+TMiuDMrpuiS3aK7/NpuzKoqyuW2KL9spvcym3ciin65bYor3y+2UPbyoSsQ==
+  </data>
+ </layer>
+</map>

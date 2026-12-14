@@ -35,7 +35,7 @@ public final class MemoizationHud implements Disposable {
     private static final float TUMBLER_X = 240f;
     private static final float TUMBLER_TOP = 36f;
     private static final float TUMBLER_HEIGHT = 8f;
-    // Note baselines follow the ten ruled lines in Paper.ase, measured from the top.
+    // Note baselines follow the ten ruled lines in paper.ase, measured from the top.
     private static final int[] PAPER_LINES = {20, 29, 38, 47, 57, 67, 78, 87, 96, 105};
     private static final int PAPER_WIDTH = 96;
     private static final int PAPER_HEIGHT = 120;

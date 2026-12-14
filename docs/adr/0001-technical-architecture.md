@@ -7,7 +7,7 @@
 
 ## 1. Context
 
-DND is a Java desktop RPG. Its entry point loads authored assets and launches a libGDX window. The playable build includes tile collision, inventory, map transitions, and a skeleton encounter on the original Village map.
+DND is a Java desktop RPG. Its entry point loads authored assets and launches a libGDX window. The playable build progresses from the Village through the generated tree maze, Pacman, Memoization, and Dove's boss arena.
 
 The game needs dungeon generation, inventory, shortest paths, enemy prioritization, and save/load. Asset designers and gameplay balancers must be able to change art, text, encounters, and game balance without editing Java or recompiling. [Core gameplay requirements](../01-core-gameplay.md)
 
@@ -16,8 +16,8 @@ The game needs dungeon generation, inventory, shortest paths, enemy prioritizati
 | Technology | Role in the project | Status |
 |---|---|---|
 | Java | Primary programming language | Required |
-| libGDX | Desktop GUI and rendering framework | Accepted |
-| LWJGL3 | Desktop backend for libGDX | Accepted |
+| libGDX 1.14.2 | Desktop GUI and rendering framework | Accepted |
+| LWJGL3 with LWJGL 3.4.3 | Desktop backend for libGDX | Accepted |
 | OpenGL | Graphics API used by the desktop backend | Accepted |
 | Gradle 9.7.1 | Wrapper, build, dependency management, and application distribution | Configured |
 | Git and GitHub | Version control and the configured `origin` remote | In use |
@@ -35,20 +35,21 @@ DND currently has one Gradle subproject, `app`. Keep one subproject and give eac
 
 | Package | Responsibility |
 |---|---|
-| `runtime` | Handles desktop startup, input, frame timing, and in-memory map sessions. |
+| `runtime` | Handles desktop startup, menus, input, frame timing, map sessions, and save files. |
 | `game` | Owns simulation state, collision queries, combat, inventory, and drops. The session can run without a graphics context. |
+| `game.map` | Owns terrain geometry, map triggers, and rules for Tree Maze, Pacman, and Memoization. |
 | `game.content` | Validates map, mob, and item definitions and resolves authored asset references. |
 | `presentation` | Loads and draws tile maps and textures, follows the player with the camera, and draws the HUD. |
 
-The runtime translates input into movement, attack, and inventory actions. The session owns the rules and presentation draws the resulting state. The broader design calls for dungeon generation, pathfinding, enemy prioritization, and a save subsystem that stores versioned progress in a writable user directory. [Engine guide](../02-engine.md) · [Core gameplay](../01-core-gameplay.md)
+The runtime translates input into movement, attack, and inventory actions. The session owns the rules and presentation draws the resulting state. The generated maze uses an AVL tree. The simulation uses footprint-aware pathfinding and prioritizes nearby ready attackers. The desktop save subsystem stores versioned progress in the player's home directory. [Engine guide](../02-engine.md) · [Core gameplay](../01-core-gameplay.md)
 
 ## 4. Runtime Architecture
 
-Advance gameplay once per rendered frame using the measured frame duration. Cap the simulation update at 250 ms and discard excess time after a stall. Latch movement input until a simulation step can consume it. A teleport pauses gameplay during the fade and map switch. Visited sessions stay in memory, and the player carries inventory and current health between them.
+Advance active gameplay once per rendered frame using the measured frame duration. Cap movement and combat at 250 ms. Puzzle scoring timers use the full active frame duration. Latch movement input until a simulation step can consume it. A level transition pauses gameplay while the destination opens. Adjoining maze rooms support continuous crossings, and the runtime caches visited sessions with durable map state. The player carries inventory, health, and upgrades between them.
 
 ## 5. Threading and State Management
 
-The desktop runtime can split mob updates across two workers when a session has at least three mobs and all registrations are independent and unique. Each task updates its own range against stable settings, and the render thread waits for completion before reading world state. Other sessions update mobs serially. The skeleton's pursuit and attack logic runs after the mob updates.
+The desktop runtime can split mob updates across two workers when a session has at least three mobs and all registrations are independent and unique. Each task updates its own range against stable settings, and the render thread waits for completion before reading world state. Other sessions update mobs serially. The session resolves the sword swing before updating movement, then resolves boss attacks and skeleton pursuit and attacks after movement.
 
 ## 6. Rendering Architecture
 
@@ -56,11 +57,11 @@ The desktop GUI uses libGDX and its LWJGL3 backend to render through OpenGL. The
 
 ## 7. Coordinate System
 
-Map cells, authored spawn points, and teleport tiles use integer tile coordinates. Simulation positions and collider bounds use fractional tile units with X increasing rightward and Y upward. Presentation uses the TMX tile width to convert source pixels to world units. The proposed dungeon grid and pathfinding use integer tile coordinates.
+Map cells, hostile spawn tiles, and teleport triggers use integer tile coordinates. Player spawn points, simulation positions, and collider bounds can use fractional tile units with X increasing rightward and Y upward. Presentation uses the TMX tile width to convert source pixels to world units. Navigation connects a fractional starting position to an integer tile grid and sweeps actor footprints along candidate segments.
 
 ## 8. Game Content and Assets
 
-The current `assets/` schema defines map selection and camera and display tuning in `game.json`, actor settings in `mobs/`, and item artwork and drop permissions in `data/items/`. Map configs can also define skeleton spawns and transitions. TMX and TSX files provide authored maps, hitboxes, depth markers, and animation frames. Files can reference ordinary image textures or Aseprite still images and animations. [Asset guide](../../assets/README.md)
+The `assets/` schema defines map selection and camera and display tuning in `game.json`, player and chicken settings in `mobs/`, and item artwork and drop permissions in `data/items/`. Map configs define teleports, actor spawns, patrol and puzzle settings, Dove's dialogue, and boss encounter artwork and summon positions. TMX and TSX files provide authored maps, hitboxes, depth markers, interactive doors, and animation frames. Files can reference ordinary image textures or Aseprite still images and animations. [Asset guide](../../assets/README.md)
 
 The proposed content model adds enemy definitions, abilities, dungeon settings, encounter weights, and a catalog of names, dialogue, and UI labels. Stable content IDs allow art, text, and balance values to change independently.
 
@@ -92,15 +93,17 @@ app/
     runtime/
     game/
       content/         authored definitions and validation
-      mob/             player, cat, and skeleton behavior
+      map/             geometry, teleports, and puzzle rules
+      mob/             player, chicken, Dove, and skeleton behavior
     presentation/
   test/                JUnit tests
 assets/
   game.json            registered maps and tuning
-  map/                 TMX maps and map-specific JSON
+  maps/                TMX maps, map-specific JSON, and local palettes
   mobs/                actor configs and sprite definitions
   data/
     items/
+  tilesets/            shared Tiled palettes
   textures/            terrain, actor, and interface artwork
 ```
 
@@ -108,9 +111,9 @@ assets/
 
 The installed app and release ZIP include the editable `assets/` folder. The app resolves it relative to the installation by default. Designers can edit the installed files, restart to try their changes, and bring accepted edits back into the repository's `assets/` folder. [Asset guide](../../assets/README.md)
 
-Startup and the asset validation tests under `:app:check` use the same `GameAssets` loader. It rejects unknown or duplicate fields, invalid values, and missing referenced files, with source and field context for configuration errors. The proposed ability and save formats will need validation when implemented.
+Startup and the asset validation tests under `:app:check` use the same `GameAssets` loader. It rejects unknown or duplicate fields, invalid values, and missing referenced files, with source and field context for configuration errors. The tests use test-owned inputs and can run independently of production assets.
 
-For persistent saves, the proposed design stores player progress, inventory, and the generated dungeon layout separately from authored definitions. Save references use stable content IDs. If a required ID was removed, report it and preserve the save file. For balance changes, load the current definition and cap saved current HP at the new maximum.
+Persistent saves store player progress, inventory, and generated layouts separately from authored definitions. The five versioned JSON slots use stable content IDs and atomic file replacement. Save loading resolves map and item references against the current definitions. A load error is reported in the slot picker and the slot file remains available. [Save and load](../02-engine.md#save-and-load)
 
 ## 11. Performance and Resource Management
 
@@ -118,11 +121,11 @@ Load resources at startup or when entering a map and reuse them during play. Mea
 
 ## 12. Testing and Observability
 
-Gradle runs JUnit tests from `app/test`, including content validation, movement, collision, combat, inventory, teleports, and animation decoding. Dungeon generation, pathfinding, enemy priority, and save loading should follow the same approach as they are implemented.
+Gradle runs JUnit tests from `app/test`, including content validation, movement, collision, combat, inventory, teleports, animation decoding, maze generation, navigation, enemy priority, puzzle progression, and save loading.
 
 For a future generated encounter, verify in the installed build that a designer can edit health, replace the sprite, change the displayed name, and add another enemy to the encounter pool. An invalid sprite reference should identify the file and field to fix.
 
-The runtime exposes frame, simulation, and rendering timings, world batch submission counts, environment information, and live tuning. JFR records phase durations and the gap between callbacks when the frame event is enabled. Diagnostics stay separate from authoritative gameplay logic. [Diagnostics](../02-engine.md#diagnostics-and-verification) · [Frame pacing](../03-frame-pacing.md)
+The runtime exposes frame, simulation, and rendering timings, world batch submission counts, environment information, and live tuning. JFR records phase durations and the gap between callbacks when the `dnd.Frame` event is enabled. Diagnostics stay separate from authoritative gameplay logic. [Diagnostics](../02-engine.md#diagnostics-and-verification)
 
 ## 13. Alternatives and Deferred Technologies
 
@@ -162,4 +165,4 @@ Gameplay advances in frame-sized increments. The cap bounds the time advanced af
 
 Java is required. The implemented baseline uses one Gradle app, variable-timestep simulation, an editable asset directory, a desktop GUI using libGDX, LWJGL3, and OpenGL, and JUnit tests.
 
-The shipped maps supply their tile dimensions, the world uses a fixed source width for player and cat sprites, and the camera adapts its viewport to the display aspect ratio and authored minimums. Dungeon generation, shortest paths, enemy prioritization, persistent saves, and broader hardware validation remain planned work.
+The shipped maps supply their tile dimensions, the world uses a fixed source width for player and chicken sprites, and the camera adapts its viewport to the display aspect ratio and authored minimums. Generated dungeons, shortest paths, enemy prioritization, and persistent saves are implemented. The broader content model and hardware validation remain deferred.

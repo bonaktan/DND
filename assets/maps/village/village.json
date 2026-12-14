@@ -1,0 +1,12 @@
+{
+  "dove": {
+    "x": 20,
+    "y": 11,
+    "texture": "textures/mobs/dove/idle.ase",
+    "story": "When I was little, my grandmother tied a ribbon to the first tree in the Gloomy Forest. She said the paths liked to wander after dark. By morning the ribbon was gone, but we found it tied to our own front gate."
+  },
+  "teleports": [
+    { "x": 32, "y": 4, "targetMap": "tree-maze", "targetX": 11, "targetY": 24 },
+    { "x": 33, "y": 4, "targetMap": "tree-maze", "targetX": 11, "targetY": 24 }
+  ]
+}

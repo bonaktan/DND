@@ -2,34 +2,34 @@
   "startMap": "village",
   "maps": {
     "village": {
-      "tmx": "map/TheVillage2.tmx",
+      "tmx": "maps/village/village.tmx",
       "playerSpawn": { "x": 8.25, "y": 15 },
-      "config": "map/village-teleports.json"
+      "config": "maps/village/village.json"
     },
     "pacman": {
-      "tmx": "map/pacman.tmx",
+      "tmx": "maps/pacman/pacman.tmx",
       "playerSpawn": { "x": 11, "y": 0 },
-      "config": "map/pacman.json"
+      "config": "maps/pacman/pacman.json"
     },
 
     "tree-maze": {
       "generator": "tree-maze",
       "showMinimap": false,
-      "skeletonTexture": "Characters & NPC Mobs/Skeleton Idle.png",
+      "skeletonTexture": "textures/mobs/skeleton/idle.png",
       "completionTeleport": { "targetMap": "pacman", "targetX": 11, "targetY": 0 }
     },
 
     "memoization":{
-      "tmx": "map/memoi.tmx",
+      "tmx": "maps/memoization/memoization.tmx",
       "showMinimap": false,
       "playerSpawn": {"x" : 20, "y": 2},
       "completionTeleport": { "targetMap": "boss", "targetX": 4, "targetY": 2 }
     },
     "boss": {
-      "tmx": "map/Boss.tmx",
+      "tmx": "maps/boss/boss.tmx",
       "playerSpawn": { "x": 4.5, "y": 2 },
       "spawnCat": false,
-      "config": "map/boss.json"
+      "config": "maps/boss/boss.json"
     }
   },
   "cameraFollowMillis": 750,

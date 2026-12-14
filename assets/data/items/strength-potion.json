@@ -1,5 +1,5 @@
 {
-  "inventoryTexture": "Items/Free 40 loot icons pixel art/1 Icons/Icons_35.png",
-  "droppedTexture": "Items/Free 40 loot icons pixel art/1 Icons/Icons_35.png",
+  "inventoryTexture": "textures/items/strength-potion.png",
+  "droppedTexture": "textures/items/strength-potion.png",
   "droppable": true
 }

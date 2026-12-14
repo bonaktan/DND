@@ -1,5 +1,5 @@
 {
-  "inventoryTexture": "Items/Free 40 loot icons pixel art/1 Icons/Icons_27.png",
-  "droppedTexture": "Items/Free 40 loot icons pixel art/1 Icons/Icons_27.png",
+  "inventoryTexture": "textures/items/route-guide.png",
+  "droppedTexture": "textures/items/route-guide.png",
   "droppable": false
 }

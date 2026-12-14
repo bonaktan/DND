@@ -8,28 +8,40 @@ restores the current map's authored value or the built-in default.
 
 | File | Editable properties |
 | --- | --- |
-| `game.json` | `startMap` and `maps`, camera follow time (50–2000 ms), easing power (1–8), deadzone and edge padding (0–50 percent each), pixel snapping (0 or 1), minimum view columns and rows (1–120 each), `renderFps` (0–240, with 0 disabling the software cap), and `renderVsync` (0 or 1, defaults to 1). |
+| `game.json` | `startMap` and `maps`, `cameraFollowMillis` (50–2000), `cameraEasingPower` (1–8), `cameraDeadzonePercent` and `cameraPaddingPercent` (0–50 each), `cameraPixelSnap` (0 or 1), `cameraViewColumns` and `cameraViewRows` (1–120 each), `cameraZoomPercent` (25–400), `renderFps` (0–240, with 0 disabling the software cap), and `renderVsync` (0 or 1, defaults to 1). |
 | `mobs/player.json` | `texture`, `startingItem`, `speed` (1–30 tiles/s), `acceleration` and `deceleration` (1–100 tiles/s² each). |
 | `mobs/cat.json` | Chicken artwork and tuning. `texture`, optional `leftTexture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
 
+## Asset layout
+
+| Path | Contents |
+| --- | --- |
+| `maps/<level>/` | TMX maps, level configuration, and tilesets specific to the level. |
+| `tilesets/` | Shared Tiled palettes for terrain, scenery, the dungeon, and Raven. |
+| `mobs/` and `data/items/` | Actor and item definitions. |
+| `textures/` | Artwork grouped by use under `mobs`, `items`, `effects`, `ui`, `terrain`, and `scenery`. |
+| `licenses/` | Vendor license notices. |
+
+Use lowercase names with hyphens between words for asset files and directories.
+Keep map IDs and item definition filenames stable because saves refer to them.
+When moving artwork, update the relative references in the JSON, TMX, TSX, and
+Java files that load it.
+
 ## Tiled tilesets
 
-Open [TheVillage2.tmx](map/TheVillage2.tmx) in Tiled 1.12.2 with its bundled
-Aseprite image plugin. The map references external tilesets under [tilesets/](tilesets/).
+Open [village.tmx](maps/village/village.tmx) in Tiled 1.12.2 with its bundled
+Aseprite image plugin. The map uses [shared tilesets](tilesets/) and its own
+[Village tilesets](maps/village/tilesets/).
 Use Tiled's **Map → Add External Tileset** to add another palette.
 
 | Folder | Artwork |
 | --- | --- |
 | `terrain/`, `scenery/` | 24-pixel ground, paths, water, cliffs, trees, flowers, doors, houses, fences and street furniture. |
-| `legacy/` | 32-pixel tiles used by the original Village, Pacman, and Memoi. |
-| `buildings/` | Individually numbered palettes for the piece-by-piece house designs. |
-| `characters/`, `items/`, `effects/`, `interface/` | Character sprites and sheets, loot, effects and UI artwork. |
-| `prototypes/`, `reference/` | Prototype artwork, complete source sheets, archived terrain, and test textures. |
+| `dungeon/` | Shared 32-pixel ground, wall, and water tiles for Pacman and Memoization. |
+| `characters/` | Raven's sprite variants and collision rectangles. |
 
-The palettes reference the existing PNG, GIF, and Aseprite files in place.
-Vendor design originals, license files, and package metadata stay with their
-source packs. If you move an image or a tileset, update its relative reference
-in every TSX, TMX, or JSON file that uses it.
+TMX references are relative to the map, and images in an external tileset are
+relative to the TSX file. JSON paths use the assets root.
 
 ## Game configuration
 
@@ -54,9 +66,10 @@ Variants play their embedded animations. The base tile supplies front-facing
 idle artwork and collision rectangles, and serves as the fallback for omitted
 variants.
 
-Register a map in `game.json` under `maps` with a unique lowercase ID and a
-`tmx` path. Set `startMap` to the default ID. The shipped default is
-`village`, which loads [TheVillage2.tmx](map/TheVillage2.tmx).
+Register an authored map in `game.json` under `maps` with a unique lowercase ID and a
+`tmx` path. Use `"generator": "tree-maze"` for the generated maze entry.
+Set `startMap` to the map opened by **Play**. The shipped default is
+`village`, which loads [village.tmx](maps/village/village.tmx).
 Older files with a single top-level `map` path still load as `village`.
 
 Set `cameraZoomPercent` on a map entry to customize its camera zoom. Use an
@@ -74,9 +87,11 @@ for direct starts. Coordinates accept whole or fractional tile units and start a
 map center. If the position is obstructed, the game uses the nearest tile where
 the player fits.
 
-Each map can set `spawnCat` to `false`, or override the chicken's movement speed
-with `catSpeed` and spawn area side length with `catSpawnAreaSize`. Maps that
-omit these fields spawn a chicken using the defaults from `mobs/cat.json`.
+An authored map without Pacman rules can set `spawnCat` to `false`, or override
+the chicken's movement speed with `catSpeed` and spawn area side length with
+`catSpawnAreaSize`. By default such a map enables chicken spawning and uses
+the settings from `mobs/cat.json`. Use `leftTexture` there to supply separate
+artwork for left-facing movement.
 
 A map config can define `catPatrols`, an array of checkpoint arrays.
 Each patrol spawns one chicken at its first `{ "x": ..., "y": ... }` checkpoint
@@ -85,11 +100,11 @@ walkable checkpoints, with each consecutive pair distinct and connected by
 walkable terrain. A nonempty patrol list replaces the default wandering chicken
 when `spawnCat` is enabled.
 
-In Pacman, each group spawns one skeleton rover at its first checkpoint.
+In Pacman, each `catPatrols` group spawns one skeleton rover at its first checkpoint.
 Prim’s algorithm connects its reachable checkpoints by walkable distance,
 and the rover patrols the resulting tree. The listed order breaks ties
-between equally weighted candidates. [Pacman config](map/pacman.json) ·
-[Patrol algorithm](../docs/03-data-structures-and-algorithms.md#minimum-spanning-trees)
+between equally weighted candidates. [Pacman config](maps/pacman/pacman.json) ·
+[Patrol algorithm](../docs/03-data-structures-and-algorithms.md#prims-minimum-spanning-tree-and-rover-patrol)
 
 To make terrain solid, add unrotated rectangles to the tile definition in
 Tiled's Tile Collision Editor, then place the tile on a map layer. The
@@ -113,7 +128,7 @@ belong to the map where they appeared.
 The Village door uses tiles `(32, 4)` and `(33, 4)` to enter the tree maze. The
 maze's optional `completionTeleport` in `game.json` uses `targetMap`, `targetX`,
 and `targetY` to send the player to Pacman when they approach the matching sign.
-Pacman's center tile at `(25, 14)` leads to Memoization after all five checkpoints.
+Pacman's center tile at `(25, 14)` leads to Memoization after the player collects all five Emerald Keys.
 Its `pacman` config sets five `checkpoints`, four ordered `chaserSpawns`, the
 `skeletonTexture`, and `parSeconds` for the time bonus. The chaser spawn order
 assigns Dijkstra, A*, breadth-first search, and greedy best-first search. The
@@ -123,15 +138,25 @@ Checkpoints and the exit must be reachable from the player spawn.
 
 In Memoization, mark the visible tile layer containing the puzzle doors with
 the Boolean `memoizationDoors` property. Occupied cells on the layer become
-interactive doors, numbered left to right. The scroll artwork is the existing
-`Scroll.ase` in the imported artwork directory.
-[Village triggers](map/village-teleports.json) · [Maze exit](game.json) · [Pacman trigger](map/pacman.json)
+interactive doors, numbered left to right. The scroll artwork is
+[`scroll.ase`](textures/ui/memoization/scroll.ase). Set the Memoization map entry's
+`completionTeleport` to the boss arena. Unlocking the randomly assigned final
+sum door triggers it.
+[Village triggers](maps/village/village.json) · [Maze exit](game.json) · [Pacman trigger](maps/pacman/pacman.json)
 
 The same map config can set a `skeleton` with `x` and `y` tile coordinates
 and a `texture` path for its idle sheet.
 Set `dove` with `x` and `y` tile coordinates, an idle `texture` path, and
 a short `story` string to place Dove on a map. Press E within two tiles
 to read the story when the path to Dove is clear.
+
+Use a `boss` object in the map config to start the Dove encounter. Set integer
+`x` and `y` tile coordinates, `texture` for Dove, `skeletonTexture` for her
+summons, and `projectileTexture` for her fan attack. Set `summonSpawns` to a
+nonempty array of in-map `{ "x": ..., "y": ... }` positions. Optional
+`ringTexture` defaults to `projectileTexture`. Optional `impactTexture` plays
+on a damaging projectile hit. The encounter's health, attack timings, and
+damage rules live in Java. [Boss configuration](maps/boss/boss.json)
 
 To let scenery hide mobs, place a tree or building on a top-level Tiled layer
 with an integer `depthY` property. Set it to the ground contact at the trunk or
@@ -155,8 +180,8 @@ images, image paths resolve relative to the TSX.
 
 ## Tree maze templates
 
-Open [The Gloomy Forest.tmx](map/tree-maze/The%20Gloomy%20Forest.tmx) or
-[The Gloomy END.tmx](map/tree-maze/The%20Gloomy%20END.tmx) in Tiled. Keep the
+Open [fork.tmx](maps/tree-maze/fork.tmx) or
+[dead-end.tmx](maps/tree-maze/dead-end.tmx) in Tiled. Keep the
 50 × 50 grid, 24 × 24 tiles, and the `Ground` layer. The solid ground tile at
 `(0, 0)` fills paths that the current node cannot use. Place all 25 tiles of each
 forest tree on the same trunk-depth layer. Keep each tree within the map and on
