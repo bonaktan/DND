@@ -191,6 +191,103 @@ class GameSessionTest {
         assertSame(stack, session.droppedItems().getFirst().item());
     }
 
+    /**
+     * Checks that a tool purchase needs a free slot and that selecting it makes it the held tool.
+     *
+     * <p>Time: O(n) average and worst case for n inventory slots.<br>
+     * Space: O(n) average and worst case for the filled inventory.
+     */
+    @Test
+    void purchasesToolOnlyWhenInventoryHasRoom() {
+        var session = new GameSession(31, 21);
+        var inventory = session.inventory();
+        for (int index = 0; index < inventory.slotCount(); index++) {
+            assertTrue(inventory.addItem(new Item("filler", true)));
+        }
+        var offer = Economy.Offer.CALCULATOR;
+        session.collectExperienceOrbs(offer.price);
+        assertFalse(session.buyUpgrade(offer));
+        assertEquals(offer.price, session.availableXp());
+        assertFalse(session.economy().owns(offer));
+
+        inventory.selectItem(2);
+        session.dropSelectedItem();
+        inventory.selectItem(1);
+        assertTrue(session.buyUpgrade(offer));
+        assertEquals(0, session.availableXp());
+        assertFalse(session.isHoldingTool(offer));
+        inventory.selectItem(2);
+        assertTrue(session.isHoldingTool(offer));
+        assertFalse(inventory.selectedItem().droppable());
+    }
+
+    /**
+     * Checks that a Health Potion stacks, is kept at full health, and heals up to the current maximum.
+     *
+     * <p>Time: O(n) average and worst case for n inventory slots.<br>
+     * Space: O(n) average and worst case for the filled inventory.
+     */
+    @Test
+    void stocksAndDrinksHealthPotions() {
+        var session = new GameSession(31, 21);
+        var inventory = session.inventory();
+        var health = Economy.Offer.HEALTH_POTION;
+        var speed = Economy.Offer.SPEED_POTION;
+        session.collectExperienceOrbs(2 * health.price + speed.price);
+        assertTrue(session.buyUpgrade(health));
+        for (int slot = 2; slot <= inventory.slotCount(); slot++) inventory.addItem(new Item("filler", true));
+        assertTrue(session.buyUpgrade(health));
+        assertFalse(session.buyUpgrade(speed));
+        assertEquals(speed.price, session.availableXp());
+        assertEquals(2, inventory.selectedItem().quantity());
+        assertFalse(session.drinkSelectedPotion());
+        assertEquals(2, inventory.selectedItem().quantity());
+
+        var player = session.player();
+        int maxHealth = player.maxHealth();
+        player.takeDamage(50);
+        assertTrue(session.drinkSelectedPotion());
+        assertEquals(maxHealth - 10, player.health());
+        assertEquals(1, inventory.selectedItem().quantity());
+        assertTrue(session.drinkSelectedPotion());
+        assertEquals(maxHealth, player.health());
+        assertNull(inventory.selectedItem());
+    }
+
+    /** Checks movement, damage, refresh, transfer, and expiry in constant time and space for a fixed simulation. */
+    @Test
+    void timedPotionsRefreshAndExpireAfterAMapChange() {
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 8, GameTuning.Setting.PLAYER_ACCELERATION, 80));
+        var session = new GameSession(100, 100, tuning);
+        var normal = new GameSession(100, 100, tuning);
+        var strength = Economy.Offer.STRENGTH_POTION;
+        var speed = Economy.Offer.SPEED_POTION;
+        int xp = 2 * strength.price + speed.price;
+        session.collectExperienceOrbs(xp);
+        normal.collectExperienceOrbs(xp);
+        assertTrue(session.buyUpgrade(strength));
+        assertTrue(session.buyUpgrade(strength));
+        assertTrue(session.buyUpgrade(speed));
+        assertTrue(session.drinkSelectedPotion());
+        session.inventory().selectItem(2);
+        assertTrue(session.drinkSelectedPotion());
+
+        session.update(1, 0, 0.25f);
+        normal.update(1, 0, 0.25f);
+        assertTrue(session.player().x() > normal.player().x());
+        assertEquals(normal.player().swordDamage() + 15, session.player().swordDamage());
+
+        session.inventory().selectItem(1);
+        assertTrue(session.drinkSelectedPotion());
+        var next = new GameSession(100, 100, tuning);
+        next.carryPlayerStateFrom(session);
+        assertEquals(Player.POTION_DURATION, next.player().strengthPotionSeconds());
+        assertEquals(Player.POTION_DURATION - 0.25f, next.player().speedPotionSeconds());
+        for (int step = 0; step < Player.POTION_DURATION / 0.25f; step++) next.update(0, 0, 0.25f);
+        assertEquals(0f, next.player().speedPotionSeconds());
+        assertEquals(normal.player().swordDamage(), next.player().swordDamage());
+    }
+
     /** Checks that two separately created inventories track selection independently. */
     @Test
     void eachSessionTracksItsOwnSelectedInventorySlot() {
@@ -226,7 +323,7 @@ class GameSessionTest {
     @Test
     void spendsOnlyAvailableXpAndCarriesThePlayersBonuses() {
         var session = new GameSession(30, 30);
-        var player = (Player) session.player();
+        var player = session.player();
         int baseHealth = player.maxHealth();
         int baseDamage = player.swordDamage();
         session.collectExperienceOrbs(10);
@@ -246,7 +343,7 @@ class GameSessionTest {
         assertEquals(player.health(), next.player().health());
         var restored = new GameSession(30, 30);
         restored.restorePlayer(next.savePlayer("test"));
-        assertEquals(player.swordDamage(), ((Player) restored.player()).swordDamage());
+        assertEquals(player.swordDamage(), restored.player().swordDamage());
         assertEquals(0, restored.availableXp());
 
         var baseline = new GameSession(30, 30);

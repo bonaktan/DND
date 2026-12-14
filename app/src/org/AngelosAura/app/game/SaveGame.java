@@ -69,8 +69,16 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
         return restored;
     }
 
-    /** Stores the player's room, current and respawn origins, health, earned XP, and upgrades. */
-    public record PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health, int earnedXp, Economy economy) {
+    /** Stores the player's room, positions, health, purchases, and active potion durations. */
+    public record PlayerState(
+            String mapId,
+            PlayerSpawn position,
+            PlayerSpawn respawn,
+            int health,
+            int earnedXp,
+            Economy economy,
+            float strengthPotionSeconds,
+            float speedPotionSeconds) {
         /** Creates a player snapshot with no earned XP. */
         public PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health) {
             this(mapId, position, respawn, health, 0);
@@ -81,14 +89,23 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
             this(mapId, position, respawn, health, earnedXp, Economy.EMPTY);
         }
 
-        /** Validates the player's position and the affordability of the recorded upgrades. */
+        /** Creates a player snapshot with no active potion effects in constant time and space. */
+        public PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health, int earnedXp, Economy economy) {
+            this(mapId, position, respawn, health, earnedXp, economy, 0f, 0f);
+        }
+
+        /** Validates positions, spending, and finite nonnegative potion durations in constant time and space. */
         public PlayerState {
             if (mapId.isBlank()
                     || !validPosition(position)
                     || !validPosition(respawn)
                     || health < 0
                     || earnedXp < 0
-                    || economy.spentXp() > earnedXp) {
+                    || economy.spentXp() > earnedXp
+                    || !Float.isFinite(strengthPotionSeconds)
+                    || !Float.isFinite(speedPotionSeconds)
+                    || strengthPotionSeconds < 0f
+                    || speedPotionSeconds < 0f) {
                 throw new IllegalArgumentException("Invalid saved player state");
             }
         }

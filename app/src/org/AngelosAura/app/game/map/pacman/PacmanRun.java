@@ -22,7 +22,7 @@ import org.AngelosAura.app.game.map.TileCollisions.MobCollisions;
 import org.AngelosAura.app.game.mob.Skeleton;
 
 /**
- * Tracks timed maze objectives and collectable XP on the player's reachable tile grid.
+ * Tracks timed maze objectives, collectable XP, and edge teleports on the player's reachable tile grid.
  *
  * <p>Bit sets index reachable cells, touched orbs, and carried keys. Five locations start at authored cells and move when carried keys are lost.
  *
@@ -32,7 +32,7 @@ import org.AngelosAura.app.game.mob.Skeleton;
  */
 public final class PacmanRun {
     private static final int MAX_BONUS = 10;
-    private static final int STARTING_XP = 240;
+    private static final int STARTING_XP = 250;
     public static final String KEY_ITEM_ID = "emerald-key";
     private static final double ORB_RADIUS = 0.68;
     private static final double PLAYER_ORB_RADIUS = 0.12;
@@ -104,6 +104,9 @@ public final class PacmanRun {
     private final Tile exit;
     private final Inventory inventory;
     private final BitSet orbCells;
+    private final List<Tile> openEdges;
+    private List<Tile> lockedEdges;
+    private boolean edgeWarpBlocked;
     private final BitSet keyCells = new BitSet();
     private final BitSet collectedOrbs = new BitSet();
     private final BitSet carriedKeys = new BitSet();
@@ -114,7 +117,7 @@ public final class PacmanRun {
     private boolean completed;
 
     /**
-     * Finds the entrance's connected component and checks that all objectives are reachable.
+     * Finds the entrance's connected component, including its edges, and checks that all objectives are reachable.
      *
      * <p>Uses the same footprint and swept edges as normal movement. The entrance itself is collected during the first gameplay frame.
      *
@@ -130,11 +133,66 @@ public final class PacmanRun {
         lockedTerrain = openTerrain.withSolidTile(gate());
         this.inventory = inventory;
         orbCells = reachableCells(collisions, x, y);
+        openEdges = edgeTiles(orbCells);
         reachableCount = orbCells.cardinality();
         if (!isReachable(exit.x(), exit.y())) {
             throw new IllegalArgumentException("Pacman exit must be reachable from the entrance");
         }
         setKeySpawns(rules.checkpoints());
+    }
+
+    /**
+     * Chooses a reachable landing on the opposite side when the player presses outward from the map boundary.
+     *
+     * <p>The first warp with a locked gate caches the perimeter of the player's connected component. Reservoir sampling gives every eligible tile the
+     * same chance. Holding outward at the landing is suppressed until the player stops pressing against the edge.
+     *
+     * <p>Time: O(e) average and worst case for e reachable edge tiles after caching, plus O(n) grid work and collision queries on the first
+     * locked-gate warp for n map tiles.<br>
+     * Space: O(e) for cached edges and O(n) transient space for the initial reachability search.
+     */
+    public Tile tryEdgeWarp(float x, float y, int dx, int dy, MobCollisions collisions) {
+        boolean throughVerticalEdge = columns > 1 && ((dx < 0 && x == 0f) || (dx > 0 && x == columns - 1f));
+        boolean throughHorizontalEdge = rows > 1 && ((dy < 0 && y == 0f) || (dy > 0 && y == rows - 1f));
+        if (!throughVerticalEdge && !throughHorizontalEdge) {
+            edgeWarpBlocked = false;
+            return null;
+        }
+        if (edgeWarpBlocked) return null;
+
+        // A diagonal push at a corner uses the vertical side as its departure edge.
+        int oppositeEdge = throughVerticalEdge ? (dx < 0 ? columns - 1 : 0) : (dy < 0 ? rows - 1 : 0);
+        List<Tile> edges = openEdges;
+        if (!exitUnlocked()) {
+            if (lockedEdges == null) lockedEdges = edgeTiles(reachableCells(collisions, x, y));
+            edges = lockedEdges;
+        }
+        var random = ThreadLocalRandom.current();
+        Tile destination = null;
+        int eligible = 0;
+        for (var tile : edges) {
+            if ((throughVerticalEdge ? tile.x() : tile.y()) == oppositeEdge && random.nextInt(++eligible) == 0) {
+                destination = tile;
+            }
+        }
+        edgeWarpBlocked = destination != null;
+        return destination;
+    }
+
+    /**
+     * Collects reachable perimeter tiles, including each corner only once.
+     *
+     * <p>Time: O(n) average and worst case for n grid cells.<br>
+     * Space: O(e) average and worst case for e reachable edge tiles.
+     */
+    private List<Tile> edgeTiles(BitSet reachable) {
+        var edges = new ArrayList<Tile>();
+        for (int index = reachable.nextSetBit(0); index >= 0; index = reachable.nextSetBit(index + 1)) {
+            int x = index % columns;
+            int y = index / columns;
+            if (x == 0 || y == 0 || x == columns - 1 || y == rows - 1) edges.add(new Tile(x, y));
+        }
+        return edges;
     }
 
     /**

@@ -63,6 +63,60 @@ public final class Inventory {
         return items[selectedItemIndex];
     }
 
+    /**
+     * Reports whether the inventory has space for a new item stack.
+     *
+     * <p>Time: O(n) average upper bound and worst case for n slots.<br>
+     * Space: O(1) average and worst case.
+     */
+    public boolean hasFreeSlot() {
+        for (var item : items) {
+            if (item == null) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Reports whether one potion can fit in an existing stack or an empty slot.
+     *
+     * <p>Time: O(n) average upper bound and worst case for n slots.<br>
+     * Space: O(1) average and worst case.
+     */
+    public boolean canAddPotion(String id) {
+        return findPartialStack(id) != null || hasFreeSlot();
+    }
+
+    /**
+     * Adds one potion to its existing stack or the first empty slot.
+     *
+     * <p>Time: O(n) average upper bound and worst case for n slots.<br>
+     * Space: O(1) average and worst case.
+     */
+    boolean addPotion(String id) {
+        var stack = findPartialStack(id);
+        if (stack == null) return addItem(new Item(id, true));
+        stack.qty++;
+        return true;
+    }
+
+    /**
+     * Finds the first stack with the given item ID that can accept another unit.
+     *
+     * <p>Time: O(n) average upper bound and worst case for n slots.<br>
+     * Space: O(1) average and worst case.
+     */
+    private Item findPartialStack(String id) {
+        for (var item : items) {
+            if (item != null && item.qty < Integer.MAX_VALUE && id.equals(item.id())) return item;
+        }
+        return null;
+    }
+
+    /** Consumes one unit from the selected stack and clears an exhausted slot in constant time and space. */
+    void consumeSelectedItem() {
+        if (--selectedItem().qty == 0) removeSelectedItem();
+    }
+
     /** Reads a stack by its one-based array slot. */
     public Item itemAt(int slot) {
         return items[slot - 1];

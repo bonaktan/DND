@@ -77,7 +77,7 @@ public final class InventoryHud implements Disposable {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         int count = inventory.slotCount();
-        int size = Math.min(MAX_SLOT_SIZE, Math.min(width / count, height));
+        int size = slotSize(width, height, count);
         if (size <= 0) {
             return;
         }
@@ -100,6 +100,19 @@ public final class InventoryHud implements Disposable {
         } finally {
             batch.end();
         }
+    }
+
+    /** Finds the inventory slot under a top-left window coordinate in constant time and space. */
+    public static int slotAt(int x, int y, int width, int height, int count) {
+        int size = slotSize(width, height, count);
+        int offset = x - (width - count * size) / 2;
+        if (size <= 0 || y < height - size || y >= height || offset < 0 || offset >= count * size) return 0;
+        return offset / size + 1;
+    }
+
+    /** Computes the shared square size for inventory rendering and hit testing in constant time and space. */
+    private static int slotSize(int width, int height, int count) {
+        return Math.min(MAX_SLOT_SIZE, Math.min(width / count, height));
     }
 
     /**

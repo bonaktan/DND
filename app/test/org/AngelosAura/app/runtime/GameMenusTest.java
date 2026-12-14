@@ -20,7 +20,7 @@ class GameMenusTest {
         assertEquals("two", menus.selectedMapId());
         menus.startPlaying();
         assertEquals(GameMenus.Screen.PLAYING, menus.screen());
-        menus.togglePause();
+        menus.escape();
         assertEquals(GameMenus.Screen.PAUSED, menus.screen());
         menus.move(-1);
         assertEquals(Action.NONE, menus.activate());
@@ -31,28 +31,51 @@ class GameMenusTest {
         assertEquals(Action.PLAY, menus.activate());
         assertEquals("one", menus.selectedMapId());
         menus.startPlaying();
-        menus.togglePause();
-        menus.togglePause();
+        menus.escape();
+        menus.escape();
         assertEquals(GameMenus.Screen.PLAYING, menus.screen());
     }
 
-    /** Checks that Continue appears with a save and Save Game keeps the run paused. */
+    /** Checks that the title picker shows five numbered slots and only loads occupied slots. */
     @Test
-    void exposesSaveAndContinueCommands() {
+    void loadsOnlyOccupiedSlotsFromTheTitleMenu() {
         var menus = new GameMenus(List.of("one"), "one");
-        assertEquals(List.of("[x] one", "Play"), menus.entries());
-        menus.setSaveAvailable(true);
-        assertEquals(List.of("[x] one", "Play", "Continue"), menus.entries());
+        assertEquals(List.of("[x] one", "Play", "Load Game"), menus.entries());
+        menus.setSlotOccupied(5, true);
         menus.move(-1);
-        assertEquals(Action.CONTINUE, menus.activate());
+        assertEquals(Action.NONE, menus.activate());
+        assertEquals(GameMenus.Screen.LOAD_SLOTS, menus.screen());
+        assertEquals(List.of("Slot 1 - Empty", "Slot 2 - Empty", "Slot 3 - Empty", "Slot 4 - Empty", "Slot 5 - Saved", "Back"), menus.entries());
+        assertEquals(menus.entries().size(), menus.entryCount());
+        assertEquals(Action.NONE, menus.activate());
+        menus.select(4);
+        assertEquals(Action.LOAD, menus.activate());
+        assertEquals(5, menus.selectedSlot());
+        menus.select(5);
+        assertEquals(Action.NONE, menus.activate());
         assertEquals(GameMenus.Screen.MAIN, menus.screen());
-        menus.setSaveAvailable(false);
-        assertEquals(Action.PLAY, menus.activate());
+        assertEquals(2, menus.selected());
+    }
+
+    /** Checks that the save picker offers every slot and returns to the pause menu on Escape. */
+    @Test
+    void selectsSaveSlotsWithoutResumingTheRun() {
+        var menus = new GameMenus(List.of("one"), "one");
         menus.startPlaying();
-        menus.togglePause();
+        menus.escape();
+        menus.setSlotOccupied(1, true);
         assertEquals(List.of("Resume", "Save Game", "Main menu"), menus.entries());
         menus.select(1);
+        assertEquals(Action.NONE, menus.activate());
+        assertEquals(GameMenus.Screen.SAVE_SLOTS, menus.screen());
+        assertEquals(List.of("Slot 1 - Overwrite", "Slot 2 - Empty", "Slot 3 - Empty", "Slot 4 - Empty", "Slot 5 - Empty", "Back"), menus.entries());
         assertEquals(Action.SAVE, menus.activate());
+        assertEquals(1, menus.selectedSlot());
+        menus.select(4);
+        assertEquals(Action.SAVE, menus.activate());
+        assertEquals(5, menus.selectedSlot());
+        menus.escape();
         assertEquals(GameMenus.Screen.PAUSED, menus.screen());
+        assertEquals(1, menus.selected());
     }
 }

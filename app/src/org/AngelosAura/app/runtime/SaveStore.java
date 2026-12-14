@@ -32,7 +32,7 @@ import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Node;
 import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
 
 /**
- * Reads and atomically replaces the desktop game's single save slot.
+ * Reads and atomically replaces a desktop game save slot.
  *
  * <p>The versioned JSON format stores content IDs, scalar values, and a preorder stream for each maze.
  *
@@ -40,12 +40,26 @@ import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
  * Space: O(n) average and worst case for parsed values and the decoded snapshot.
  */
 final class SaveStore {
-    private static final int VERSION = 5;
+    static final int SLOT_COUNT = 5;
+    private static final int VERSION = 7;
     private final Path path;
 
     /** Uses the supplied save file within its own directory in O(n) time and space for a path of length n. */
     SaveStore(Path path) {
         this.path = path.toAbsolutePath().normalize();
+    }
+
+    /**
+     * Opens the file location for a numbered save slot.
+     *
+     * <p>Slot 1 uses the original filename so existing saves can be opened in place.
+     *
+     * <p>Time: O(n) average and worst case for a directory path of length n.<br>
+     * Space: O(n) average and worst case for the resolved path.
+     */
+    static SaveStore forSlot(Path directory, int slot) {
+        if (slot < 1 || slot > SLOT_COUNT) throw new IllegalArgumentException("Invalid save slot " + slot);
+        return new SaveStore(directory.resolve(slot == 1 ? "save.json" : "save-" + slot + ".json"));
     }
 
     /** Reports whether the slot has a file. */
@@ -104,7 +118,9 @@ final class SaveStore {
                             position(field(player, "respawn")),
                             integer(field(player, "health")),
                             legacy ? 0 : integer(field(player, "earnedXp")),
-                            version >= 5 ? readEconomy(field(player, "economy")) : Economy.EMPTY),
+                            version >= 5 ? readEconomy(field(player, "economy"), version) : Economy.EMPTY,
+                            version >= 7 ? potionSeconds(field(player, "strengthPotionSeconds")) : 0f,
+                            version >= 7 ? potionSeconds(field(player, "speedPotionSeconds")) : 0f),
                     readInventory(field(root, "inventory")),
                     maps,
                     readRegistry(field(root, "mazes"), maze -> readMaze(maze, version)));
@@ -113,13 +129,26 @@ final class SaveStore {
         }
     }
 
-    /** Reads the fixed set of upgrade counts and tool unlocks. */
-    private static Economy readEconomy(JsonValue economy) {
+    /**
+     * Reads purchase totals, defaulting newer fields for saves written before they were introduced.
+     *
+     * <p>Time: O(n) average and worst case for n fields in the economy object.<br>
+     * Space: O(1) average and worst case.
+     */
+    private static Economy readEconomy(JsonValue economy, int version) {
         return new Economy(
                 integer(field(economy, "strength")),
                 integer(field(economy, "speed")),
                 bool(field(economy, "routeGuide")),
-                bool(field(economy, "notebook")));
+                bool(field(economy, "notebook")),
+                version >= 6 && bool(field(economy, "calculator")),
+                version >= 7 ? integer(field(economy, "potionXp")) : 0);
+    }
+
+    /** Reads the numeric duration for a potion in constant time and space. */
+    private static float potionSeconds(JsonValue value) {
+        if (!value.isNumber()) throw new IllegalArgumentException("Expected a potion duration");
+        return value.asFloat();
     }
 
     /**
@@ -131,7 +160,12 @@ final class SaveStore {
     private static void writeSnapshot(JsonWriter json, SaveGame save) throws IOException {
         json.object().set("version", VERSION);
         var player = save.player();
-        json.object("player").set("mapId", player.mapId()).set("health", player.health()).set("earnedXp", player.earnedXp());
+        json.object("player")
+                .set("mapId", player.mapId())
+                .set("health", player.health())
+                .set("earnedXp", player.earnedXp())
+                .set("strengthPotionSeconds", player.strengthPotionSeconds())
+                .set("speedPotionSeconds", player.speedPotionSeconds());
         writePosition(json, "position", player.position());
         writePosition(json, "respawn", player.respawn());
         var economy = player.economy();
@@ -140,6 +174,8 @@ final class SaveStore {
                 .set("speed", economy.speed())
                 .set("routeGuide", economy.routeGuide())
                 .set("notebook", economy.notebook())
+                .set("calculator", economy.calculator())
+                .set("potionXp", economy.potionXp())
                 .pop();
         json.pop();
         json.object("inventory").set("selectedSlot", save.inventory().selectedSlot()).array("slots");

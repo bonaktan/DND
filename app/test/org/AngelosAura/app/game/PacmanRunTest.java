@@ -35,6 +35,100 @@ final class PacmanRunTest {
     private static final List<Tile> HOMES = List.of(new Tile(21, 11), new Tile(22, 11), new Tile(23, 11), new Tile(24, 11));
     private static final MapGeometry GEOMETRY = new MapGeometry(25, 12, TileCollisions.EMPTY);
 
+    /** Checks that a leftward push lands on the right edge without changing the respawn or collecting across the maze. */
+    @Test
+    void pushesOutwardToWarpWithinTheCurrentRun() {
+        var session = new GameSession(GEOMETRY, new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 80)), assets(), null, null);
+        var spawn = session.savePlayer("arena").respawn();
+        session.update(0, 0, 0.25f);
+        assertFalse(session.warpedAtEdge());
+        assertEquals(spawn.x(), session.player().x());
+
+        session.update(-1, 0, 0.25f);
+        assertTrue(session.warpedAtEdge());
+        var player = session.player();
+        assertEquals(GEOMETRY.columns() - 1f, player.x());
+        assertEquals(spawn, session.savePlayer("arena").respawn());
+        assertEquals(0.5, session.pacman().elapsedSeconds());
+        assertEquals(GroundItem.Pickup.XP, session.pacman().pickupAt(12, 5));
+        assertNull(session.pacman().pickupAt((int) player.x(), (int) player.y()));
+        assertNull(session.takeTeleport());
+        assertEquals(0, session.completionBonus());
+    }
+
+    /** Checks both vertical wrap directions and verifies that held movement continues at speed after landing. */
+    @Test
+    void carriesVerticalVelocityAcrossBothOppositeEdges() {
+        var tuning = new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 80));
+        var session = new GameSession(GEOMETRY, tuning, assets(new Tile(EXIT.x(), 2)), null, null);
+        int top = GEOMETRY.rows() - 1;
+        session.arriveAt(new Tile(12, top));
+        session.update(0, 1, 0.25f);
+        assertTrue(session.warpedAtEdge());
+        assertEquals(0f, session.player().y());
+        session.update(0, 1, 0.0625f);
+        assertFalse(session.warpedAtEdge());
+        assertEquals(0.5f, session.player().y());
+
+        session.arriveAt(new Tile(12, 0));
+        session.update(0, -1, 0.25f);
+        assertTrue(session.warpedAtEdge());
+        assertEquals((float) top, session.player().y());
+        session.update(0, -1, 0.0625f);
+        assertFalse(session.warpedAtEdge());
+        assertEquals(top - 0.5f, session.player().y());
+    }
+
+    /**
+     * Checks that a blocked opposite side leaves the player at the source edge.
+     *
+     * <p>Time: O(h²) average upper bound and worst case to build h wall tiles, plus collision indexing and simulation.<br>
+     * Space: O(h) average and worst case for the wall, plus maze simulation state.
+     */
+    @Test
+    void staysAtTheEdgeIfTheOppositeSideHasNoOpening() {
+        var terrain = TileCollisions.EMPTY;
+        for (int y = 0; y < GEOMETRY.rows(); y++) {
+            terrain = terrain.withSolidTile(new Tile(GEOMETRY.columns(), y));
+        }
+        var geometry = new MapGeometry(GEOMETRY.columns() + 1, GEOMETRY.rows(), terrain);
+        var session = new GameSession(geometry, new GameTuning(), assets(), null, null);
+        session.update(-1, 0, 0.25f);
+        assertFalse(session.warpedAtEdge());
+        assertEquals(0f, session.player().x());
+    }
+
+    /**
+     * Checks that a locked gate excludes disconnected edges and the landing requires a fresh push before another warp.
+     *
+     * <p>Time: O(w²) average upper bound and worst case to assemble w wall tiles, plus collision indexing and simulation.<br>
+     * Space: O(w) average and worst case for the wall, plus maze simulation state.
+     */
+    @Test
+    void excludesEdgesBeyondTheLockedGateAndSuppressesBackToBackWarps() {
+        var gate = new Tile(EXIT.x(), 2);
+        var terrain = TileCollisions.EMPTY;
+        for (int x = 0; x < GEOMETRY.columns(); x++) {
+            terrain = terrain.withSolidTile(new Tile(x, 0));
+            if (x != gate.x()) terrain = terrain.withSolidTile(new Tile(x, gate.y()));
+        }
+        var geometry = new MapGeometry(GEOMETRY.columns(), GEOMETRY.rows(), terrain);
+        var session = new GameSession(geometry, new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 80)), assets(gate), null, null);
+        session.update(-1, 0, 0.25f);
+        assertTrue(session.warpedAtEdge());
+        assertFalse(session.pacman().exitUnlocked());
+        assertEquals(geometry.columns() - 1f, session.player().x());
+        assertEquals(1f, session.player().y());
+
+        session.update(1, 0, 0.25f);
+        assertFalse(session.warpedAtEdge());
+        session.update(0, 0, 0.25f);
+        session.update(1, 0, 0.25f);
+        assertTrue(session.warpedAtEdge());
+        assertEquals(0f, session.player().x());
+        assertEquals(1f, session.player().y());
+    }
+
     /** Checks exit gating, continuous collection, save restore, and one-time rewards on the normal movement path. */
     @Test
     void collectsAcrossFastMovementAndPaysTheTimeBonusOnce() {
@@ -399,8 +493,13 @@ final class PacmanRunTest {
     void liveMobsChangeTheGuideAndDefeatedMobsStopAffectingIt() {
         var assets = assets();
         var session = new GameSession(GEOMETRY, new GameTuning(), assets, null, null);
+        var inventory = session.inventory();
+        int guideSlot = 1;
+        while (inventory.itemAt(guideSlot) != null) guideSlot++;
         session.collectExperienceOrbs(Economy.Offer.ROUTE_GUIDE.price);
         assertTrue(session.buyUpgrade(Economy.Offer.ROUTE_GUIDE));
+        assertTrue(session.pacmanGuideRoute().isEmpty());
+        inventory.selectItem(guideSlot);
         var visited = List.of(new Tile(0, 1), new Tile(1, 1), new Tile(2, 1));
         var progress = new PacmanRun.Progress(visited, CHECKPOINTS, List.of(), 0, false);
         session.restoreMap(new SaveGame.MapState(List.of(), Map.of(), progress), assets);
@@ -425,6 +524,8 @@ final class PacmanRunTest {
         assertEquals(detour, session.pacmanGuideRoute());
         rover.takeDamage(rover.health());
         assertEquals(shortest, session.pacmanGuideRoute());
+        inventory.selectItem(1);
+        assertTrue(session.pacmanGuideRoute().isEmpty());
     }
 
     /** Checks that the guide still returns a route through an unavoidable hostile corridor. */

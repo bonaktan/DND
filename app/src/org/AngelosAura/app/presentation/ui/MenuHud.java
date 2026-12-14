@@ -25,8 +25,11 @@ public final class MenuHud implements Disposable {
      * Draws the title, entries, operation status, and keyboard instructions.
      *
      * <p>Sets the viewport to the full window and shares the current screen projection between the background and text.
+     *
+     * <p>Time: O(n) average and worst case for n displayed characters.<br>
+     * Space: O(n) average and worst case for text layout and drawing buffers.
      */
-    public void render(String title, List<String> entries, int selected, boolean overlay, String status) {
+    public void render(String title, List<String> entries, int selected, boolean overlay, String status, String escapeAction) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         if (width <= 0 || height <= 0) return;
@@ -54,7 +57,9 @@ public final class MenuHud implements Disposable {
         }
         font.setColor(Color.LIGHT_GRAY);
         font.draw(batch, status, width * 0.1f, height * 0.17f, width * 0.8f, Align.center, true);
-        font.draw(batch, "Click or use Up / Down and Enter" + (overlay ? "    Esc: resume" : ""), 0, height * 0.09f, width, Align.center, false);
+        String controls = "Click or use Up / Down and Enter";
+        if (!escapeAction.isEmpty()) controls += "    Esc to " + escapeAction;
+        font.draw(batch, controls, 0, height * 0.09f, width, Align.center, false);
         batch.end();
     }
 

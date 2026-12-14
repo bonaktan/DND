@@ -16,6 +16,24 @@ import org.junit.jupiter.api.Test;
 
 /** Verifies viewport sizing, edge clamping, follow behavior, and live camera tuning. */
 class WorldCameraTest {
+    /** Checks that the camera eases toward a far-edge landing and respects viewport padding in constant time and space. */
+    @Test
+    void easesAcrossTheMapWhenTheFollowTargetWarps() {
+        var tuning = new GameTuning(Map.of(CAMERA_PADDING_PERCENT, 20, CAMERA_FOLLOW_MILLIS, 500));
+        var camera = new WorldCamera(38f, 40f, 51, 29, tuning);
+        camera.resize(800, 600);
+        float startY = camera.centerY();
+
+        float expectedX = WorldCamera.boundedCenter(0f, camera.viewColumns(), 51, tuning.get(CAMERA_PADDING_PERCENT));
+        float expectedY = WorldCamera.boundedCenter(0f, camera.viewRows(), 29, tuning.get(CAMERA_PADDING_PERCENT));
+        camera.follow(0f, 0f, 0.1f);
+        assertTrue(camera.centerY() < startY);
+        assertTrue(camera.centerY() > expectedY);
+        camera.follow(0f, 0f, 0.5f);
+        assertEquals(expectedX, camera.centerX());
+        assertEquals(expectedY, camera.centerY());
+    }
+
     /** Checks that translating an in-flight follow preserves its screen-relative motion. */
     @Test
     void shiftsAnInFlightFollowWithoutRestartingIt() {

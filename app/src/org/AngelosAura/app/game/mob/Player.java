@@ -14,6 +14,8 @@ import org.AngelosAura.app.game.map.TileCollisions.Position;
 
 /** Turns directional input into velocity and collision-resolved movement, detecting map triggers along the resulting path. */
 public final class Player extends Mob {
+    public static final float POTION_DURATION = 20f;
+
     /** Names the player's directional artwork and pairs each walk with the idle pose facing the same way. */
     public enum Animation {
         IDLE("player"),
@@ -55,11 +57,15 @@ public final class Player extends Mob {
     private Animation facing = Animation.WALK_FRONT;
     private int inputX;
     private Economy economy = Economy.EMPTY;
+    private float strengthPotionSeconds;
+    private float speedPotionSeconds;
     private int inputY;
     private int pendingMoveX;
     private int pendingMoveY;
     private float velocityX;
     private float velocityY;
+    private float velocityBeforeEdgeX;
+    private float velocityBeforeEdgeY;
 
     /** Creates the player with default stats and no map triggers. */
     public Player(float x, float y, int columns, int rows, GameTuning tuning) {
@@ -96,9 +102,26 @@ public final class Player extends Mob {
         return (int) Math.min(Integer.MAX_VALUE, super.maxHealth() + 5L * experienceTiers() + 10L * economy.strength());
     }
 
-    /** Returns sword damage after applying lifetime XP and strength bonuses. */
+    /** Returns sword damage with permanent bonuses and the active Strength Potion in constant time and space. */
     public int swordDamage() {
-        return (int) Math.min(Integer.MAX_VALUE, 20 + 2L * experienceTiers() + 5L * economy.strength());
+        int potionBonus = strengthPotionSeconds > 0f ? 15 : 0;
+        return (int) Math.min(Integer.MAX_VALUE, 20 + 2L * experienceTiers() + 5L * economy.strength() + potionBonus);
+    }
+
+    /** Returns the remaining Strength Potion duration in constant time and space. */
+    public float strengthPotionSeconds() {
+        return strengthPotionSeconds;
+    }
+
+    /** Returns the remaining Speed Potion duration in constant time and space. */
+    public float speedPotionSeconds() {
+        return speedPotionSeconds;
+    }
+
+    /** Sets the active potion timers in constant time and space. */
+    public void setPotionTimers(float strengthSeconds, float speedSeconds) {
+        strengthPotionSeconds = strengthSeconds;
+        speedPotionSeconds = speedSeconds;
     }
 
     /** Returns one progression tier per ten earned XP with a cap on passive bonuses. */
@@ -111,6 +134,11 @@ public final class Player extends Mob {
         var teleport = enteredTeleport;
         enteredTeleport = null;
         return teleport;
+    }
+
+    /** Reports whether movement crossed a map transition in constant time and space. */
+    public boolean hasPendingTeleport() {
+        return enteredTeleport != null;
     }
 
     /** Projects a displacement within the map bounds using the player's current movement footprint. */
@@ -146,7 +174,7 @@ public final class Player extends Mob {
         }
     }
 
-    /** Clears movement and pending teleport state after placement while preserving facing. */
+    /** Clears movement and pending teleport state after placement while preserving facing in constant time and space. */
     public void resetMovement() {
         inputX = 0;
         inputY = 0;
@@ -154,7 +182,21 @@ public final class Player extends Mob {
         pendingMoveY = 0;
         velocityX = 0f;
         velocityY = 0f;
+        velocityBeforeEdgeX = 0f;
+        velocityBeforeEdgeY = 0f;
         enteredTeleport = null;
+    }
+
+    /**
+     * Places the player across a wrapped edge and restores the velocity from the last movement step.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    public void continueAcrossEdge(int x, int y) {
+        place(movementCollisions(), x, y);
+        velocityX = velocityBeforeEdgeX;
+        velocityY = velocityBeforeEdgeY;
     }
 
     /** Carries held movement and velocity into an adjacent maze section. */
@@ -201,7 +243,10 @@ public final class Player extends Mob {
      * Advances the player's position and velocity for the elapsed time.
      *
      * <p>Normalizes input and integrates a constant-acceleration ramp followed by travel at the target velocity. Clamps the destination to the map
-     * and clears velocity on each blocked axis. Time: O(1) average and worst case beyond movement collision and trigger checks.<br>
+     * and clears velocity on each blocked axis. Keeps the velocity just before the boundary clamp so edge warps can carry it across. Potion timers
+     * advance only during simulation.
+     *
+     * <p>Time: O(1) average and worst case beyond movement collision and trigger checks.<br>
      * Space: O(1) average and worst case beyond movement scratch.
      */
     @Override
@@ -214,6 +259,7 @@ public final class Player extends Mob {
 
         float inputLength = (float) Math.hypot(dx, dy);
         float speedMultiplier = 1f + 0.03f * experienceTiers() + 0.15f * economy.speed();
+        if (speedPotionSeconds > 0f) speedMultiplier *= 1.3f;
         float speedPerInput = tuning.get(PLAYER_SPEED) * speedMultiplier / Math.max(1f, inputLength);
         float targetX = dx * speedPerInput;
         float targetY = dy * speedPerInput;
@@ -235,8 +281,12 @@ public final class Player extends Mob {
         float clampedX = Math.clamp(x, 0f, columns - 1f);
         float clampedY = Math.clamp(y, 0f, rows - 1f);
         moveTo(clampedX, clampedY, movementObserver == null && teleports.isEmpty() ? null : onMovement);
-        velocityX = x() == clampedX ? stopAtEdge(nextVelocityX, x(), columns - 1f) : 0f;
-        velocityY = y() == clampedY ? stopAtEdge(nextVelocityY, y(), rows - 1f) : 0f;
+        velocityBeforeEdgeX = x() == clampedX ? nextVelocityX : 0f;
+        velocityBeforeEdgeY = y() == clampedY ? nextVelocityY : 0f;
+        velocityX = stopAtEdge(velocityBeforeEdgeX, x(), columns - 1f);
+        velocityY = stopAtEdge(velocityBeforeEdgeY, y(), rows - 1f);
+        strengthPotionSeconds = Math.max(0f, strengthPotionSeconds - seconds);
+        speedPotionSeconds = Math.max(0f, speedPotionSeconds - seconds);
     }
 
     /** Clears outward velocity at a world edge while preserving inward and tangential motion. */

@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.concurrent.ForkJoinPool;
 import jdk.jfr.EventType;
 import org.AngelosAura.app.GameTuning;
@@ -32,6 +33,7 @@ import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.map.MapGeometry;
 import org.AngelosAura.app.game.map.MapTeleport;
 import org.AngelosAura.app.game.map.MapTeleport.Tile;
+import org.AngelosAura.app.game.map.memoization.Calculator;
 import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
 import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
@@ -59,12 +61,18 @@ import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
 public final class GameApplication extends ApplicationAdapter {
     private static final EventType FRAME_EVENT_TYPE = EventType.getEventType(FrameEvent.class);
     private static final float MAZE_REWARD_SECONDS = 3f;
+    private static final int DEBUG_XP_GRANT = 50;
+    private static final List<Offer> PACMAN_OFFERS =
+            List.of(Offer.STRENGTH, Offer.SPEED, Offer.ROUTE_GUIDE, Offer.STRENGTH_POTION, Offer.SPEED_POTION, Offer.HEALTH_POTION);
+    private static final List<Offer> MEMOIZATION_OFFERS =
+            List.of(Offer.STRENGTH, Offer.SPEED, Offer.NOTEBOOK, Offer.CALCULATOR, Offer.STRENGTH_POTION, Offer.SPEED_POTION, Offer.HEALTH_POTION);
+    private static final List<Offer> DEBUG_SHOP_OFFERS = List.of(Offer.values());
 
     private final DesktopWindow desktopWindow;
     private final GameAssets assets;
     private final GameTuning tuning;
     private final Path assetsRoot;
-    private final SaveStore saveStore = new SaveStore(Path.of(System.getProperty("user.home"), ".dnd", "save.json"));
+    private final Path saveDirectory = Path.of(System.getProperty("user.home"), ".dnd");
     private final TimingWindow frameIntervals = new TimingWindow();
     private final TimingWindow renderTimes = new TimingWindow();
     private final TimingWindow simulationTimes = new TimingWindow();
@@ -89,9 +97,10 @@ public final class GameApplication extends ApplicationAdapter {
     private MazePuzzleHud mazePuzzleHud;
     private MemoizationHud memoizationHud;
     private UpgradeHud upgradeHud;
-    private Offer shopTool;
+    private List<Offer> shopOffers = List.of();
     private int notebookDoor;
-    private boolean guideOn;
+    private final Calculator calculator = new Calculator();
+    private boolean calculatorOpen;
     private float guideRefresh;
     private List<Tile> guideRoute = List.of();
     private final int[] doorDigits = new int[MemoizationPuzzle.MAX_DIGITS];
@@ -118,13 +127,17 @@ public final class GameApplication extends ApplicationAdapter {
         this.assetsRoot = assetsRoot;
     }
 
-    /** Initializes shared textures, menus, and the transition overlay. */
+    /**
+     * Initializes shared renderers and registers the tools' typed input handler.
+     *
+     * <p>Time: O(n) average and worst case for n map entries, plus asset loading.<br>
+     * Space: O(n) average and worst case for map entries, plus rendering resources.
+     */
     @Override
     public void create() {
         textures = new GameTextures(assets.items(), assetsRoot);
         inventoryHud = new InventoryHud(assetsRoot.resolve("UI"), textures);
         menus = new GameMenus(List.copyOf(assets.maps().keySet()), assets.mapId());
-        menus.setSaveAvailable(saveStore.exists());
         menuHud = new MenuHud();
         fadeOverlay = new ShapeRenderer();
         fadeOverlay.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, 1, 1));
@@ -133,9 +146,19 @@ public final class GameApplication extends ApplicationAdapter {
                 new InputMultiplexer(
                         Gdx.input.getInputProcessor(),
                         new InputAdapter() {
-                            /** Sends typed characters to the selected notebook row while the paper is open. */
+                            /**
+                             * Sends typed characters to the active puzzle tool when the shop is closed.
+                             *
+                             * <p>Time: O(n) average upper bound and worst case for a notebook entry of n characters.<br>
+                             * Space: O(n) average upper bound and worst case for the updated notebook entry.
+                             */
                             @Override
                             public boolean keyTyped(char character) {
+                                if (!shopOffers.isEmpty()) return true;
+                                if (calculatorOpen) {
+                                    calculator.edit(character);
+                                    return true;
+                                }
                                 if (notebookDoor == 0) return false;
                                 gameSession.memoization().editNote(notebookDoor, character);
                                 return true;
@@ -237,14 +260,12 @@ public final class GameApplication extends ApplicationAdapter {
             gameSession = session;
             camera = nextCamera;
             openDoor = 0;
-            notebookDoor = 0;
-            shopTool =
+            calculator.clear();
+            shopOffers =
                     finishedTree && session.pacman() != null
-                            ? Offer.ROUTE_GUIDE
-                            : finishedPacman && session.memoization() != null ? Offer.NOTEBOOK : null;
-            guideOn = false;
-            guideRefresh = 0f;
-            guideRoute = List.of();
+                            ? PACMAN_OFFERS
+                            : finishedPacman && session.memoization() != null ? MEMOIZATION_OFFERS : List.of();
+            openHeldTool();
         } catch (RuntimeException exception) {
             if (!generated) {
                 renderer.dispose();
@@ -335,8 +356,8 @@ public final class GameApplication extends ApplicationAdapter {
      * Advances and draws one desktop frame.
      *
      * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, map-enabled minimap, HUD,
-     * diagnostics, and fade. Shops, notebooks, and door scrolls consume gameplay input while visible. Records phase durations in rolling timing
-     * windows.
+     * diagnostics, and fade. Shops, calculators, notebooks, and door scrolls consume gameplay input while visible. Records phase durations in rolling
+     * timing windows.
      *
      * <p>Time: Depends on the active simulation and render passes, with O(n) drawing for n guide waypoints.<br>
      * Space: O(1) average and worst case beyond simulation, path search, and drawing scratch.
@@ -355,20 +376,21 @@ public final class GameApplication extends ApplicationAdapter {
                 frameEvent.startFrame(now);
             }
         }
-        if (openDoor == 0 && notebookDoor == 0 && shopTool == null) {
+        if (openDoor == 0 && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty()) {
             updateMenuInput();
         }
-        if (menus.screen() == GameMenus.Screen.MAIN) {
+        var screen = menus.screen();
+        if (screen == GameMenus.Screen.MAIN || screen == GameMenus.Screen.LOAD_SLOTS) {
             Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-            menuHud.render("Choose a map", menus.entries(), menus.selected(), false, menuStatus);
-            // There is no world frame to report while the main menu is visible.
+            menuHud.render(screen.title, menus.entries(), menus.selected(), false, menuStatus, screen.escapeAction);
+            // There is no world frame to report while a title screen menu is visible.
             frameEvent = null;
             return;
         }
         float dt = Gdx.graphics.getDeltaTime();
         long simulationStart = System.nanoTime();
-        if (menus.screen() == GameMenus.Screen.PAUSED) {
+        if (screen != GameMenus.Screen.PLAYING) {
             // Keep the world and its transition unchanged while the menu is open.
         } else if (teleportFade.isActive()) {
             var destination = teleportFade.advance(simulationStart);
@@ -376,17 +398,19 @@ public final class GameApplication extends ApplicationAdapter {
                 openMap(activeAssets.forMap(destination.targetMap()), destination, null);
                 teleportFade.arrived(System.nanoTime());
             }
-        } else if (shopTool != null) {
-            updateShopInput();
-        } else if (!updateNotebookInput() && !updateDoorInput()) {
-            updateGameplayInput();
-            updateSimulation(dt);
-            updateGuide(dt);
+        } else if (!updateDebugEconomy()) {
+            if (!shopOffers.isEmpty()) {
+                updateShopInput();
+            } else if (!updateInventorySelection() && !updateCalculatorInput() && !updateNotebookInput() && !updateDoorInput()) {
+                updateGameplayInput();
+                updateSimulation(dt);
+                updateGuide(dt);
+            }
         }
         long renderStart = System.nanoTime();
 
         var player = gameSession.player();
-        if (menus.screen() == GameMenus.Screen.PLAYING) {
+        if (screen == GameMenus.Screen.PLAYING) {
             camera.follow(player.x(), player.y(), dt);
         }
         worldRenderer.render(camera, gameSession, adjoiningRooms, activeMazeRun, activeMazeSection);
@@ -452,45 +476,93 @@ public final class GameApplication extends ApplicationAdapter {
         if (mazeRewardRemaining > 0f) {
             mazePuzzleHud.renderReward(mazeRewardOrbs);
         }
-        if (openDoor != 0 && notebookDoor == 0) {
+        if (openDoor != 0 && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty()) {
             memoizationHud.renderScroll(memoization, openDoor, doorDigits, selectedTumbler, incorrectDoorGuess);
         }
-        if (!teleportFade.isActive() && menus.screen() == GameMenus.Screen.PLAYING) {
+        if (!teleportFade.isActive() && screen == GameMenus.Screen.PLAYING) {
             renderUpgradeHud();
         }
-        if (menus.screen() == GameMenus.Screen.PAUSED) {
-            menuHud.render("Paused", menus.entries(), menus.selected(), true, menuStatus);
+        if (screen != GameMenus.Screen.PLAYING) {
+            menuHud.render(screen.title, menus.entries(), menus.selected(), true, menuStatus, screen.escapeAction);
         }
         if (frameEvent != null) {
             frameEvent.finishCallback(simulationStart, renderStart, renderEnd, worldRenderer.terrainDrawCalls(), showPerformance);
         }
     }
 
-    /** Gives the shop exclusive input until the player buys one upgrade or continues. */
+    /**
+     * Grants spendable XP or toggles the shop from any active map, returning whether the shop changed.
+     *
+     * <p>The shortcuts run before modal input so XP grants also work while the shop is open.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    private boolean updateDebugEconomy() {
+        if (!Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) && !Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) return false;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F5)) {
+            gameSession.collectExperienceOrbs(DEBUG_XP_GRANT);
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F6)) {
+            shopOffers = shopOffers.isEmpty() ? DEBUG_SHOP_OFFERS : List.of();
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Processes purchases and lets the player leave with Continue or Escape.
+     *
+     * <p>Time: O(n) average and worst case for n shop rows.<br>
+     * Space: O(1) average and worst case.
+     */
     private void updateShopInput() {
         int row = -1;
-        for (int index = 0; index < 4; index++) {
+        for (int index = 0; index <= shopOffers.size(); index++) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1 + index)) row = index;
         }
         if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
-            row = UpgradeHud.shopRowAt(Gdx.input.getX(), Gdx.input.getY());
+            row = UpgradeHud.shopRowAt(Gdx.input.getX(), Gdx.input.getY(), shopOffers.size());
         }
-        Offer offer =
-                switch (row) {
-                    case 0 -> Offer.STRENGTH;
-                    case 1 -> Offer.SPEED;
-                    case 2 -> shopTool;
-                    default -> null;
-                };
-        if (row == 3 || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE) || (offer != null && gameSession.buyUpgrade(offer))) {
-            shopTool = null;
+        if (row == shopOffers.size() || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            shopOffers = List.of();
+        } else if (row >= 0) {
+            gameSession.buyUpgrade(shopOffers.get(row));
         }
     }
 
-    /** Toggles the notebook and changes the selected door without consuming gameplay time. */
+    /**
+     * Controls the calculator while preserving any open scroll and its current password entry.
+     *
+     * <p>Time: O(1) average and worst case with the bounded calculator input.<br>
+     * Space: O(1) average and worst case with the same bound.
+     */
+    private boolean updateCalculatorInput() {
+        if (gameSession.memoization() == null || !gameSession.isHoldingTool(Offer.CALCULATOR)) return false;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.C)) {
+            calculatorOpen = !calculatorOpen;
+            return true;
+        }
+        if (!calculatorOpen) return false;
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            calculatorOpen = false;
+        } else if (Gdx.input.isKeyJustPressed(Input.Keys.FORWARD_DEL)) {
+            calculator.clear();
+        } else if (Gdx.input.isKeyJustPressed(Input.Keys.ENTER) || Gdx.input.isKeyJustPressed(Input.Keys.NUMPAD_ENTER)) {
+            calculator.evaluate();
+        }
+        return true;
+    }
+
+    /**
+     * Receives notebook controls while the player holds Pen and Paper.
+     *
+     * <p>Time: O(1) average and worst case for indexed door selection.<br>
+     * Space: O(1) average and worst case.
+     */
     private boolean updateNotebookInput() {
         var puzzle = gameSession.memoization();
-        if (puzzle == null || !gameSession.economy().notebook()) return false;
+        if (puzzle == null || !gameSession.isHoldingTool(Offer.NOTEBOOK)) return false;
         if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
             notebookDoor = notebookDoor == 0 ? Math.max(1, openDoor) : 0;
             return true;
@@ -506,48 +578,56 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Toggles the Pacman tool and refreshes its route after the player and enemies move.
+     * Refreshes the held Route Guide after the player and enemies move.
      *
      * <p>Throttles path searches to five per second while the tool is visible. Time: O(n² + n m + h) average upper bound and worst case on refresh
      * for n tiles, m living enemies, and h encounters, plus collision queries.<br>
      * Space: O(n + m) average upper bound and worst case for the route and search.
      */
     private void updateGuide(float seconds) {
-        if (gameSession.pacman() == null || !gameSession.economy().routeGuide() || teleportFade.isActive()) return;
-        if (Gdx.input.isKeyJustPressed(Input.Keys.G)) {
-            guideOn = !guideOn;
-            guideRefresh = 0f;
-            guideRoute = List.of();
-        }
-        if (guideOn) {
-            guideRefresh -= seconds;
-            if (guideRefresh <= 0f) {
-                guideRoute = gameSession.pacmanGuideRoute();
-                guideRefresh = 0.2f;
-            }
+        if (gameSession.pacman() == null || !gameSession.isHoldingTool(Offer.ROUTE_GUIDE) || teleportFade.isActive()) return;
+        guideRefresh -= seconds;
+        if (guideRefresh <= 0f) {
+            guideRoute = gameSession.pacmanGuideRoute();
+            guideRefresh = 0.2f;
         }
     }
 
     /**
-     * Draws the current purchase panel, notebook, or tool shortcut, when applicable.
+     * Draws the current purchase panel, puzzle tool, or shortcuts and potion timers.
      *
      * <p>Time: O(n) average and worst case for n displayed characters.<br>
      * Space: O(n) average and worst case for glyph layout and fixed drawing resources.
      */
     private void renderUpgradeHud() {
         var economy = gameSession.economy();
-        boolean guideAvailable = gameSession.pacman() != null && economy.routeGuide();
-        boolean notebookAvailable = gameSession.memoization() != null && economy.notebook();
-        if (shopTool == null && !guideAvailable && !notebookAvailable) return;
+        var puzzle = gameSession.memoization();
+        boolean notebookHeld = puzzle != null && gameSession.isHoldingTool(Offer.NOTEBOOK);
+        boolean calculatorHeld = puzzle != null && gameSession.isHoldingTool(Offer.CALCULATOR);
+        var potion = gameSession.selectedPotion();
+        var player = gameSession.player();
+        float strengthSeconds = player.strengthPotionSeconds();
+        float speedSeconds = player.speedPotionSeconds();
+        if (shopOffers.isEmpty() && !notebookHeld && !calculatorHeld && potion == null && strengthSeconds == 0f && speedSeconds == 0f) return;
         if (upgradeHud == null) upgradeHud = new UpgradeHud();
-        if (shopTool != null) {
-            upgradeHud.renderShop(shopTool, economy, gameSession.availableXp());
+        if (!shopOffers.isEmpty()) {
+            upgradeHud.renderShop(shopOffers, economy, gameSession.availableXp(), gameSession.inventory());
+        } else if (calculatorOpen) {
+            upgradeHud.renderCalculator(puzzle, openDoor, calculator);
         } else if (notebookDoor != 0) {
-            upgradeHud.renderNotebook(gameSession.memoization(), notebookDoor, openDoor);
-        } else if (notebookAvailable) {
-            upgradeHud.renderShortcut("Tab  Pen and Paper");
-        } else if (guideAvailable) {
-            upgradeHud.renderShortcut(guideOn ? "G  Hide Route Guide" : "G  Show Route Guide");
+            upgradeHud.renderNotebook(puzzle, notebookDoor, openDoor);
+        } else {
+            var status = new StringJoiner("    ");
+            if (notebookHeld) status.add("Tab  Pen and Paper");
+            if (calculatorHeld) status.add("C  Calculator");
+            if (potion == Offer.HEALTH_POTION && player.health() == player.maxHealth()) {
+                status.add("HP full");
+            } else if (potion != null) {
+                status.add("F  Drink " + potion.label);
+            }
+            if (strengthSeconds > 0f) status.add("Strength " + (int) Math.ceil(strengthSeconds) + "s");
+            if (speedSeconds > 0f) status.add("Speed " + (int) Math.ceil(speedSeconds) + "s");
+            upgradeHud.renderShortcut(status.toString());
         }
     }
 
@@ -610,13 +690,17 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Routes keyboard and mouse menu input to gameplay, save, and load actions.
      *
-     * <p>Pause duration is excluded from the wall-clock teleport fade. Keyboard and mouse use the same visible row count.
+     * <p>Time spent in the pause menu and its slot picker is excluded from the wall-clock teleport fade.
+     *
+     * <p>Time: O(1) average and O(n) worst case for hit testing n menu rows, plus any requested save, load, or map setup.<br>
+     * Space: O(1) average and worst case beyond the requested operation.
      */
     private void updateMenuInput() {
         var before = menus.screen();
+        var action = GameMenus.Action.NONE;
         long now = System.nanoTime();
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
-            menus.togglePause();
+            menus.escape();
         } else if (menus.screen() != GameMenus.Screen.PLAYING) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.UP) || Gdx.input.isKeyJustPressed(Input.Keys.W)) menus.move(-1);
             if (Gdx.input.isKeyJustPressed(Input.Keys.DOWN) || Gdx.input.isKeyJustPressed(Input.Keys.S)) menus.move(1);
@@ -629,36 +713,46 @@ public final class GameApplication extends ApplicationAdapter {
                     activate = true;
                 }
             }
-            if (activate) {
-                switch (menus.activate()) {
-                    case PLAY -> {
-                        openMap(assets.forMap(menus.selectedMapId()), null, null);
-                        menus.startPlaying();
-                    }
-                    case CONTINUE -> continueGame();
-                    case SAVE -> saveGame();
-                    case NONE -> {}
-                }
-            }
+            if (activate) action = menus.activate();
         }
         if (before != menus.screen()) {
             menuStatus = "";
             switch (menus.screen()) {
-                case MAIN -> menus.setSaveAvailable(saveStore.exists());
-                case PAUSED -> pausedAt = now;
-                case PLAYING -> {
-                    if (before == GameMenus.Screen.PAUSED) teleportFade.delay(now - pausedAt);
+                case LOAD_SLOTS, SAVE_SLOTS -> refreshSaveSlots();
+                case PAUSED -> {
+                    if (before == GameMenus.Screen.PLAYING) pausedAt = now;
                 }
+                case PLAYING -> teleportFade.delay(now - pausedAt);
+                case MAIN -> {}
             }
+        }
+        switch (action) {
+            case PLAY -> {
+                openMap(assets.forMap(menus.selectedMapId()), null, null);
+                menus.startPlaying();
+            }
+            case LOAD -> loadGame(menus.selectedSlot());
+            case SAVE -> saveGame(menus.selectedSlot());
+            case NONE -> {}
+        }
+    }
+
+    /** Refreshes the five slot labels from their files using constant time and space apart from filesystem operations. */
+    private void refreshSaveSlots() {
+        for (int slot = 1; slot <= SaveStore.SLOT_COUNT; slot++) {
+            menus.setSlotOccupied(slot, SaveStore.forSlot(saveDirectory, slot).exists());
         }
     }
 
     /**
-     * Saves the paused run once its map transition has finished.
+     * Saves the paused run to the selected slot once its map transition has finished.
      *
      * <p>Merges live room snapshots with saved rooms that have yet to be visited since loading, and records each maze's reward progress.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n snapshot entries and map definitions, plus file serialization.<br>
+     * Space: O(n) average and worst case for the merged snapshot, plus serialization scratch.
      */
-    private void saveGame() {
+    private void saveGame(int slot) {
         if (teleportFade.isActive()) {
             menuStatus = "Resume and finish the transition before saving.";
             return;
@@ -675,24 +769,32 @@ public final class GameApplication extends ApplicationAdapter {
                             mazes.put(id, new MazeState(definition.mazePuzzle(), run == null ? Progress.NEW : run.snapshot()));
                         }
                     });
-            saveStore.write(new SaveGame(gameSession.savePlayer(activeAssets.mapId()), gameSession.inventory().saveState(), maps, mazes));
-            menuStatus = "Game saved.";
+            SaveStore.forSlot(saveDirectory, slot)
+                    .write(new SaveGame(gameSession.savePlayer(activeAssets.mapId()), gameSession.inventory().saveState(), maps, mazes));
+            menus.closeSlotPicker();
+            menuStatus = "Game saved to Slot " + slot + ".";
         } catch (IOException | IllegalArgumentException exception) {
             menuStatus = "Could not save the game.";
             Gdx.app.error("Save Game", menuStatus, exception);
         }
     }
 
-    /** Validates the stored snapshot and enters the restored run if it opens successfully. */
-    private void continueGame() {
+    /**
+     * Validates the selected slot and enters the restored run if it opens successfully.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n save bytes, plus content validation and map setup.<br>
+     * Space: O(n) average and worst case for the decoded save, plus map state.
+     */
+    private void loadGame(int slot) {
         try {
-            var save = saveStore.read();
+            var save = SaveStore.forSlot(saveDirectory, slot).read();
             openMap(save.resolveAssets(assets), null, save);
             menus.startPlaying();
+            menuStatus = "";
         } catch (IOException | RuntimeException exception) {
-            menuStatus = "Could not load the game. " + exception.getMessage();
-            menus.setSaveAvailable(saveStore.exists());
-            Gdx.app.error("Continue", "Could not load the game.", exception);
+            menuStatus = "Could not load Slot " + slot + ". " + exception.getMessage();
+            refreshSaveSlots();
+            Gdx.app.error("Load Game", menuStatus, exception);
         }
     }
 
@@ -708,15 +810,18 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Handles gameplay and live tuning input before simulation.
+     * Handles potion use, item drops, and live tuning before simulation.
      *
-     * <p>Scans inventory keys, uses the selected drop artwork's world footprint for terrain checks, and applies tuning controls when their panel is
-     * open.
+     * <p>Uses the selected drop artwork's world footprint for terrain checks and applies tuning controls when their panel is open.
+     *
+     * <p>Time: O(s) average and O(n + s) worst case for n drops and s inventory slots, plus terrain checks.<br>
+     * Space: O(1) average and O(n) worst case when the drop array grows, plus terrain scratch.
      */
     private void updateGameplayInput() {
         updateDebugShortcuts();
-        updateInventorySelection();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F)) {
+            gameSession.drinkSelectedPotion();
+        } else if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
             var item = gameSession.inventory().selectedItem();
             if (item != null && item.droppable()) {
                 var texture = textures.dropped(item);
@@ -730,17 +835,42 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Selects an inventory slot from number-key input.
+     * Selects an inventory slot and consumes toolbar clicks before they reach the underlying panel.
      *
-     * <p>Linearly scans the key range corresponding to the inventory's indexed slots.
+     * <p>Number keys enter text when a tool is open, so a toolbar click is used to switch straight to another item.
+     *
+     * <p>Time: O(n) average upper bound and worst case for n slots.<br>
+     * Space: O(1) average and worst case.
      */
-    private void updateInventorySelection() {
+    private boolean updateInventorySelection() {
         var inventory = gameSession.inventory();
+        if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
+            int slot =
+                    InventoryHud.slotAt(Gdx.input.getX(), Gdx.input.getY(), Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), inventory.slotCount());
+            if (slot != 0) {
+                inventory.selectItem(slot);
+                openHeldTool();
+                return true;
+            }
+        }
+        if (calculatorOpen || notebookDoor != 0) return false;
         for (int slot = 1; slot <= inventory.slotCount(); slot++) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1 + slot - 1)) {
                 inventory.selectItem(slot);
+                openHeldTool();
+                break;
             }
         }
+        return false;
+    }
+
+    /** Opens the selected tool for the current puzzle and resets the previous guide route in constant time and space. */
+    private void openHeldTool() {
+        boolean inMemoization = gameSession.memoization() != null;
+        notebookDoor = inMemoization && gameSession.isHoldingTool(Offer.NOTEBOOK) ? Math.max(1, openDoor) : 0;
+        calculatorOpen = inMemoization && gameSession.isHoldingTool(Offer.CALCULATOR);
+        guideRefresh = 0f;
+        guideRoute = List.of();
     }
 
     /** Toggles the debug panels on Shift-modified function keys. */
@@ -789,9 +919,12 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Advances the simulation and resolves teleports using the current run's catalog.
+     * Advances the simulation and handles same-map warps and map transitions.
      *
-     * <p>Displays one-time speed bonuses at both maze exits.
+     * <p>Refreshes the guide after Pacman edge travel and displays one-time speed bonuses at maze exits.
+     *
+     * <p>Time: O(1) average and worst case beyond simulation, map lookup, and map setup.<br>
+     * Space: O(1) average and worst case beyond simulation or map setup.
      */
     private void updateSimulation(float dt) {
         mazeRewardRemaining = Math.max(0f, mazeRewardRemaining - dt);
@@ -810,6 +943,9 @@ public final class GameApplication extends ApplicationAdapter {
             dy--;
         }
         gameSession.update(dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
+        if (gameSession.warpedAtEdge()) {
+            guideRefresh = 0f;
+        }
         var teleport = gameSession.takeTeleport();
         if (gameSession.completionBonus() > 0) {
             mazeRewardOrbs = gameSession.completionBonus();

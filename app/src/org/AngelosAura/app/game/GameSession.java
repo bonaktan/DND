@@ -65,6 +65,7 @@ public final class GameSession {
     private Room treeRoom;
     private int completionBonus;
     private float swordCooldown;
+    private boolean warpedAtEdge;
     private boolean attackPending;
     private float facingX = 1f;
     private float facingY;
@@ -243,14 +244,14 @@ public final class GameSession {
     }
 
     /**
-     * Computes the Pacman guide using the player's current footprint and living enemies after simulation.
+     * Computes the Pacman guide for the held Route Guide using the player's footprint and living enemies after simulation.
      *
      * <p>Collects active enemy references from the encounter list so defeated enemies do not affect the guide until they respawn. Time: O(n² + n m +
      * h) average upper bound and worst case for n tiles, m living enemies, and h encounters, plus collision queries.<br>
      * Space: O(n + m) average upper bound and worst case.
      */
     public List<Tile> pacmanGuideRoute() {
-        if (pacman == null || !economy().routeGuide()) return List.of();
+        if (pacman == null || !isHoldingTool(Economy.Offer.ROUTE_GUIDE)) return List.of();
         var living = hostiles.stream().map(encounter -> encounter.mob).filter(mob -> mob.health() > 0).toList();
         return pacman.guideRoute(playerCollisions, player.x(), player.y(), living);
     }
@@ -276,8 +277,13 @@ public final class GameSession {
         return completionBonus;
     }
 
-    /** Returns the controlled mob for rendering and status display. */
-    public Mob player() {
+    /** Reports whether the last simulation update performed a Pacman edge warp in constant time and space. */
+    public boolean warpedAtEdge() {
+        return warpedAtEdge;
+    }
+
+    /** Returns the controlled player for rendering and status display in constant time and space. */
+    public Player player() {
         return player;
     }
 
@@ -324,10 +330,17 @@ public final class GameSession {
         swingingSword = null;
     }
 
-    /** Copies the player's facing, health, lifetime XP, and upgrades into the new map. */
+    /**
+     * Copies the player's facing, health, lifetime XP, and upgrades into the new map.
+     *
+     * <p>Time: O(n) average and worst case for n inventory slots when restoring purchased tools.<br>
+     * Space: O(1) average and worst case.
+     */
     public void carryPlayerStateFrom(GameSession previous) {
         player.setEarnedExperience(previous.player.earnedExperience());
         player.setEconomy(previous.economy());
+        player.setPotionTimers(previous.player.strengthPotionSeconds(), previous.player.speedPotionSeconds());
+        restorePurchasedTools();
         player.carryHealthFrom(previous.player);
         player.carryFacingFrom(previous.player);
         facingX = previous.facingX;
@@ -352,17 +365,83 @@ public final class GameSession {
         return player.economy();
     }
 
-    /** Buys an eligible upgrade and applies its bonuses immediately. */
+    /**
+     * Buys an upgrade only after any inventory item it grants can be added.
+     *
+     * <p>Time: O(n) average and worst case for n inventory slots when the offer grants an item.<br>
+     * Space: O(1) average and worst case.
+     */
     public boolean buyUpgrade(Economy.Offer offer) {
         var current = economy();
         var purchased = current.buy(offer, player.earnedExperience());
-        if (purchased == current) {
+        if (purchased == current) return false;
+        if (offer.isPotion()) {
+            if (!inventory.addPotion(offer.itemId)) return false;
+        } else if (offer.itemId != null && !inventory.setQuestItemCount(offer.itemId, 1)) {
             return false;
         }
         int previousMax = player.maxHealth();
         player.setEconomy(purchased);
         player.heal(player.maxHealth() - previousMax);
         return true;
+    }
+
+    /** Checks the selected inventory slot for the specified tool in constant time and space. */
+    public boolean isHoldingTool(Economy.Offer offer) {
+        var item = inventory.selectedItem();
+        return item != null && item.id().equals(offer.itemId);
+    }
+
+    /** Returns the selected potion offer, or null if the player holds something else, in constant time and space. */
+    public Economy.Offer selectedPotion() {
+        var item = inventory.selectedItem();
+        if (item == null) return null;
+        for (var potion : Economy.Offer.POTIONS) {
+            if (item.id().equals(potion.itemId)) return potion;
+        }
+        return null;
+    }
+
+    /**
+     * Drinks one selected potion and refreshes its effect or heals the player.
+     *
+     * <p>An already healthy player keeps the Health Potion.
+     *
+     * <p>Time: O(n) average upper bound and worst case for n slots if consuming the last potion frees space for a previously purchased tool.<br>
+     * Space: O(1) average and worst case.
+     */
+    public boolean drinkSelectedPotion() {
+        var potion = selectedPotion();
+        if (potion == null || player.health() == 0) return false;
+        switch (potion) {
+            case STRENGTH_POTION -> player.setPotionTimers(Player.POTION_DURATION, player.speedPotionSeconds());
+            case SPEED_POTION -> player.setPotionTimers(player.strengthPotionSeconds(), Player.POTION_DURATION);
+            case HEALTH_POTION -> {
+                if (player.health() == player.maxHealth()) return false;
+                player.heal(40);
+            }
+            default -> throw new IllegalStateException("Expected a potion offer");
+        }
+        inventory.consumeSelectedItem();
+        if (inventory.selectedItem() == null) restorePurchasedTools();
+        return true;
+    }
+
+    /**
+     * Restores previously purchased tools to inventory, including those bought before tools occupied slots.
+     *
+     * <p>The economy retains the purchase when no slot is available so the tool can be restored after a slot opens.
+     *
+     * <p>Time: O(n) average and worst case for n inventory slots and a fixed set of tools.<br>
+     * Space: O(1) average and worst case.
+     */
+    private void restorePurchasedTools() {
+        var purchases = economy();
+        for (var offer : Economy.Offer.values()) {
+            if (offer.itemId != null && purchases.owns(offer)) {
+                inventory.setQuestItemCount(offer.itemId, 1);
+            }
+        }
     }
 
     /**
@@ -400,9 +479,17 @@ public final class GameSession {
         return inventory;
     }
 
-    /** Captures player origins, health, earned XP, and shop purchases. */
+    /** Captures player origins, health, earned XP, purchases, and potion durations in constant time and space. */
     public PlayerState savePlayer(String mapId) {
-        return new PlayerState(mapId, new PlayerSpawn(player.x(), player.y()), entryPosition, player.health(), player.earnedExperience(), economy());
+        return new PlayerState(
+                mapId,
+                new PlayerSpawn(player.x(), player.y()),
+                entryPosition,
+                player.health(),
+                player.earnedExperience(),
+                economy(),
+                player.strengthPotionSeconds(),
+                player.speedPotionSeconds());
     }
 
     /**
@@ -410,7 +497,7 @@ public final class GameSession {
      *
      * <p>Uses the normal collision-aware placement for both origins in case terrain changed.
      *
-     * <p>Time: O(1) typical and O(n) worst-case placement queries for n map tiles.<br>
+     * <p>Time: O(s) for s inventory slots plus O(1) typical and O(n) worst-case placement queries for n map tiles.<br>
      * Space: O(1) average and worst case, plus collision scratch space.
      */
     public void restorePlayer(PlayerState state) {
@@ -423,6 +510,8 @@ public final class GameSession {
         placeMob(player, playerCollisions, position.x(), position.y());
         player.setEarnedExperience(state.earnedXp());
         player.setEconomy(state.economy());
+        player.setPotionTimers(state.strengthPotionSeconds(), state.speedPotionSeconds());
+        restorePurchasedTools();
         player.restoreHealth();
         player.takeDamage(Math.max(0, player.maxHealth() - state.health()));
     }
@@ -539,7 +628,7 @@ public final class GameSession {
      *
      * <p>Checks the centered footprint against terrain before removing the stack and appending its position to the growable drop array.
      *
-     * <p>Time: Amortized O(1) append and O(n) worst case for n drops when the array grows, plus the overlap query.<br>
+     * <p>Time: O(s) for s inventory slots, an amortized O(1) append with O(n) worst case for n drops, plus the overlap query.<br>
      * Space: O(1) per drop and O(n) temporary capacity when the array grows.
      */
     public void dropSelectedItem(float width, float height) {
@@ -551,6 +640,7 @@ public final class GameSession {
                 return;
             }
             inventory.removeSelectedItem();
+            restorePurchasedTools();
             if (droppedItems.isEmpty() && pacman == null) {
                 player.observeMovement(this::collectAlong);
             }
@@ -661,13 +751,14 @@ public final class GameSession {
      * Advances the map simulation for one frame.
      *
      * <p>Latches input, caps elapsed time, and resolves the player's attack before traversing the mob array. Eligible independent mobs run in two
-     * ranges, then the hostiles chase or attack after both finish. Pacman uses the unclamped time for scoring and collects pickups along player
-     * movement.
+     * ranges, then the hostiles chase or attack after both finish. Pacman uses the unclamped time for scoring and checks edge warps after resolving
+     * normal movement.
      *
-     * <p>Time: O(n) average and worst-case visits for n mobs, plus movement and combat work.<br>
+     * <p>Time: O(n) average and worst-case visits for n mobs, plus movement, edge travel, and combat work.<br>
      * Space: O(1) orchestration space for the fixed number of tasks.
      */
     public void update(int dx, int dy, boolean attack, float seconds, ForkJoinPool workers) {
+        warpedAtEdge = false;
         player.setMovementInput(dx, dy);
         if (dx != 0 || dy != 0) {
             float length = (float) Math.hypot(dx, dy);
@@ -698,13 +789,31 @@ public final class GameSession {
         }
         if (pacman != null) {
             refreshPacmanExit();
+            if (!player.hasPendingTeleport() && player.health() > 0) warpAtPacmanEdge(dx, dy);
         }
         if (player.health() > 0) {
-            updateHostiles(elapsed, player.x() - startX, player.y() - startY);
+            updateHostiles(elapsed, warpedAtEdge ? 0f : player.x() - startX, warpedAtEdge ? 0f : player.y() - startY);
         }
         if (treeRoom != null) {
             collectExperienceOrbs(treeRoom.run().advance(treeRoom.section(), startX, player.x(), player.y(), seconds));
         }
+    }
+
+    /**
+     * Carries the player's movement across to the opposite maze edge and checks pickups around the landing.
+     *
+     * <p>Preserves the run and its respawn point because placement does not count as entering another map.
+     *
+     * <p>Time: O(e) average and worst case for e edge tiles, plus reachability setup, landing pickups, and any gate refresh.<br>
+     * Space: O(1) average and worst case beyond the edge search and collision scratch.
+     */
+    private void warpAtPacmanEdge(int dx, int dy) {
+        var destination = pacman.tryEdgeWarp(player.x(), player.y(), dx, dy, playerCollisions);
+        if (destination == null) return;
+        player.continueAcrossEdge(destination.x(), destination.y());
+        warpedAtEdge = true;
+        pacman.collectAlong(player.x(), player.y(), player.x(), player.y(), collisions);
+        refreshPacmanExit();
     }
 
     /**

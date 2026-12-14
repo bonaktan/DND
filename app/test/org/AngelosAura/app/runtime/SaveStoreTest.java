@@ -3,7 +3,6 @@ package org.AngelosAura.app.runtime;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,6 +42,36 @@ import org.junit.jupiter.api.io.TempDir;
 class SaveStoreTest {
     @TempDir Path directory;
 
+    /** Checks that every numbered slot persists independently and Slot 1 can read an existing save file. */
+    @Test
+    void keepsFiveIndependentSaveFiles() throws IOException {
+        var session = new GameSession(10, 10);
+        var inventory = session.inventory().saveState();
+        var map = session.saveMap();
+        var ids = List.of("legacy", "second", "third", "fourth", "fifth");
+        var legacySave = new SaveGame(session.savePlayer(ids.getFirst()), inventory, Map.of(ids.getFirst(), map), Map.of());
+        var legacyFile = directory.resolve("save.json");
+        new SaveStore(legacyFile).write(legacySave);
+        assertEquals(legacySave, SaveStore.forSlot(directory, 1).read());
+
+        for (int slot = 2; slot <= SaveStore.SLOT_COUNT; slot++) {
+            String id = ids.get(slot - 1);
+            var store = SaveStore.forSlot(directory, slot);
+            assertFalse(store.exists());
+            store.write(new SaveGame(session.savePlayer(id), inventory, Map.of(id, map), Map.of()));
+            assertTrue(Files.isRegularFile(directory.resolve("save-" + slot + ".json")));
+        }
+
+        SaveStore.forSlot(directory, 5).write(legacySave);
+        for (int slot = 1; slot < SaveStore.SLOT_COUNT; slot++) {
+            assertEquals(ids.get(slot - 1), SaveStore.forSlot(directory, slot).read().player().mapId());
+        }
+        assertEquals(legacySave, SaveStore.forSlot(directory, 5).read());
+        assertEquals(legacySave, new SaveStore(legacyFile).read());
+        assertThrows(IllegalArgumentException.class, () -> SaveStore.forSlot(directory, 0));
+        assertThrows(IllegalArgumentException.class, () -> SaveStore.forSlot(directory, 6));
+    }
+
     /** Checks that a fresh runtime restores the exact deep room, inventory, encounters, and off-map drops. */
     @Test
     void restoresRunAgainstANewlyGeneratedCatalog() throws IOException {
@@ -66,8 +95,14 @@ class SaveStoreTest {
         assertEquals(0, maze.saveMap().skeletonHealth().get(spawn));
         village.dropSelectedItem();
         inventory.selectItem(7);
-        var player =
-                new PlayerState(room, new PlayerSpawn(15.25f, 14.5f), new PlayerSpawn(spawn.x(), spawn.y()), 107, 25, new Economy(1, 0, true, true));
+        int earnedXp = 25 + Economy.Offer.CALCULATOR.price;
+        var previousEconomy = new Economy(1, 0, true, true, false);
+        var economy = previousEconomy.buy(Economy.Offer.CALCULATOR, earnedXp);
+        assertTrue(economy.calculator());
+        assertEquals(earnedXp, economy.spentXp());
+        assertEquals(economy, economy.buy(Economy.Offer.CALCULATOR, earnedXp + Economy.Offer.CALCULATOR.price));
+        var player = new PlayerState(room, new PlayerSpawn(15.25f, 14.5f), new PlayerSpawn(spawn.x(), spawn.y()), 107, earnedXp, economy);
+        var legacyInventory = inventory.saveState();
         maze.restorePlayer(player);
         var saved =
                 new SaveGame(
@@ -86,6 +121,15 @@ class SaveStoreTest {
         assertTrue(secondStore.exists());
         var loaded = secondStore.read();
         assertEquals(saved, loaded);
+        var legacyPath = directory.resolve("version-five.json");
+        var legacyStore = new SaveStore(legacyPath);
+        legacyStore.write(new SaveGame(player, legacyInventory, saved.maps(), saved.mazes()));
+        Files.writeString(legacyPath, Files.readString(legacyPath).replace("\"version\":7", "\"version\":5").replace(",\"calculator\":true", ""));
+        var legacy = legacyStore.read();
+        assertEquals(previousEconomy, legacy.player().economy());
+        var legacySession = new GameSession(geometry, tuning, selection, Inventory.fromSave(legacy.inventory(), selection), null);
+        legacySession.restorePlayer(legacy.player());
+        assertEquals(Economy.Offer.ROUTE_GUIDE.itemId, legacySession.inventory().itemAt(2).id());
         try (var files = Files.list(path.getParent())) {
             assertEquals(List.of(path), files.toList());
         }
@@ -98,7 +142,7 @@ class SaveStoreTest {
         var restoredInventory = Inventory.fromSave(loaded.inventory(), restored);
         assertEquals(inventory.saveState(), restoredInventory.saveState());
         assertEquals(2, restoredInventory.saveState().slots().getFirst().quantity());
-        assertNull(restoredInventory.itemAt(2));
+        assertEquals(Economy.Offer.ROUTE_GUIDE.itemId, restoredInventory.itemAt(2).id());
         assertNotSame(restoredInventory.itemAt(1), restoredInventory.itemAt(3));
         assertEquals(7, restoredInventory.selectedSlot());
 
@@ -128,6 +172,38 @@ class SaveStoreTest {
         assertSame(restoredMaze.inventory(), restoredVillage.inventory());
         assertEquals(village.saveMap(), restoredVillage.saveMap());
         assertEquals("guard-sword", restoredVillage.droppedItems().getFirst().item().id());
+    }
+
+    /**
+     * Checks that potion spending, inventory, and both timers round-trip through the save file.
+     *
+     * <p>Time: O(n) average and worst case for n bytes in the fixed snapshot.<br>
+     * Space: O(n) average and worst case for the parsed save.
+     */
+    @Test
+    void roundTripsPotions() throws IOException {
+        var session = new GameSession(20, 20);
+        var strength = Economy.Offer.STRENGTH_POTION;
+        var speed = Economy.Offer.SPEED_POTION;
+        session.collectExperienceOrbs(2 * strength.price + speed.price);
+        assertTrue(session.buyUpgrade(strength));
+        assertTrue(session.buyUpgrade(strength));
+        assertTrue(session.buyUpgrade(speed));
+        assertTrue(session.drinkSelectedPotion());
+        session.inventory().selectItem(2);
+        assertTrue(session.drinkSelectedPotion());
+        session.update(0, 0, 0.25f);
+
+        var store = new SaveStore(directory.resolve("potions.json"));
+        var save = new SaveGame(session.savePlayer("village"), session.inventory().saveState(), Map.of("village", session.saveMap()), Map.of());
+        store.write(save);
+        var loaded = store.read();
+        assertEquals(save, loaded);
+        var restored = new GameSession(20, 20);
+        restored.restorePlayer(loaded.player());
+        assertEquals(0, restored.availableXp());
+        assertEquals(session.player().strengthPotionSeconds(), restored.player().strengthPotionSeconds());
+        assertEquals(session.player().speedPotionSeconds(), restored.player().speedPotionSeconds());
     }
 
     /** Checks that a version-one save preserves completed mazes and enables rewards in unvisited mazes. */
@@ -221,8 +297,8 @@ class SaveStoreTest {
     void rejectsInvalidSaveFilesAndMissingContent() throws IOException {
         var path = directory.resolve("save.json");
         var store = new SaveStore(path);
-        Files.writeString(path, "{\"version\":6}");
-        assertEquals("Unsupported save version 6", assertThrows(IOException.class, store::read).getMessage());
+        Files.writeString(path, "{\"version\":8}");
+        assertEquals("Unsupported save version 8", assertThrows(IOException.class, store::read).getMessage());
         Files.writeString(path, "{\"version\":1,\"version\":2}");
         assertEquals("Invalid save file", assertThrows(IOException.class, store::read).getMessage());
 
@@ -258,7 +334,17 @@ class SaveStoreTest {
                 Map.of("village", village, "maze", maze),
                 path,
                 path,
-                Map.of("charm", new ItemArtwork(path, path, false), "guard-sword", new ItemArtwork(path, path, true)),
+                Map.of(
+                        "charm",
+                        new ItemArtwork(path, path, false),
+                        "guard-sword",
+                        new ItemArtwork(path, path, true),
+                        Economy.Offer.ROUTE_GUIDE.itemId,
+                        new ItemArtwork(path, path, false),
+                        Economy.Offer.NOTEBOOK.itemId,
+                        new ItemArtwork(path, path, false),
+                        Economy.Offer.CALCULATOR.itemId,
+                        new ItemArtwork(path, path, false)),
                 "charm",
                 Map.of(),
                 new Stats(500, 3, 1),
