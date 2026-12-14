@@ -8,13 +8,17 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.Navigation;
 import org.AngelosAura.app.game.map.TileCollisions.MobCollisions;
+import org.AngelosAura.app.game.map.TileCollisions.Movement;
 
 /**
  * Follows an authored patrol or wanders between random map tiles along collision-checked routes.
  *
  * <p>Stores one route at a time and uses a tile graph to plan detours.
+ *
+ * <p>Time: O(s) average and worst case to follow s route segments, plus route planning and collision queries.<br>
+ * Space: O(1) steering state, plus navigation and route storage.
  */
-public final class Cat extends Mob {
+public final class Chicken extends Mob {
     public static final int DEFAULT_SPAWN_AREA_SIZE = 15;
 
     private final int columns;
@@ -24,9 +28,14 @@ public final class Cat extends Mob {
     private int nextCheckpoint = 1;
     private MobCollisions routeCollisions;
     private Route route;
+    private boolean facingLeft;
+    private final Movement facingMovement =
+            (fromX, fromY, toX, toY) -> {
+                if (toX != fromX) facingLeft = toX < fromX;
+            };
 
-    /** Creates a cat at the chosen spawn with the supplied footprint. */
-    private Cat(int x, int y, int columns, int rows, GameTuning tuning, Stats stats, MobCollisions collisions, List<Waypoint> patrol) {
+    /** Creates a chicken at the chosen spawn with the supplied footprint. */
+    private Chicken(int x, int y, int columns, int rows, GameTuning tuning, Stats stats, MobCollisions collisions, List<Waypoint> patrol) {
         super(x, y, stats);
         this.columns = columns;
         this.rows = rows;
@@ -36,23 +45,23 @@ public final class Cat extends Mob {
         place(collisions, x, y);
     }
 
-    /** Spawns a cat near the player using the default spawn area. */
-    public static Cat spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning) {
+    /** Spawns a chicken near the player using the default spawn area. */
+    public static Chicken spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning) {
         return spawnNearPlayer(playerX, playerY, columns, rows, tuning, DEFAULT_SPAWN_AREA_SIZE);
     }
 
-    /** Spawns a cat within the requested area using default stats. */
-    public static Cat spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize) {
+    /** Spawns a chicken within the requested area using default stats. */
+    public static Chicken spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize) {
         return spawnNearPlayer(playerX, playerY, columns, rows, tuning, spawnAreaSize, Stats.DEFAULT);
     }
 
-    /** Spawns a cat with authored stats and no terrain collision restrictions. */
-    public static Cat spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize, Stats stats) {
+    /** Spawns a chicken with authored stats and no terrain collision restrictions. */
+    public static Chicken spawnNearPlayer(int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize, Stats stats) {
         return spawnNearPlayer(playerX, playerY, columns, rows, tuning, spawnAreaSize, stats, MobCollisions.EMPTY);
     }
 
     /**
-     * Finds an open cat spawn near the player.
+     * Finds an open chicken spawn near the player.
      *
      * <p>Flattens a clamped tile window into indices, starts at a random index, and scans cyclically. Skips the player's tile when alternatives exist
      * and returns null if it finds no spawn.
@@ -60,7 +69,7 @@ public final class Cat extends Mob {
      * <p>Time: Typically O(1) collision queries when an open tile is near the random start. Worst case O(n) queries for n tiles.<br>
      * Space: O(1) search state, plus collision scratch.
      */
-    public static Cat spawnNearPlayer(
+    public static Chicken spawnNearPlayer(
             int playerX, int playerY, int columns, int rows, GameTuning tuning, int spawnAreaSize, Stats stats, MobCollisions collisions) {
         if (spawnAreaSize < 1) {
             throw new IllegalArgumentException("Spawn area size must be positive");
@@ -76,7 +85,7 @@ public final class Cat extends Mob {
             int x = left + (int) (spawnTile % spawnColumns);
             int y = bottom + (int) (spawnTile / spawnColumns);
             if ((tileCount == 1 || spawnTile != playerTile) && !collisions.blocks(x, y)) {
-                return new Cat(x, y, columns, rows, tuning, stats, collisions, List.of());
+                return new Chicken(x, y, columns, rows, tuning, stats, collisions, List.of());
             }
             spawnTile = (spawnTile + 1) % tileCount;
         }
@@ -84,17 +93,19 @@ public final class Cat extends Mob {
     }
 
     /**
-     * Spawns a cat at the first checkpoint of an ordered, repeating patrol.
+     * Spawns a chicken at the first checkpoint of an ordered, repeating patrol.
      *
-     * <p>Copies the checkpoints and checks that consecutive origins, including the return to the first, are distinct and that the cat fits at each.
+     * <p>Copies the checkpoints and checks that consecutive origins, including the return to the first, are distinct and that the chicken fits at
+     * each.
      *
      * <p>Time: O(p) average and worst-case work for p checkpoints, plus p collision queries.<br>
      * Space: O(p) average and worst case for the immutable patrol, plus collision scratch.
      */
-    public static Cat spawnPatrolling(List<Waypoint> checkpoints, int columns, int rows, GameTuning tuning, Stats stats, MobCollisions collisions) {
+    public static Chicken spawnPatrolling(
+            List<Waypoint> checkpoints, int columns, int rows, GameTuning tuning, Stats stats, MobCollisions collisions) {
         var patrol = List.copyOf(checkpoints);
         if (patrol.size() < 2) {
-            throw new IllegalArgumentException("A cat patrol needs at least two checkpoints");
+            throw new IllegalArgumentException("A chicken patrol needs at least two checkpoints");
         }
         var previous = patrol.getLast();
         for (var point : patrol) {
@@ -104,18 +115,23 @@ public final class Cat extends Mob {
                     || point.y() < 0
                     || point.y() >= rows
                     || collisions.blocks(point.x(), point.y())) {
-                throw new IllegalArgumentException("Invalid cat patrol checkpoint " + point);
+                throw new IllegalArgumentException("Invalid chicken patrol checkpoint " + point);
             }
             previous = point;
         }
         var spawn = patrol.getFirst();
-        return new Cat(spawn.x(), spawn.y(), columns, rows, tuning, stats, collisions, patrol);
+        return new Chicken(spawn.x(), spawn.y(), columns, rows, tuning, stats, collisions, patrol);
+    }
+
+    /** Reports the last horizontal movement direction in constant time and space. */
+    public boolean facingLeft() {
+        return facingLeft;
     }
 
     /**
-     * Returns a read-only view of the cat's unvisited waypoints in traversal order.
+     * Returns a read-only view of the chicken's unvisited waypoints in traversal order.
      *
-     * <p>The view starts at the current route cursor and remains stable after the cat advances or replaces its route.
+     * <p>The view starts at the current route cursor and remains stable after the chicken advances or replaces its route.
      */
     @Override
     public List<Waypoint> plannedRoute() {
@@ -126,11 +142,11 @@ public final class Cat extends Mob {
     }
 
     /**
-     * Advances the cat along successive segments toward its next destination.
+     * Advances the chicken along successive segments toward its next destination.
      *
      * <p>Patrols cycle through checkpoints in order and advance only on arrival. Wanderers choose a random waypoint and allow a reachable fallback.
      * Patrols reuse immutable routes for authored legs. Both behaviors reuse the remaining distance after turns and arrivals. An unexpected collision
-     * discards the route and defers replanning until the next step. An unreachable destination leaves the cat idle until its collision geometry
+     * discards the route and defers replanning until the next step. An unreachable destination leaves the chicken idle until its collision geometry
      * changes.
      *
      * <p>Time: O(s) average and worst-case steering work for s attempted segments, plus collision queries and planning.<br>
@@ -161,7 +177,7 @@ public final class Cat extends Mob {
             if (!route.hasNext()) {
                 return;
             }
-            remainingDistance = route.advance(remainingDistance);
+            remainingDistance = route.advance(remainingDistance, facingMovement);
             if (remainingDistance < 0f) {
                 route = null;
             } else if (!route.hasNext()) {

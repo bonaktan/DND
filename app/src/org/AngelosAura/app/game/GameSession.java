@@ -31,7 +31,7 @@ import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
 import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazeRun.Room;
-import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.mob.Chicken;
 import org.AngelosAura.app.game.mob.Dove;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
@@ -214,7 +214,7 @@ public final class GameSession {
             var patrols = assets.catPatrols();
             if (patrols.isEmpty()) {
                 var cat =
-                        Cat.spawnNearPlayer(
+                        Chicken.spawnNearPlayer(
                                 (int) player.x(),
                                 (int) player.y(),
                                 columns,
@@ -228,7 +228,7 @@ public final class GameSession {
                 }
             } else {
                 for (var patrol : patrols) {
-                    registerMob(Cat.spawnPatrolling(patrol, columns, rows, tuning, assets.catStats(), catCollisions), catCollisions, true);
+                    registerMob(Chicken.spawnPatrolling(patrol, columns, rows, tuning, assets.catStats(), catCollisions), catCollisions, true);
                 }
             }
         }

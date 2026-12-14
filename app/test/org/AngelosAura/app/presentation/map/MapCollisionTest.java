@@ -30,7 +30,7 @@ import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.map.MapTeleport;
 import org.AngelosAura.app.game.map.TileCollisions;
-import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.mob.Chicken;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -266,9 +266,9 @@ class MapCollisionTest {
     }
 
     /**
-     * Checks that the session spawns each configured cat and follows its patrol checkpoints in order.
+     * Checks that the session spawns each configured chicken and follows its patrol checkpoints in order.
      *
-     * <p>Steps each cat at a fixed frame interval and tracks checkpoint changes through the debug route.
+     * <p>Steps each chicken at a fixed frame interval and tracks checkpoint changes through the debug route.
      */
     @Test
     void catsPatrolInOrderAndLoopBackToTheirSpawns() {
@@ -280,19 +280,19 @@ class MapCollisionTest {
         var assets = assets(Map.of("test", level), List.of(), Map.of());
         var tuning = new GameTuning(Map.of(CAT_SPEED, 6));
         var session = new GameSession(10, 10, tuning, assets);
-        var cats = session.mobs().stream().filter(Cat.class::isInstance).toList();
-        assertEquals(assets.catPatrols().size(), cats.size());
-        for (int index = 0; index < cats.size(); index++) {
-            var cat = cats.get(index);
+        var chickens = session.mobs().stream().filter(Chicken.class::isInstance).toList();
+        assertEquals(assets.catPatrols().size(), chickens.size());
+        for (int index = 0; index < chickens.size(); index++) {
+            var chicken = chickens.get(index);
             var patrol = assets.catPatrols().get(index);
-            assertEquals((float) patrol.getFirst().x(), cat.x());
-            assertEquals((float) patrol.getFirst().y(), cat.y());
+            assertEquals((float) patrol.getFirst().x(), chicken.x());
+            assertEquals((float) patrol.getFirst().y(), chicken.y());
 
             Mob.Waypoint previousGoal = null;
             int legsStarted = 0;
             for (int frame = 0; frame < 600 && legsStarted <= patrol.size(); frame++) {
-                cat.simulateStep(1f / 60);
-                var route = cat.plannedRoute();
+                chicken.simulateStep(1f / 60);
+                var route = chicken.plannedRoute();
                 if (!route.isEmpty() && !route.getLast().equals(previousGoal)) {
                     var goal = route.getLast();
                     assertEquals(patrol.get((legsStarted + 1) % patrol.size()), goal);
@@ -300,7 +300,7 @@ class MapCollisionTest {
                     legsStarted++;
                 }
             }
-            assertEquals(patrol.size() + 1, legsStarted, "Cat at " + cat.x() + ", " + cat.y() + " on patrol " + patrol);
+            assertEquals(patrol.size() + 1, legsStarted, "Chicken at " + chicken.x() + ", " + chicken.y() + " on patrol " + patrol);
         }
     }
 
@@ -357,19 +357,19 @@ class MapCollisionTest {
         assertEquals(5f - hitbox.left() * spriteWidth, session.player().x(), 0.00001f);
     }
 
-    /** Verifies that the cat's waypoint movement cannot cross animated water collision. */
+    /** Verifies that the chicken's waypoint movement cannot cross animated water collision. */
     @Test
     void aCatCannotEnterTheAnimatedWaterEvenWhenItIsTheOnlyWaypoint() {
         var assets = emptyAssets();
         var tuning = new GameTuning();
         var session = new GameSession(2, 1, tuning, assets, waterAt(2, 1, 1, 0, 32), null, new MapTeleport.Tile(1, 0));
-        var cat = Cat.spawnNearPlayer(0, 0, 2, 1, tuning, 1);
-        session.addIndependentMob(cat);
+        var chicken = Chicken.spawnNearPlayer(0, 0, 2, 1, tuning, 1);
+        session.addIndependentMob(chicken);
 
         assertEquals(0f, session.player().x());
         for (int i = 0; i < 4; i++) {
             session.update(0, 0, STEP);
-            assertEquals(0f, cat.x());
+            assertEquals(0f, chicken.x());
         }
     }
 

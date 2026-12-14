@@ -10,7 +10,7 @@ restores the current map's authored value or the built-in default.
 | --- | --- |
 | `game.json` | `startMap` and `maps`, camera follow time (50–2000 ms), easing power (1–8), deadzone and edge padding (0–50 percent each), pixel snapping (0 or 1), minimum view columns and rows (1–120 each), `renderFps` (0–240, with 0 disabling the software cap), and `renderVsync` (0 or 1, defaults to 1). |
 | `mobs/player.json` | `texture`, `startingItem`, `speed` (1–30 tiles/s), `acceleration` and `deceleration` (1–100 tiles/s² each). |
-| `mobs/cat.json` | `texture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
+| `mobs/cat.json` | Chicken artwork and tuning. `texture`, optional `leftTexture`, `speed` (1–30 tiles/s), and `spawnAreaSize` (side length in tiles, a positive integer capped to the map dimensions at spawn). |
 
 ## Tiled tilesets
 
@@ -74,15 +74,15 @@ for direct starts. Coordinates accept whole or fractional tile units and start a
 map center. If the position is obstructed, the game uses the nearest tile where
 the player fits.
 
-Each map can set `spawnCat` to `false`, or override the cat's movement speed
+Each map can set `spawnCat` to `false`, or override the chicken's movement speed
 with `catSpeed` and spawn area side length with `catSpawnAreaSize`. Maps that
-omit these fields spawn a cat using the defaults from `mobs/cat.json`.
+omit these fields spawn a chicken using the defaults from `mobs/cat.json`.
 
 A map config can define `catPatrols`, an array of checkpoint arrays.
-Each patrol spawns one cat at its first `{ "x": ..., "y": ... }` checkpoint
+Each patrol spawns one chicken at its first `{ "x": ..., "y": ... }` checkpoint
 and repeats from the start after its last checkpoint. Supply at least two
 walkable checkpoints, with each consecutive pair distinct and connected by
-walkable terrain. A nonempty patrol list replaces the default wandering cat
+walkable terrain. A nonempty patrol list replaces the default wandering chicken
 when `spawnCat` is enabled.
 
 In Pacman, each group spawns one skeleton rover at its first checkpoint.
@@ -144,7 +144,7 @@ overhangs walkable so mobs can pass behind them.
 Map images and sprite textures can point directly to `.ase` or `.aseprite`
 files. The game loops multi-frame sprites automatically using the frame
 durations in the file. A tag spanning the entire timeline sets the playback
-direction, including ping-pong. The supported sprites use RGB or grayscale
+direction, including ping-pong. The supported sprites use RGB, grayscale, or indexed color
 with flat, normal image layers.
 
 A Tiled `<animation>` on a `.tsx` tile takes precedence over embedded sprite

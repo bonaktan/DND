@@ -28,6 +28,7 @@ import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
 import org.AngelosAura.app.game.map.tree.TreeMazeRun;
+import org.AngelosAura.app.game.mob.Chicken;
 import org.AngelosAura.app.game.mob.Dove;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
@@ -421,10 +422,17 @@ public final class WorldRenderer implements Disposable {
         return mapRenderer;
     }
 
-    /** Returns the artwork selected by the actor's current visual state. */
+    /**
+     * Returns directional artwork or the actor's base texture.
+     *
+     * <p>Time: O(1) average and worst case for the fixed set of actor texture keys.<br>
+     * Space: O(1) average and worst case.
+     */
     private TextureAssets artworkFor(Mob mob) {
         var artwork = mobTextures.get(mob.textureId());
-        return mob instanceof Player player ? mobTextures.getOrDefault(player.animation().textureId(), artwork) : artwork;
+        if (mob instanceof Player player) return mobTextures.getOrDefault(player.animation().textureId(), artwork);
+        if (mob instanceof Chicken chicken && chicken.facingLeft()) return mobTextures.getOrDefault("chicken-left", artwork);
+        return artwork;
     }
 
     /** Checks whether an axis-aligned draw rectangle intersects the camera's visible area. */

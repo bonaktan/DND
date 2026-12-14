@@ -9,27 +9,45 @@ import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Disposable;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
+import org.AngelosAura.app.presentation.assets.TextureAssets;
 
 /**
  * Draws a main or pause menu in screen coordinates.
  *
- * <p>A dark background keeps the labels legible over either the world or a cleared screen.
+ * <p>Draws the animated title art or a dark backdrop for menu labels.
+ *
+ * <p>Time: O(n + f) average and worst case per draw for n characters and f animation frames.<br>
+ * Space: O(n) for text layout plus the uploaded frames.
  */
 public final class MenuHud implements Disposable {
     private final ShapeRenderer shapes = new ShapeRenderer();
     private final SpriteBatch batch = new SpriteBatch();
     private final BitmapFont font = new BitmapFont();
+    private final TextureAssets titleArt;
+
+    /**
+     * Loads the title artwork's illustrated loop with the header's matte made transparent.
+     *
+     * <p>Time: O(p) average and worst case for p decoded and uploaded pixels, plus chunk parsing.<br>
+     * Space: O(p) for the decoded and uploaded frames.
+     */
+    public MenuHud(Path titleArtwork) {
+        // The title lettering is on its own layer, so matching colors in the scene remain visible.
+        titleArt = TextureAssets.load(Gdx.files.absolute(titleArtwork.toString()), false, "Loop", Map.of("Layer 1", 0xfdfdfe));
+    }
 
     /**
      * Draws the title, entries, operation status, and keyboard instructions.
      *
-     * <p>Sets the viewport to the full window and shares the current screen projection between the background and text.
+     * <p>Fits the title art at its native aspect ratio and anchors it at the top to keep the artwork’s header above the labels.
      *
-     * <p>Time: O(n) average and worst case for n displayed characters.<br>
+     * <p>Time: O(n + f) average and worst case for n displayed characters and f artwork frames.<br>
      * Space: O(n) average and worst case for text layout and drawing buffers.
      */
-    public void render(String title, List<String> entries, int selected, boolean overlay, String status, String escapeAction) {
+    public void render(String title, List<String> entries, int selected, boolean overlay, String status, String escapeAction, boolean showTitleArt) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         if (width <= 0 || height <= 0) return;
@@ -47,8 +65,15 @@ public final class MenuHud implements Disposable {
         float scale = Math.clamp(height / 540f, 1f, 2f);
         font.getData().setScale(scale);
         batch.begin();
+        if (showTitleArt) {
+            var texture = titleArt.current();
+            float fit = Math.min((float) width / texture.getWidth(), (float) height / texture.getHeight());
+            float artworkWidth = texture.getWidth() * fit;
+            float artworkHeight = texture.getHeight() * fit;
+            batch.draw(texture, (width - artworkWidth) / 2f, height - artworkHeight, artworkWidth, artworkHeight);
+        }
         font.setColor(Color.WHITE);
-        font.draw(batch, title, 0, height * 0.75f, width, Align.center, false);
+        if (!title.isEmpty()) font.draw(batch, title, 0, height * 0.75f, width, Align.center, false);
         float y = height * 0.62f;
         float spacing = spacing(height, entries.size());
         for (int i = 0; i < entries.size(); i++) {
@@ -121,9 +146,15 @@ public final class MenuHud implements Disposable {
         return Math.min(36f * scale, height * 0.43f / Math.max(1, count));
     }
 
-    /** Releases menu drawing resources. */
+    /**
+     * Releases menu drawing resources.
+     *
+     * <p>Time: O(f) average and worst case for f uploaded animation frames.<br>
+     * Space: O(1) average and worst case for disposal state.
+     */
     @Override
     public void dispose() {
+        titleArt.dispose();
         shapes.dispose();
         batch.dispose();
         font.dispose();

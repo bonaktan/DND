@@ -4,7 +4,7 @@ DND is a single-player Java desktop RPG. The [engine guide](docs/02-engine.md) c
 
 ## Play
 
-Choose a map and select **Play** using the mouse or **Up/Down** and **Enter**. Press **Esc** to pause or resume; the pause menu also returns to map selection. Move with **WASD** or the **arrow keys**, click an inventory slot or press **1–8** to hold its item, and press **Q** to drop it if allowed. Step away and walk back over the drop to recover the stack when you have a free slot. **F11** switches between fullscreen and windowed mode.
+Select **Play** using the mouse or **Up/Down** and **Enter** to start in the Village. Press **Esc** to pause or resume. The pause menu also lets you return to the title screen. Move with **WASD** or the **arrow keys**, click an inventory slot or press **1–8** to hold its item, and press **Q** to drop it if allowed. Step away and walk back over the drop to recover the stack when you have a free slot. **F11** switches between fullscreen and windowed mode.
 
 Choose **Save Game** in the pause menu and select one of five slots. Selecting an occupied slot replaces its save. Choose **Load Game** on the title screen and select a saved slot to resume that run after restarting the app.
 
@@ -13,6 +13,8 @@ Each slot has its own JSON file in the `.dnd` folder inside your user home folde
 Press **Shift+F4** to toggle a map inset showing each mob's remaining route, current position, and destination.
 
 For economy debugging, press **Shift+F5** to add **50 spendable XP** or **Shift+F6** to toggle the full shop on any map during play. You can add XP while the shop is open.
+
+Press **Shift+F7** on the title screen to open the debug map picker and start directly on a selected map.
 
 ### Tree maze
 
@@ -42,7 +44,7 @@ The **Calculator** costs **10 XP** in the shop after Pacman. Type two whole numb
 
 ## Combat
 
-Select **boss** from the map menu to fight Dove, who has **650 HP** and takes **40% less damage**. Four skeletons spawn at the back of the room after **3 seconds** and pursue you. Five seconds after the last skeleton dies, the entire group returns. Dove starts attacking after **5 seconds**. Dodge the 5-shot purple fans and 10-shot blue rings or use the bed and walls for cover. Dove strikes in melee when you get close. Defeating Dove dismisses the remaining skeletons and opens **You Win**. Select **New Game** to choose a map for another run.
+Enter the boss arena to fight Dove, who has **650 HP** and takes **40% less damage**. Four skeletons spawn at the back of the room after **3 seconds** and pursue you. Five seconds after the last skeleton dies, the entire group returns. Dove starts attacking after **5 seconds**. Dodge the 5-shot purple fans and 10-shot blue rings or use the bed and walls for cover. Dove strikes in melee when you get close. Defeating Dove dismisses the remaining skeletons and opens **You Win**. Select **New Game** to return to the title screen for another run.
 
 During the boss fight, carrying the Necklace adds **5 sword damage**. Select it and press **F** to take **50% less attack damage** for **15 seconds**. The **60-second cooldown** starts when you activate it. You can switch back to your sword while the effect is active.
 

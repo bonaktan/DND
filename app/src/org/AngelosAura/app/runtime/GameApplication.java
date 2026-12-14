@@ -142,8 +142,8 @@ public final class GameApplication extends ApplicationAdapter {
     public void create() {
         textures = new GameTextures(assets.items(), assetsRoot);
         inventoryHud = new InventoryHud(assetsRoot.resolve("UI"), textures);
-        menus = new GameMenus(List.copyOf(assets.maps().keySet()), assets.mapId());
-        menuHud = new MenuHud();
+        menus = new GameMenus(List.copyOf(assets.maps().keySet()));
+        menuHud = new MenuHud(assetsRoot.resolve("Main Menu.ase"));
         fadeOverlay = new ShapeRenderer();
         fadeOverlay.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, 1, 1));
         desktopWindow.installFullscreenShortcut();
@@ -367,8 +367,8 @@ public final class GameApplication extends ApplicationAdapter {
      * Advances and draws one desktop frame.
      *
      * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, screen effects, map-enabled
-     * minimap, HUD, diagnostics, and fade. Shops, calculators, notebooks, door scrolls, and Dove’s story consume gameplay input while visible.
-     * Records phase durations in rolling timing windows.
+     * minimap, HUD, diagnostics, and fade. Shops, calculators, notebooks, door scrolls, and Dove’s story consume gameplay input while visible. Draws
+     * the title animation on the main menu and slot pickers and shows Dove’s prompt during exploration. Records phase durations in rolling windows.
      *
      * <p>Time: Depends on the active simulation and render passes, with O(n) drawing for n guide waypoints.<br>
      * Space: O(1) average and worst case beyond simulation, path search, and drawing scratch.
@@ -393,11 +393,12 @@ public final class GameApplication extends ApplicationAdapter {
             updateMenuInput();
         }
         var screen = menus.screen();
-        if (screen == GameMenus.Screen.MAIN || screen == GameMenus.Screen.LOAD_SLOTS) {
+        boolean showTitleArt = screen == GameMenus.Screen.MAIN || screen == GameMenus.Screen.LOAD_SLOTS || screen == GameMenus.Screen.SAVE_SLOTS;
+        if (showTitleArt || screen == GameMenus.Screen.DEBUG_MAPS) {
             Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
-            menuHud.render(screen.title, menus.entries(), menus.selected(), false, menuStatus, screen.escapeAction);
-            // There is no world frame to report while a title screen menu is visible.
+            menuHud.render(screen.title, menus.entries(), menus.selected(), false, menuStatus, screen.escapeAction, showTitleArt);
+            // There is no world frame to report while a standalone menu is visible.
             frameEvent = null;
             return;
         }
@@ -505,14 +506,19 @@ public final class GameApplication extends ApplicationAdapter {
             renderUpgradeHud();
             if (doveStory != null) {
                 menuHud.renderDoveDialog(doveStory);
-            } else if (openDoor == 0 && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty() && gameSession.nearbyDove() != null) {
-                inventoryHud.renderDovePrompt(gameSession.inventory().slotCount());
+            } else if (openDoor == 0 && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty()) {
+                int slots = gameSession.inventory().slotCount();
+                if (gameSession.nearbyDove() != null) {
+                    inventoryHud.renderPrompt("Press E to talk to Dove", slots);
+                } else if ("village".equals(activeAssets.mapId()) && activeAssets.doveSpawn() != null) {
+                    inventoryHud.renderPrompt("Look around for the dove in yellow", slots);
+                }
             }
         }
         if (screen == GameMenus.Screen.DEFEATED && !shopOffers.isEmpty()) {
             renderUpgradeHud();
         } else if (screen != GameMenus.Screen.PLAYING) {
-            menuHud.render(screen.title, menus.entries(), menus.selected(), true, menuStatus, screen.escapeAction);
+            menuHud.render(screen.title, menus.entries(), menus.selected(), true, menuStatus, screen.escapeAction, false);
         }
         if (frameEvent != null) {
             frameEvent.finishCallback(simulationStart, renderStart, renderEnd, worldRenderer.terrainDrawCalls(), showPerformance);
@@ -819,7 +825,7 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Routes keyboard and mouse menu input to gameplay, save, and load actions.
      *
-     * <p>Time spent in the pause menu and its slot picker is excluded from the wall-clock teleport fade.
+     * <p>Shift+F7 toggles the title screen’s debug map picker. Time spent in the pause menu and its slot picker is excluded from the teleport fade.
      *
      * <p>Time: O(1) average and O(n) worst case for hit testing n menu rows, plus any requested save, load, or map setup.<br>
      * Space: O(1) average and worst case beyond the requested operation.
@@ -828,7 +834,10 @@ public final class GameApplication extends ApplicationAdapter {
         var before = menus.screen();
         var action = GameMenus.Action.NONE;
         long now = System.nanoTime();
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+        if (Gdx.input.isKeyJustPressed(Input.Keys.F7)
+                && (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT))) {
+            menus.toggleDebugMaps();
+        } else if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             menus.escape();
         } else if (menus.screen() != GameMenus.Screen.PLAYING) {
             if (Gdx.input.isKeyJustPressed(Input.Keys.UP) || Gdx.input.isKeyJustPressed(Input.Keys.W)) menus.move(-1);
@@ -852,12 +861,12 @@ public final class GameApplication extends ApplicationAdapter {
                     if (before == GameMenus.Screen.PLAYING) pausedAt = now;
                 }
                 case PLAYING -> teleportFade.delay(now - pausedAt);
-                case MAIN, DEFEATED, VICTORY -> {}
+                case MAIN, DEBUG_MAPS, DEFEATED, VICTORY -> {}
             }
         }
         switch (action) {
-            case PLAY -> {
-                openMap(assets.forMap(menus.selectedMapId()), null, null);
+            case PLAY, DEBUG_PLAY -> {
+                openMap(action == GameMenus.Action.PLAY ? assets : assets.forMap(menus.debugMapId()), null, null);
                 menus.startPlaying();
             }
             case LOAD -> loadGame(menus.selectedSlot());

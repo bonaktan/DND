@@ -8,10 +8,10 @@ import org.junit.jupiter.api.Test;
 
 /** Checks navigation and the commands for starting and saving runs. */
 class GameMenusTest {
-    /** Verifies that victory offers a new game through map selection, where another map can be chosen. */
+    /** Verifies that victory returns to the default start flow. */
     @Test
     void startsAnotherRunAfterVictory() {
-        var menus = new GameMenus(List.of("village", "boss"), "boss");
+        var menus = new GameMenus(List.of("village", "boss"));
         menus.startPlaying();
         menus.showVictory();
         assertEquals(GameMenus.Screen.VICTORY, menus.screen());
@@ -21,18 +21,14 @@ class GameMenusTest {
 
         assertEquals(Action.NONE, menus.activate());
         assertEquals(GameMenus.Screen.MAIN, menus.screen());
-        assertEquals("boss", menus.selectedMapId());
-        menus.select(0);
-        menus.activate();
-        menus.select(2);
+        assertEquals(List.of("Play", "Load Game"), menus.entries());
         assertEquals(Action.PLAY, menus.activate());
-        assertEquals("village", menus.selectedMapId());
     }
 
     /** Verifies that the defeat shop opens without resuming the run and Continue resumes it. */
     @Test
     void acknowledgesDefeatWithoutStartingAnotherRun() {
-        var menus = new GameMenus(List.of("boss"), "boss");
+        var menus = new GameMenus(List.of("boss"));
         menus.startPlaying();
         menus.showDefeat();
         assertEquals(GameMenus.Screen.DEFEATED, menus.screen());
@@ -49,39 +45,43 @@ class GameMenusTest {
         assertEquals(GameMenus.Screen.PLAYING, menus.screen());
     }
 
-    /** Checks that map selection, resume, and returning to the main menu work. */
+    /** Checks that debug map selection is entered from the title and can be dismissed. */
     @Test
-    void selectsMapsAndReturnsThroughPauseMenu() {
-        var menus = new GameMenus(List.of("one", "two"), "two");
+    void opensAndDismissesDebugMapPicker() {
+        var menus = new GameMenus(List.of("one", "two"));
+        assertEquals(List.of("Play", "Load Game"), menus.entries());
+        assertEquals(Action.PLAY, menus.activate());
+
+        menus.toggleDebugMaps();
+        assertEquals(GameMenus.Screen.DEBUG_MAPS, menus.screen());
+        assertEquals(List.of("one", "two", "Back"), menus.entries());
+        menus.move(1);
+        assertEquals(Action.DEBUG_PLAY, menus.activate());
+        assertEquals("two", menus.debugMapId());
+
+        menus.escape();
         assertEquals(GameMenus.Screen.MAIN, menus.screen());
+        assertEquals(Action.PLAY, menus.activate());
+        menus.toggleDebugMaps();
+        menus.move(-1);
         assertEquals(Action.NONE, menus.activate());
         assertEquals(GameMenus.Screen.MAIN, menus.screen());
-        menus.move(1);
-        assertEquals(Action.PLAY, menus.activate());
-        assertEquals("two", menus.selectedMapId());
+
         menus.startPlaying();
+        menus.toggleDebugMaps();
         assertEquals(GameMenus.Screen.PLAYING, menus.screen());
         menus.escape();
         assertEquals(GameMenus.Screen.PAUSED, menus.screen());
         menus.move(-1);
         assertEquals(Action.NONE, menus.activate());
         assertEquals(GameMenus.Screen.MAIN, menus.screen());
-        menus.select(0);
-        assertEquals(Action.NONE, menus.activate());
-        menus.select(2);
-        assertEquals(Action.PLAY, menus.activate());
-        assertEquals("one", menus.selectedMapId());
-        menus.startPlaying();
-        menus.escape();
-        menus.escape();
-        assertEquals(GameMenus.Screen.PLAYING, menus.screen());
     }
 
     /** Checks that the title picker shows five numbered slots and only loads occupied slots. */
     @Test
     void loadsOnlyOccupiedSlotsFromTheTitleMenu() {
-        var menus = new GameMenus(List.of("one"), "one");
-        assertEquals(List.of("[x] one", "Play", "Load Game"), menus.entries());
+        var menus = new GameMenus(List.of("one"));
+        assertEquals(List.of("Play", "Load Game"), menus.entries());
         menus.setSlotOccupied(5, true);
         menus.move(-1);
         assertEquals(Action.NONE, menus.activate());
@@ -95,13 +95,13 @@ class GameMenusTest {
         menus.select(5);
         assertEquals(Action.NONE, menus.activate());
         assertEquals(GameMenus.Screen.MAIN, menus.screen());
-        assertEquals(2, menus.selected());
+        assertEquals(1, menus.selected());
     }
 
     /** Checks that the save picker offers every slot and returns to the pause menu on Escape. */
     @Test
     void selectsSaveSlotsWithoutResumingTheRun() {
-        var menus = new GameMenus(List.of("one"), "one");
+        var menus = new GameMenus(List.of("one"));
         menus.startPlaying();
         menus.escape();
         menus.setSlotOccupied(1, true);

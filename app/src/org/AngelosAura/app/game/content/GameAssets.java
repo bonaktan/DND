@@ -29,7 +29,7 @@ import org.AngelosAura.app.game.map.TileCollisions.Hitbox;
 import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazePuzzle;
-import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.mob.Chicken;
 import org.AngelosAura.app.game.mob.Player.Animation;
 
 /**
@@ -62,7 +62,7 @@ public final class GameAssets {
             List<Hitbox> playerHitboxes,
             List<Hitbox> catHitboxes,
             Map<String, List<TextureFrame>> mobAnimations,
-            Map<String, Path> playerAnimationTextures) {
+            Map<String, Path> directionalMobTextures) {
         private Catalog {
             maps = Collections.unmodifiableMap(new LinkedHashMap<>(maps));
             items = Map.copyOf(items);
@@ -72,7 +72,7 @@ public final class GameAssets {
             var animations = new HashMap<String, List<TextureFrame>>();
             mobAnimations.forEach((actor, frames) -> animations.put(actor, List.copyOf(frames)));
             mobAnimations = Map.copyOf(animations);
-            playerAnimationTextures = Map.copyOf(playerAnimationTextures);
+            directionalMobTextures = Map.copyOf(directionalMobTextures);
         }
     }
 
@@ -129,7 +129,7 @@ public final class GameAssets {
             List<Hitbox> playerHitboxes,
             List<Hitbox> catHitboxes,
             Map<String, List<TextureFrame>> mobAnimations,
-            Map<String, Path> playerAnimationTextures) {
+            Map<String, Path> directionalMobTextures) {
         this(
                 new Catalog(
                         maps,
@@ -143,7 +143,7 @@ public final class GameAssets {
                         playerHitboxes,
                         catHitboxes,
                         mobAnimations,
-                        playerAnimationTextures),
+                        directionalMobTextures),
                 mapId);
     }
 
@@ -238,7 +238,7 @@ public final class GameAssets {
                 catalog.playerHitboxes(),
                 catalog.catHitboxes(),
                 catalog.mobAnimations(),
-                catalog.playerAnimationTextures());
+                catalog.directionalMobTextures());
     }
 
     /**
@@ -350,13 +350,15 @@ public final class GameAssets {
     /**
      * Returns the selected map's mob artwork paths by texture key.
      *
-     * <p>Starts with the optional directional player artwork, then adds the base player and cat artwork and the map's skeleton artwork and Dove
-     * artwork if present.
+     * <p>Starts with optional directional artwork, then adds the base player and chicken artwork and the map's skeleton and Dove artwork.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n texture entries.<br>
+     * Space: O(n) average and worst case for the map snapshot.
      */
     public Map<String, Path> mobTextures() {
-        var textures = new HashMap<>(catalog.playerAnimationTextures());
+        var textures = new HashMap<>(catalog.directionalMobTextures());
         textures.put("player", catalog.playerTexture());
-        textures.put("cat", catalog.catTexture());
+        textures.put("chicken", catalog.catTexture());
         var definition = selection.definition();
         if (definition.mazeSkeletonTexture() != null) {
             textures.put("skeleton", definition.mazeSkeletonTexture());
@@ -593,10 +595,10 @@ public final class GameAssets {
         var cat =
                 new Config(
                         root.resolve("mobs/cat.json"),
-                        Set.of("texture", "tileset", "tileId", "spawnAreaSize", "health", "xp", "level"),
+                        Set.of("texture", "leftTexture", "tileset", "tileId", "spawnAreaSize", "health", "xp", "level"),
                         Map.of("speed", CAT_SPEED),
                         tuning);
-        int spawnAreaSize = cat.positiveInt("spawnAreaSize", Cat.DEFAULT_SPAWN_AREA_SIZE);
+        int spawnAreaSize = cat.positiveInt("spawnAreaSize", Chicken.DEFAULT_SPAWN_AREA_SIZE);
         var maps = loadMaps(root, game, spawnAreaSize);
         String startMap = game.string("startMap", "village");
         var start = resolveMap(maps, startMap);
@@ -614,6 +616,10 @@ public final class GameAssets {
         }
         var playerArtwork = loadMobArtwork(root, player, true);
         var catArtwork = loadMobArtwork(root, cat, false);
+        var directionalArtwork = new HashMap<>(playerArtwork.directionalTextures());
+        if (cat.fields.containsKey("leftTexture")) {
+            directionalArtwork.put("chicken-left", cat.reference(root, "leftTexture", null));
+        }
         var catalog =
                 new Catalog(
                         maps,
@@ -626,8 +632,8 @@ public final class GameAssets {
                         cat.mobStats(),
                         playerArtwork.hitboxes(),
                         catArtwork.hitboxes(),
-                        Map.of("player", playerArtwork.animation(), "cat", catArtwork.animation()),
-                        playerArtwork.directionalTextures());
+                        Map.of("player", playerArtwork.animation(), "chicken", catArtwork.animation()),
+                        directionalArtwork);
         return new GameAssets(catalog, selected);
     }
 

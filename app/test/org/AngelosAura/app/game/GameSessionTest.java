@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.map.MapTeleport;
-import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.mob.Chicken;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.junit.jupiter.api.Test;
@@ -41,7 +41,7 @@ class GameSessionTest {
         assertEquals("guard-sword", session.inventory().itemAt(2).id());
         assertInstanceOf(Skeleton.class, session.mobs().getLast());
         if (assets.spawnCat()) {
-            assertInstanceOf(Cat.class, session.mobs().get(1));
+            assertInstanceOf(Chicken.class, session.mobs().get(1));
         }
     }
 
@@ -418,44 +418,46 @@ class GameSessionTest {
         assertEquals(10f, session.player().y());
     }
 
-    /** Checks that a cat uses the current speed and continues moving when it reaches a waypoint with time remaining. */
+    /** Checks that a chicken uses the current speed and continues moving when it reaches a waypoint with time remaining. */
     @Test
-    void catUsesLiveSpeedAndSpendsRemainingFrameTimeAfterTurning() {
+    void chickenUsesLiveSpeedAndSpendsRemainingFrameTimeAfterTurning() {
         var tuning = new GameTuning(Map.of(CAT_SPEED, 4));
         var session = new GameSession(2, 1, tuning);
-        var cat = Cat.spawnNearPlayer(1, 0, 2, 1, tuning, 2);
-        session.addMob(cat);
+        var chicken = Chicken.spawnNearPlayer(1, 0, 2, 1, tuning, 2);
+        session.addMob(chicken);
         float step = 1f / 60f;
-        assertEquals(0f, cat.x());
-        assertEquals(0f, cat.y());
+        assertEquals(0f, chicken.x());
+        assertEquals(0f, chicken.y());
 
         session.update(0, 0, step);
-        assertEquals(tuning.get(CAT_SPEED) * step, cat.x(), 0.00001f);
+        assertEquals(tuning.get(CAT_SPEED) * step, chicken.x(), 0.00001f);
+        assertFalse(chicken.facingLeft());
 
         tuning.adjust(CAT_SPEED, 1);
         float fasterStep = tuning.get(CAT_SPEED) * step;
-        float before = cat.x();
+        float before = chicken.x();
         session.update(0, 0, step);
-        assertEquals(Math.min(1f, before + fasterStep), cat.x(), 0.00001f);
+        assertEquals(Math.min(1f, before + fasterStep), chicken.x(), 0.00001f);
 
-        float turnTime = (1f - cat.x()) / tuning.get(CAT_SPEED);
+        float turnTime = (1f - chicken.x()) / tuning.get(CAT_SPEED);
         session.update(0, 0, turnTime + step);
-        assertEquals(1f - fasterStep, cat.x(), 0.00001f);
-        assertEquals(0f, cat.y());
+        assertEquals(1f - fasterStep, chicken.x(), 0.00001f);
+        assertTrue(chicken.facingLeft());
+        assertEquals(0f, chicken.y());
     }
 
-    /** Verifies that a cat stays put on a one-tile map. */
+    /** Verifies that a chicken stays put on a one-tile map. */
     @Test
-    void catCanStayOnASingleTileMap() {
+    void chickenCanStayOnASingleTileMap() {
         var tuning = new GameTuning();
         var session = new GameSession(1, 1, tuning);
-        var cat = Cat.spawnNearPlayer(0, 0, 1, 1, tuning);
-        session.addMob(cat);
+        var chicken = Chicken.spawnNearPlayer(0, 0, 1, 1, tuning);
+        session.addMob(chicken);
 
         session.update(0, 0, 0.25f);
 
-        assertEquals(0f, cat.x());
-        assertEquals(0f, cat.y());
+        assertEquals(0f, chicken.x());
+        assertEquals(0f, chicken.y());
     }
 
     /** Checks that a newly appended mob starts updating on the following step. */
@@ -620,7 +622,7 @@ class GameSessionTest {
         assertEquals(cappedDuration, durations.get(2));
     }
 
-    /** Supplies a map with a starting item, sword, cat patrol, and skeleton for session tests. */
+    /** Supplies a map with a starting item, sword, chicken patrol, and skeleton for session tests. */
     private static GameAssets combatAssets() {
         var unused = Path.of("unused");
         var map =

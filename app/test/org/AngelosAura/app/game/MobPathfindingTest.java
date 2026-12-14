@@ -19,12 +19,12 @@ import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.Mob.Waypoint;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.map.TileCollisions;
-import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.mob.Chicken;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.junit.jupiter.api.Test;
 
-/** Verifies shared mob routing and the cat's use of reachable alternatives. */
+/** Verifies shared mob routing and the chicken's use of reachable alternatives. */
 final class MobPathfindingTest {
     /** Checks that the shortest detour uses diagonals where the footprint clears the wall. */
     @Test
@@ -51,22 +51,22 @@ final class MobPathfindingTest {
     void wandersWhenTheRequestedWaypointIsAcrossAnImpassableWall() {
         var tuning = new GameTuning();
         var session = sessionWithWall(1, 32, tuning);
-        var cat = Cat.spawnNearPlayer(0, 0, 5, 1, tuning, 1);
-        session.addMob(cat);
+        var chicken = Chicken.spawnNearPlayer(0, 0, 5, 1, tuning, 1);
+        session.addMob(chicken);
 
         var goal = new Waypoint(4, 0);
-        assertTrue(cat.findRoute(goal, false).isEmpty());
-        assertEquals(List.of(new Waypoint(1, 0)), cat.findRoute(goal, true));
-        assertTrue(cat.plannedRoute().isEmpty());
-        cat.simulateStep(0.5f / tuning.get(CAT_SPEED));
-        assertEquals(0.5f, cat.x(), 1e-6f);
-        assertEquals(0f, cat.y());
+        assertTrue(chicken.findRoute(goal, false).isEmpty());
+        assertEquals(List.of(new Waypoint(1, 0)), chicken.findRoute(goal, true));
+        assertTrue(chicken.plannedRoute().isEmpty());
+        chicken.simulateStep(0.5f / tuning.get(CAT_SPEED));
+        assertEquals(0.5f, chicken.x(), 1e-6f);
+        assertEquals(0f, chicken.y());
 
-        var remaining = cat.plannedRoute();
+        var remaining = chicken.plannedRoute();
         assertEquals(List.of(new Waypoint(1, 0)), remaining);
         assertThrows(UnsupportedOperationException.class, remaining::clear);
-        cat.simulateStep(0.5f / tuning.get(CAT_SPEED));
-        assertTrue(cat.plannedRoute().isEmpty());
+        chicken.simulateStep(0.5f / tuning.get(CAT_SPEED));
+        assertTrue(chicken.plannedRoute().isEmpty());
     }
 
     /** Verifies that skeleton pursuit takes a detour and resumes direct steering within melee distance. */

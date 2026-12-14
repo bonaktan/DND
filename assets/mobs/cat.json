@@ -1,5 +1,6 @@
 {
-  "texture": "textures/mobs/cat.png",
+  "texture": "Chicken Right.ase",
+  "leftTexture": "Chicken Left.ase",
   "speed": 4,
   "spawnAreaSize": 15
 }

@@ -103,14 +103,14 @@ public final class InventoryHud implements Disposable {
     }
 
     /**
-     * Centers Dove’s interaction prompt just above the inventory row.
+     * Centers a gameplay prompt just above the inventory row.
      *
-     * <p>Uses the same slot height as the inventory and shrinks the text to fit narrow windows. Time: O(1) average and worst case for the fixed
-     * prompt.<br>
-     * Space: O(1) average and worst case for the reused glyph layout.
+     * <p>Uses the same slot height as the inventory and shrinks the text to fit narrow windows.
+     *
+     * <p>Time: O(n) average and worst case for n prompt characters.<br>
+     * Space: O(n) average and worst case for the reused glyph layout.
      */
-    public void renderDovePrompt(int slots) {
-        String prompt = "Press E to talk to Dove";
+    public void renderPrompt(String prompt, int slots) {
         int width = Gdx.graphics.getWidth();
         int height = Gdx.graphics.getHeight();
         int size = slotSize(width, height, slots);

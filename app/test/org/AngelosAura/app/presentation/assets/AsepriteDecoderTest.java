@@ -3,11 +3,13 @@ package org.AngelosAura.app.presentation.assets;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -66,6 +68,37 @@ final class AsepriteDecoderTest {
             for (int i = 0; i < expected.size(); i++) {
                 assertSame(expected.get(i), playback.get(i));
             }
+        }
+    }
+
+    /**
+     * Checks that a transparent color applies only to the named layer and preserves its other colors.
+     *
+     * <p>Compares every pixel in the existing single-layer fixture across the original and keyed decodes. Time: O(n) average and worst case for n
+     * pixels, plus decoding.<br>
+     * Space: O(n) for the decoded images and pixel arrays.
+     */
+    @Test
+    void clearsMatchingPixelsOnlyOnTheNamedLayer() throws IOException {
+        try (var input = fixture("Grass-Block.ase")) {
+            byte[] bytes = input.readAllBytes();
+            var source = AsepriteDecoder.decode(bytes);
+            int width = source.getWidth();
+            int height = source.getHeight();
+            int[] original = source.getRGB(0, 0, width, height, null, 0, width);
+            int color = Arrays.stream(original).filter(pixel -> (pixel >>> 24) == 255).findFirst().orElseThrow() & 0xffffff;
+            var keyed = AsepriteDecoder.decode(bytes, false, null, Map.of("Layer 1", color)).frames().getFirst().image();
+            var unmatched = AsepriteDecoder.decode(bytes, false, null, Map.of("Other layer", color)).frames().getFirst().image();
+            int[] actual = keyed.getRGB(0, 0, width, height, null, 0, width);
+            int[] untouched = unmatched.getRGB(0, 0, width, height, null, 0, width);
+            int cleared = 0;
+            for (int i = 0; i < original.length; i++) {
+                boolean matches = (original[i] & 0xffffff) == color;
+                assertEquals(matches ? 0 : original[i], actual[i]);
+                assertEquals(original[i], untouched[i]);
+                if (matches && original[i] != 0) cleared++;
+            }
+            assertTrue(cleared > 0 && Arrays.stream(actual).anyMatch(pixel -> pixel != 0));
         }
     }
 

@@ -48,6 +48,16 @@ public abstract class Mob {
          * Space: O(1) extra steering state.
          */
         public float advance(float budget) {
+            return advance(budget, null);
+        }
+
+        /**
+         * Spends movement distance and optionally reports each resolved segment.
+         *
+         * <p>Time: O(s) average and worst case for s attempted segments, plus collision queries and callbacks.<br>
+         * Space: O(1) extra steering state.
+         */
+        public float advance(float budget, Movement movement) {
             while (budget > 0f && hasNext()) {
                 var waypoint = waypoints.get(next);
                 float dx = waypoint.x() - x;
@@ -55,9 +65,9 @@ public abstract class Mob {
                 float distance = (float) Math.hypot(dx, dy);
                 if (budget < distance) {
                     float fraction = budget / distance;
-                    return moveTo(x + dx * fraction, y + dy * fraction) ? 0f : -1f;
+                    return moveTo(x + dx * fraction, y + dy * fraction, movement) ? 0f : -1f;
                 }
-                if (!moveTo(waypoint.x(), waypoint.y())) {
+                if (!moveTo(waypoint.x(), waypoint.y(), movement)) {
                     return -1f;
                 }
                 next++;

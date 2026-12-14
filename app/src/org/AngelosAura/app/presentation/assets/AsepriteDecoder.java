@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -29,8 +30,11 @@ final class AsepriteDecoder {
     private static final int MAX_PIXELS = 4096 * 4096;
     private static final long MAX_ANIMATION_PIXELS = 4L * MAX_PIXELS;
 
-    /** Stores the visibility, nesting, blend mode, and opacity used to validate and composite a layer. */
-    private record Layer(boolean visible, int type, int level, int blendMode, int opacity) {}
+    /** Stores the metadata and optional transparent RGB color used to composite a layer. */
+    private record Layer(boolean visible, boolean background, int type, int level, int blendMode, int opacity, int transparentRgb) {}
+
+    /** Identifies the inclusive frame range and playback direction of an animation tag. */
+    private record Tag(int from, int to, int direction) {}
 
     /** Pairs a cel's layer index with a slice of its authored data. */
     private record Cel(int layer, ByteBuffer data) {}
@@ -71,10 +75,19 @@ final class AsepriteDecoder {
         return decode(bytes, false).frames().getFirst().image();
     }
 
-    /** Interprets the input byte array as little-endian data and reports truncated reads as decoding errors. */
+    /** Decodes the first frame or the full timeline from little-endian Aseprite data. */
     static Sprite decode(byte[] bytes, boolean animate) throws IOException {
+        return decode(bytes, animate, null, Map.of());
+    }
+
+    /**
+     * Decodes an Aseprite timeline with optional transparency overrides keyed by layer name.
+     *
+     * <p>Wraps the input without copying it and reports truncated reads as decoding errors. Time and space follow the frame decoder’s bounds.
+     */
+    static Sprite decode(byte[] bytes, boolean animate, String tagName, Map<String, Integer> transparentColors) throws IOException {
         try {
-            return decode(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), animate);
+            return decode(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), animate, tagName, transparentColors);
         } catch (BufferUnderflowException exception) {
             throw new IOException("Truncated Aseprite data", exception);
         }
@@ -90,7 +103,7 @@ final class AsepriteDecoder {
      * processing cost extra.<br>
      * Space: O(n) for retained images and metadata, excluding the existing input buffer.
      */
-    private static Sprite decode(ByteBuffer file, boolean animate) throws IOException {
+    private static Sprite decode(ByteBuffer file, boolean animate, String tagName, Map<String, Integer> transparentColors) throws IOException {
         require(file.remaining() >= HEADER_SIZE, "Truncated Aseprite header");
         require(file.getInt() == file.limit() && word(file) == 0xA5E0, "Invalid Aseprite header");
         int frameCount = word(file);
@@ -100,7 +113,10 @@ final class AsepriteDecoder {
         int depth = word(file);
         boolean layerOpacityValid = (file.getInt() & 1) != 0;
         int defaultDuration = Math.max(1, word(file));
-        require(depth == 32 || depth == 16, "Aseprite texture must use RGB or grayscale");
+        require(depth == 32 || depth == 16 || depth == 8, "Unsupported Aseprite color depth");
+        int transparentIndex = Byte.toUnsignedInt(file.get(28));
+        int[] palette = depth == 8 ? new int[256] : null;
+        boolean hasModernPalette = false;
         int framePixels = pixelCount(width, height);
         int framesToRead = animate ? frameCount : 1;
         require((long) framePixels * framesToRead <= MAX_ANIMATION_PIXELS, "Aseprite animation has too many pixels");
@@ -109,7 +125,7 @@ final class AsepriteDecoder {
         List<Layer> layers = new ArrayList<>();
         List<Map<Integer, CelImage>> frameCels = new ArrayList<>();
         var frames = new ArrayList<Frame>();
-        int direction = -1;
+        Tag tag = null;
         for (int i = 0; i < framesToRead; i++) {
             ByteBuffer frame = block(file, FRAME_HEADER_SIZE);
             require(word(frame) == 0xF1FA, "Invalid Aseprite frame header");
@@ -126,33 +142,41 @@ final class AsepriteDecoder {
             for (int chunkIndex = 0; chunkIndex < chunkCount; chunkIndex++) {
                 ByteBuffer chunk = block(frame, CHUNK_HEADER_SIZE);
                 switch (word(chunk)) {
-                    case 0x2004 -> layers.add(readLayer(chunk, layerOpacityValid));
+                    case 0x2004 -> layers.add(readLayer(chunk, layerOpacityValid, transparentColors));
                     case 0x2005 -> cels.add(new Cel(word(chunk), chunk));
+                    case 0x0004 -> {
+                        if (palette != null && !hasModernPalette) readLegacyPalette(chunk, palette);
+                    }
                     case 0x2018 -> {
-                        if (animate && direction == -1) {
-                            direction = timelineDirection(chunk, frameCount);
+                        if (animate && tag == null) tag = findTag(chunk, frameCount, tagName);
+                    }
+                    case 0x2019 -> {
+                        if (palette != null) {
+                            readPalette(chunk, palette);
+                            hasModernPalette = true;
                         }
                     }
                     default -> {}
                 }
             }
             var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-            composite(image, layers, cels, frameCels, depth / 8);
+            composite(image, layers, cels, frameCels, depth / 8, palette, transparentIndex);
             frames.add(new Frame(image, duration > 0 ? duration : defaultDuration));
         }
-        return new Sprite(List.copyOf(frames), Math.max(0, direction));
+        if (tag == null) {
+            require(tagName == null, "Missing Aseprite animation tag " + tagName);
+            return new Sprite(List.copyOf(frames), 0);
+        }
+        return new Sprite(List.copyOf(frames.subList(tag.from(), tag.to() + 1)), tag.direction());
     }
 
     /**
-     * Finds the playback direction of the full animation timeline.
+     * Finds a named animation tag or the tag spanning the full timeline.
      *
-     * <p>Uses a linear scan over the tag records and skips tag names by moving the byte-buffer position. Partial-range tags do not determine the full
-     * timeline's direction.
-     *
-     * <p>Time: O(n) average and worst-case bound for n tags.<br>
-     * Space: O(1) for tag metadata.
+     * <p>Time: O(n) average and worst case for n bytes of tag metadata.<br>
+     * Space: O(n) average and worst case for the largest decoded tag name.
      */
-    private static int timelineDirection(ByteBuffer tags, int frameCount) throws IOException {
+    private static Tag findTag(ByteBuffer tags, int frameCount, String tagName) throws IOException {
         int count = word(tags);
         skip(tags, 8);
         for (int i = 0; i < count; i++) {
@@ -160,13 +184,62 @@ final class AsepriteDecoder {
             int to = word(tags);
             int direction = tags.get() & 0xff;
             skip(tags, 12);
-            skip(tags, word(tags));
-            if (from == 0 && to == frameCount - 1) {
-                require(direction <= 3, "Invalid Aseprite animation direction");
-                return direction;
+            int length = word(tags);
+            boolean match = from == 0 && to == frameCount - 1;
+            if (tagName == null) {
+                skip(tags, length);
+            } else {
+                var name = new byte[length];
+                tags.get(name);
+                match = tagName.equals(new String(name, StandardCharsets.UTF_8));
+            }
+            if (match) {
+                require(from <= to && to < frameCount && direction <= 3, "Invalid Aseprite animation tag");
+                return new Tag(from, to, direction);
             }
         }
-        return -1;
+        return null;
+    }
+
+    /**
+     * Applies the legacy RGB palette packets to the indexed color table.
+     *
+     * <p>Time: O(n) average and worst case for n packet and color records.<br>
+     * Space: O(1) beyond the supplied table.
+     */
+    private static void readLegacyPalette(ByteBuffer data, int[] palette) throws IOException {
+        int packets = word(data);
+        int index = 0;
+        for (int i = 0; i < packets; i++) {
+            index += Byte.toUnsignedInt(data.get());
+            int count = Byte.toUnsignedInt(data.get());
+            if (count == 0) count = 256;
+            require(index + count <= palette.length, "Invalid Aseprite palette packet");
+            int end = index + count;
+            while (index < end) {
+                palette[index++] =
+                        0xff000000 | Byte.toUnsignedInt(data.get()) << 16 | Byte.toUnsignedInt(data.get()) << 8 | Byte.toUnsignedInt(data.get());
+            }
+        }
+    }
+
+    /**
+     * Applies the modern RGBA palette entries to the indexed color table.
+     *
+     * <p>Time: O(n) average and worst case for n color records.<br>
+     * Space: O(1) beyond the supplied table.
+     */
+    private static void readPalette(ByteBuffer data, int[] palette) throws IOException {
+        int size = data.getInt();
+        int first = data.getInt();
+        int last = data.getInt();
+        require(first >= 0 && first <= last && last < size && size <= palette.length, "Invalid Aseprite palette range");
+        skip(data, 8);
+        for (int index = first; index <= last; index++) {
+            int flags = word(data);
+            palette[index] = Integer.rotateRight(Integer.reverseBytes(data.getInt()), 8);
+            if ((flags & 1) != 0) skip(data, word(data));
+        }
     }
 
     /**
@@ -178,7 +251,14 @@ final class AsepriteDecoder {
      * work including hash collisions. Pixel work scales with the decoded and drawn area.<br>
      * Space: O(n) cel metadata and sort scratch, plus image buffers.
      */
-    private static void composite(BufferedImage image, List<Layer> layers, List<Cel> cels, List<Map<Integer, CelImage>> frameCels, int bytesPerPixel)
+    private static void composite(
+            BufferedImage image,
+            List<Layer> layers,
+            List<Cel> cels,
+            List<Map<Integer, CelImage>> frameCels,
+            int bytesPerPixel,
+            int[] palette,
+            int transparentIndex)
             throws IOException {
         var imageCels = new HashMap<Integer, CelImage>();
         var graphics = image.createGraphics();
@@ -214,7 +294,9 @@ final class AsepriteDecoder {
                 imageCels.put(cel.layer(), source);
                 graphics.setComposite(AlphaComposite.SrcOver.derive(opacity));
                 var pixels = source.data().duplicate().order(ByteOrder.LITTLE_ENDIAN);
-                graphics.drawImage(readCel(pixels, source.type(), bytesPerPixel), x, y, null);
+                int layerTransparentIndex = layer.background() ? -1 : transparentIndex;
+                var celImage = readCel(pixels, source.type(), bytesPerPixel, palette, layerTransparentIndex, layer.transparentRgb());
+                graphics.drawImage(celImage, x, y, null);
             }
         } finally {
             graphics.dispose();
@@ -222,26 +304,41 @@ final class AsepriteDecoder {
         frameCels.add(imageCels);
     }
 
-    /** Reads the metadata needed to validate a layer and blend its visible cels. */
-    private static Layer readLayer(ByteBuffer data, boolean opacityValid) {
+    /**
+     * Reads the metadata needed to validate a layer and blend its visible cels.
+     *
+     * <p>Looks up an optional transparent color by the layer’s authored name.
+     *
+     * <p>Time: O(n) average and O(n + m) worst case for n name bytes and m overrides.<br>
+     * Space: O(n) average and worst case for the decoded name.
+     */
+    private static Layer readLayer(ByteBuffer data, boolean opacityValid, Map<String, Integer> transparentColors) {
         int flags = word(data);
         int type = word(data);
         int level = word(data);
         data.getInt(); // Default layer dimensions are unused.
         int blendMode = word(data);
         int opacity = data.get() & 0xff;
-        return new Layer((flags & 1) != 0, type, level, blendMode, opacityValid ? opacity : 255);
+        int transparentRgb = -1;
+        if (!transparentColors.isEmpty()) {
+            skip(data, 3);
+            var name = new byte[word(data)];
+            data.get(name);
+            transparentRgb = transparentColors.getOrDefault(new String(name, StandardCharsets.UTF_8), -1);
+        }
+        return new Layer((flags & 1) != 0, (flags & 8) != 0, type, level, blendMode, opacityValid ? opacity : 255, transparentRgb);
     }
 
     /**
      * Converts raw or zlib-compressed cel pixels to an ARGB image.
      *
-     * <p>Reads a bounded byte array, packs RGBA or grayscale-alpha samples into an integer array, and copies it into the raster.
+     * <p>Packs RGBA, grayscale-alpha, or palette samples into an integer array. Clears opacity on matching RGB pixels before compositing the cel.
      *
      * <p>Time: O(n) average and worst case for n input bytes and decoded pixels combined.<br>
      * Space: O(n) for the decoded bytes, packed array, and image.
      */
-    private static BufferedImage readCel(ByteBuffer data, int type, int bytesPerPixel) throws IOException {
+    private static BufferedImage readCel(ByteBuffer data, int type, int bytesPerPixel, int[] palette, int transparentIndex, int transparentRgb)
+            throws IOException {
         require(type == 0 || type == 2, "Unsupported Aseprite cel type " + type);
         int width = word(data);
         int height = word(data);
@@ -262,11 +359,20 @@ final class AsepriteDecoder {
 
         int[] argb = new int[count];
         for (int i = 0, offset = 0; i < count; i++) {
-            int red = pixels[offset++] & 0xff;
-            int green = bytesPerPixel == 4 ? pixels[offset++] & 0xff : red;
-            int blue = bytesPerPixel == 4 ? pixels[offset++] & 0xff : red;
-            int alpha = pixels[offset++] & 0xff;
-            argb[i] = (alpha << 24) | (red << 16) | (green << 8) | blue;
+            int sample = Byte.toUnsignedInt(pixels[offset++]);
+            if (palette != null) {
+                argb[i] = sample == transparentIndex ? 0 : palette[sample];
+            } else {
+                int green = bytesPerPixel == 4 ? Byte.toUnsignedInt(pixels[offset++]) : sample;
+                int blue = bytesPerPixel == 4 ? Byte.toUnsignedInt(pixels[offset++]) : sample;
+                int alpha = Byte.toUnsignedInt(pixels[offset++]);
+                argb[i] = (alpha << 24) | (sample << 16) | (green << 8) | blue;
+            }
+        }
+        if (transparentRgb >= 0) {
+            for (int i = 0; i < count; i++) {
+                if ((argb[i] & 0xffffff) == transparentRgb) argb[i] = 0;
+            }
         }
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(0, 0, width, height, argb, 0, width);

@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 
 /** Owns the GPU textures and playback order for a still image or a timed animation. */
@@ -52,7 +53,7 @@ public final class TextureAssets implements Disposable {
     }
 
     /**
-     * Loads a still image or embedded animation into GPU textures.
+     * Loads a still image or full embedded animation into GPU textures.
      *
      * <p>Loads ordinary files as one texture. For Aseprite, decodes the frames, maps each to one upload, and builds playback order using those
      * textures.
@@ -61,11 +62,21 @@ public final class TextureAssets implements Disposable {
      * Space: O(n) for frame and ownership data, plus source and texture storage.
      */
     public static TextureAssets load(FileHandle file, boolean mipMaps) {
-        if (!isAseprite(file)) {
+        return load(file, mipMaps, null, Map.of());
+    }
+
+    /**
+     * Loads an image or a timed sequence from an optional Aseprite tag with optional per-layer transparent RGB colors.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n frames, plus decoding and uploads.<br>
+     * Space: O(n) for frame and ownership data, plus source and texture storage.
+     */
+    public static TextureAssets load(FileHandle file, boolean mipMaps, String tagName, Map<String, Integer> transparentColors) {
+        if (tagName == null && transparentColors.isEmpty() && !isAseprite(file)) {
             var texture = new Texture(file, mipMaps);
             return new TextureAssets(texture, List.of(new Frame(texture, 1)), List.of(texture));
         }
-        var sprite = decode(file, true);
+        var sprite = decode(file, true, tagName, transparentColors);
         var textures = new HashMap<AsepriteDecoder.Frame, Texture>();
         try {
             for (var frame : sprite.frames()) {
@@ -203,7 +214,7 @@ public final class TextureAssets implements Disposable {
     private static Texture loadStill(Path path) {
         var file = Gdx.files.absolute(path.toString());
         if (isAseprite(file)) {
-            return upload(decode(file, false).frames().getFirst().image(), false);
+            return upload(decode(file, false, null, Map.of()).frames().getFirst().image(), false);
         }
         return new Texture(file);
     }
@@ -216,9 +227,9 @@ public final class TextureAssets implements Disposable {
      * <p>Time: O(n) average and worst case to read n bytes, plus decoder work.<br>
      * Space: O(n) for the byte array, plus decoder storage.
      */
-    private static AsepriteDecoder.Sprite decode(FileHandle file, boolean animate) {
+    private static AsepriteDecoder.Sprite decode(FileHandle file, boolean animate, String tagName, Map<String, Integer> transparentColors) {
         try {
-            return AsepriteDecoder.decode(file.readBytes(), animate);
+            return AsepriteDecoder.decode(file.readBytes(), animate, tagName, transparentColors);
         } catch (IOException exception) {
             throw new GdxRuntimeException("Cannot decode " + file + ": " + exception.getMessage(), exception);
         }
