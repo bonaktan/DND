@@ -8,13 +8,13 @@ import org.AngelosAura.app.runtime.GameApplication;
 
 /** Resolves the installed game assets and launches the desktop game. */
 public final class Main {
-    /** Validates the optional map selection, loads its content and settings, and opens the desktop window. */
+    /** Loads the configured startup map and settings, then opens the desktop window. */
     public static void main(String[] args) {
-        if (args.length != 0 && (args.length != 2 || !args[0].equals("--map"))) {
-            throw new IllegalArgumentException("Usage: app [--map <id>]");
+        if (args.length != 0) {
+            throw new IllegalArgumentException("Usage: app");
         }
         Path assetsRoot = resolveAssetsRoot().toAbsolutePath().normalize();
-        var assets = GameAssets.load(assetsRoot, args.length == 0 ? null : args[1]);
+        var assets = GameAssets.load(assetsRoot);
         var tuning = new GameTuning(assets.tuning());
         var window = new DesktopWindow();
         window.open(new GameApplication(window, assets, tuning, assetsRoot), tuning);

@@ -25,6 +25,8 @@ public final class GameTextures implements Disposable {
     private final Path experienceOrb;
     private final Path pacmanExitBlock;
     private final Path memoizationScroll;
+    private final Path memoizationPaper;
+    private final Path memoizationCalculator;
     private final Map<Path, TextureAssets> textures = new HashMap<>();
     private final Map<List<TextureFrame>, TextureAssets> animations = new HashMap<>();
     private final Map<MazeTexture, TextureAssets> mazeTextures = new HashMap<>();
@@ -35,13 +37,17 @@ public final class GameTextures implements Disposable {
     /**
      * Snapshots the item artwork registry.
      *
-     * <p>Stores an immutable map by item ID so callers resolve both artwork variants from the same definition.
+     * <p>Stores an immutable map by item ID so callers resolve both artwork variants from the same definition. Time: O(n) average and O(n²) worst
+     * case for n item definitions.<br>
+     * Space: O(n) average and worst case.
      */
     public GameTextures(Map<String, ItemArtwork> artwork, Path assetsRoot) {
         this.artwork = Map.copyOf(artwork);
         pacmanExitBlock = assetsRoot.resolve("textures/terrain/Wooden Wall.ase");
         experienceOrb = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/exp orb.ase");
         memoizationScroll = assetsRoot.resolve("drive-download-20261207T033226Z-1-001/Scroll.ase");
+        memoizationPaper = assetsRoot.resolve("UI/Paper.ase");
+        memoizationCalculator = assetsRoot.resolve("UI/Calculator.ase");
     }
 
     /** Returns the shared orb sprite. */
@@ -62,6 +68,26 @@ public final class GameTextures implements Disposable {
     /** Returns the authored scroll. */
     public Texture memoizationScroll() {
         return load(memoizationScroll).first();
+    }
+
+    /**
+     * Returns the authored paper, loading it once on demand.
+     *
+     * <p>Time: O(1) average and O(n) worst case for n cached paths, plus first-use decoding.<br>
+     * Space: O(p) average and worst case for p pixels on first use.
+     */
+    public Texture memoizationPaper() {
+        return load(memoizationPaper).first();
+    }
+
+    /**
+     * Returns the authored calculator, loading it once on demand.
+     *
+     * <p>Time: O(1) average and O(n) worst case for n cached paths, plus first-use decoding.<br>
+     * Space: O(p) average and worst case for p pixels on first use.
+     */
+    public Texture memoizationCalculator() {
+        return load(memoizationCalculator).first();
     }
 
     /** Resolves the inventory artwork for the item and returns its current frame. */

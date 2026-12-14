@@ -64,6 +64,42 @@ public final class MenuHud implements Disposable {
     }
 
     /**
+     * Draws Dove’s story over the world.
+     *
+     * <p>Wraps the story within the panel’s text area. Time: O(n) average and worst case for n displayed characters.<br>
+     * Space: O(n) average and worst case for text layout and drawing buffers.
+     */
+    public void renderDoveDialog(String story) {
+        int width = Gdx.graphics.getWidth();
+        int height = Gdx.graphics.getHeight();
+        if (width <= 0 || height <= 0) return;
+        HdpiUtils.glViewport(0, 0, width, height);
+        batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+        shapes.setProjectionMatrix(batch.getProjectionMatrix());
+        float scale = Math.clamp(height / 540f, 1f, 2f);
+        float panelWidth = Math.min(width * 0.92f, 540f * scale);
+        float panelHeight = Math.min(height * 0.8f, 160f * scale);
+        float left = (width - panelWidth) / 2f;
+        float bottom = height * 0.18f;
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        shapes.setColor(0.02f, 0.03f, 0.06f, 1f);
+        shapes.rect(left, bottom, panelWidth, panelHeight);
+        shapes.end();
+
+        font.getData().setScale(scale);
+        batch.begin();
+        font.setColor(Color.GOLD);
+        float top = bottom + panelHeight;
+        float padding = 16f * scale;
+        font.draw(batch, "Dove", left + padding, top - padding);
+        font.setColor(Color.WHITE);
+        font.draw(batch, story, left + padding, top - 44f * scale, panelWidth - 2f * padding, Align.left, true);
+        font.setColor(Color.LIGHT_GRAY);
+        font.draw(batch, "E / Esc  Close", left + padding, bottom + 27f * scale);
+        batch.end();
+    }
+
+    /**
      * Finds the menu entry under a pointer in top-left screen coordinates.
      *
      * <p>Uses the same centered row spacing as rendering, with bounded horizontal and vertical hit areas.

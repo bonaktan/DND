@@ -16,6 +16,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.GameSession.DamageImpact;
 import org.AngelosAura.app.game.GameSession.SwordSwing;
 import org.AngelosAura.app.game.GroundItem;
 import org.AngelosAura.app.game.GroundItem.Pickup;
@@ -26,6 +27,7 @@ import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Section;
 import org.AngelosAura.app.game.map.tree.TreeMazeRun;
+import org.AngelosAura.app.game.mob.Dove;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.AngelosAura.app.presentation.assets.GameTextures;
@@ -37,6 +39,8 @@ import org.AngelosAura.app.presentation.ui.HealthBar;
 public final class WorldRenderer implements Disposable {
     private static final float HEALTH_BAR_HEIGHT_PIXELS = 4f;
     private static final float HEALTH_BAR_GAP_PIXELS = 2f;
+    // At equal canvas sizes, Dove covers about 87% of front-facing Raven’s visible area.
+    private static final float DOVE_SPRITE_SCALE = 1.07f;
     private static final float SKELETON_HEIGHT_SCALE = 1.4f;
     private static final Comparator<Mob> BACK_TO_FRONT = Comparator.comparingDouble(Mob::y).reversed();
 
@@ -90,7 +94,8 @@ public final class WorldRenderer implements Disposable {
      * <p>Reuses the active projection and translates its center for each room. Scissors isolate the adjoining halves, including when two rooms reuse
      * the same renderer. Each pass draws its room's ground XP and sorts the translated player and sword against local scenery.
      *
-     * <p>Time: O(n + v log v) average upper bound and worst case for n visited scene entries and v visible actors, plus drawing.<br>
+     * <p>Time: O(n + h + v log v) average and O(n + h + v h + v log v) worst case for n visited scene entries, h impacts, and v visible actors, plus
+     * drawing.<br>
      * Space: O(v) reusable scene scratch plus fixed camera and clip state.
      */
     public void render(WorldCamera camera, GameSession session, List<AdjoiningRoom> rooms, TreeMazeRun maze, Section section) {
@@ -147,10 +152,11 @@ public final class WorldRenderer implements Disposable {
     /**
      * Draws one room without clearing the framebuffer.
      *
-     * <p>Culls and sorts visible actors by Y, then merges them with the ordered scenery. The active player is drawn in the room's coordinates so
-     * foreground trees and actors occlude the sprite and sword on both sides of a crossing.
+     * <p>Culls and sorts visible actors by Y, then merges them with the ordered scenery. Draws a red flash on each struck actor and sparks at the hit
+     * origin. The translated player, their sparks, and their potion motes can appear on either side of a crossing.
      *
-     * <p>Time: O(n + v log v) average upper bound and worst case for n scene entries and v visible actors, plus drawing.<br>
+     * <p>Time: O(n + h + v log v) average and O(n + h + v h + v log v) worst case for n scene entries, h impacts, and v visible actors, plus drawing.
+     * <br>
      * Space: O(v) for the reusable actor list and sorting scratch.
      */
     private void renderScene(OrthographicCamera view, GameSession session, GameSession activeSession, int dx, int dy, int mazeXp) {
@@ -160,6 +166,9 @@ public final class WorldRenderer implements Disposable {
         var roomPlayer = session.player();
         var player = activeSession.player();
         var swordSwing = activeSession.swordSwing();
+        Map<Mob, DamageImpact> impacts = session == activeSession ? session.damageImpacts() : Map.of();
+        var playerImpact = activeSession.damageImpacts().get(player);
+        float playerImpactAge = activeSession.damageImpactAge(playerImpact);
         float playerX = player.x() + dx;
         float playerY = player.y() + dy;
         float halfWidth = view.viewportWidth * view.zoom / 2f;
@@ -186,15 +195,22 @@ public final class WorldRenderer implements Disposable {
         }
         float width = Mob.SPRITE_WIDTH_PIXELS / tileSize;
         orderedMobs.clear();
-        if (swordSwing != null || visible(playerX, playerY, width, width * artworkFor(player).maxAspectRatio())) {
+        boolean playerVisible = visible(playerX, playerY, width, width * artworkFor(player).maxAspectRatio());
+        if (swordSwing != null || playerVisible) {
             orderedMobs.add(player);
         }
         for (Mob mob : mobs) {
-            if (mob == roomPlayer) {
+            if (mob == roomPlayer || (mob.health() == 0 && damageFlash(session, impacts.get(mob)))) {
                 continue;
             }
-            float height = width * (mob instanceof Skeleton ? SKELETON_HEIGHT_SCALE : artworkFor(mob).maxAspectRatio());
-            if (visible(mob.x(), mob.y(), width, height)) {
+            if (actorVisible(mob, width)) {
+                orderedMobs.add(mob);
+            }
+        }
+        for (var hit : impacts.entrySet()) {
+            var mob = hit.getKey();
+            // A defeated actor can flash even after it has been removed from the simulation.
+            if (mob != player && mob.health() == 0 && damageFlash(session, hit.getValue()) && actorVisible(mob, width)) {
                 orderedMobs.add(mob);
             }
         }
@@ -217,6 +233,8 @@ public final class WorldRenderer implements Disposable {
                 batch.begin();
             }
             Texture texture = artworkFor(mob).current();
+            boolean tint = mob == player ? playerImpactAge < WorldEffects.DAMAGE_FLASH_SECONDS : damageFlash(session, impacts.get(mob));
+            if (tint) batch.setColor(1f, 0.22f, 0.22f, 1f);
             if (mob instanceof Skeleton) {
                 // Use the first left-facing frame in the authored idle sheet.
                 float height = width * SKELETON_HEIGHT_SCALE;
@@ -224,12 +242,12 @@ public final class WorldRenderer implements Disposable {
                 batch.draw(texture, mob.x() + (width - spriteWidth) / 2f, mob.y(), spriteWidth, height, 46, 276, 31, 92, playerX > mob.x(), false);
             } else if (mob == player) {
                 drawActorSprite(batch, texture, playerX, playerY, width);
-                if (swordSwing != null) {
-                    drawSwordSwing(batch, swordSwing, playerX, playerY, width);
-                }
             } else {
-                drawActorSprite(batch, texture, mob.x(), mob.y(), width);
+                float spriteWidth = actorWidth(mob, width);
+                drawActorSprite(batch, texture, mob.x() + (width - spriteWidth) / 2f, mob.y(), spriteWidth);
             }
+            if (tint) batch.setColor(Color.WHITE);
+            if (mob == player && swordSwing != null) drawSwordSwing(batch, swordSwing, playerX, playerY, width);
         }
         batch.end();
         mobDrawCalls += batch.renderCalls;
@@ -240,7 +258,17 @@ public final class WorldRenderer implements Disposable {
         float barHeight = HEALTH_BAR_HEIGHT_PIXELS / tileSize;
         float barOffset = (HEALTH_BAR_HEIGHT_PIXELS + HEALTH_BAR_GAP_PIXELS) / tileSize;
         shapes.setProjectionMatrix(view.combined);
+        boolean potionMotes = playerVisible && (player.strengthPotionSeconds() > 0f || player.speedPotionSeconds() > 0f);
+        boolean translucent = potionMotes || playerImpact != null || !impacts.isEmpty();
+        if (translucent) WorldEffects.enableBlend();
         shapes.begin(ShapeRenderer.ShapeType.Filled);
+        if (potionMotes) WorldEffects.drawPotionMotes(shapes, player, playerX, playerY, width);
+        if (playerImpact != null) drawVisibleDamageBurst(playerImpact.x() + dx, playerImpact.y() + dy, width, playerImpactAge);
+        for (var hit : impacts.entrySet()) {
+            if (hit.getKey() == player) continue;
+            var impact = hit.getValue();
+            drawVisibleDamageBurst(impact.x(), impact.y(), width, session.damageImpactAge(impact));
+        }
         for (Mob mob : mobs) {
             float barY = mob.y() - barOffset;
             if ((mob instanceof Skeleton || (mob != roomPlayer && mob.health() < mob.maxHealth())) && visible(mob.x(), barY, width, barHeight)) {
@@ -248,6 +276,36 @@ public final class WorldRenderer implements Disposable {
             }
         }
         shapes.end();
+        if (translucent) Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    /** Returns whether the impact is still tinting the actor's sprite. */
+    private static boolean damageFlash(GameSession session, DamageImpact impact) {
+        return session.damageImpactAge(impact) < WorldEffects.DAMAGE_FLASH_SECONDS;
+    }
+
+    /**
+     * Checks whether a mob’s centered sprite canvas intersects the view.
+     *
+     * <p>Time: O(1) average and O(n) worst case for n texture keys.<br>
+     * Space: O(1) average and worst case.
+     */
+    private boolean actorVisible(Mob mob, float width) {
+        float spriteWidth = actorWidth(mob, width);
+        float height = spriteWidth * (mob instanceof Skeleton ? SKELETON_HEIGHT_SCALE : artworkFor(mob).maxAspectRatio());
+        return visible(mob.x() + (width - spriteWidth) / 2f, mob.y(), spriteWidth, height);
+    }
+
+    /** Applies the actor’s sprite scale in O(1) average and worst-case time and space. */
+    private static float actorWidth(Mob mob, float width) {
+        return mob instanceof Dove ? width * DOVE_SPRITE_SCALE : width;
+    }
+
+    /** Draws sparks when their world-space footprint intersects the view. */
+    private void drawVisibleDamageBurst(float x, float y, float width, float age) {
+        if (visible(x - width, y - width, 3f * width, 3f * width)) {
+            WorldEffects.drawDamageBurst(shapes, x, y, width, age / GameSession.DAMAGE_EFFECT_SECONDS);
+        }
     }
 
     /**

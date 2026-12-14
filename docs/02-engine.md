@@ -61,7 +61,7 @@ The session receives tuning and a detached snapshot of the map dimensions and te
 
 ## Startup and frame order
 
-1. `Main` accepts an optional `--map <id>`. It resolves assets from the `dnd.assets` JVM property or the installed `assets/` directory alongside `lib/` and `bin/`, then loads `GameAssets` and creates `GameTuning`. The shipped configuration starts on `village`.
+1. `Main` resolves assets from the `dnd.assets` JVM property or the installed `assets/` directory alongside `lib/` and `bin/`, then loads the configured startup map and creates `GameTuning`. The shipped configuration starts on `village`.
 2. `DesktopWindow` opens fullscreen with separately configured VSync and foreground FPS cap. VSync defaults to on and the cap defaults to 60 FPS. F11 posts a mode change to the application and remembers windowed dimensions. Wayland uses GLFW monitor calls for the switch.
 3. `GameApplication.create` opens the selected TMX and sets up the initial session, camera, and HUD. The player starts at the integer map center or the nearest open tile. The session grants the configured starting item and the Guard Sword when defined, then spawns the map's configured cats and any authored skeleton.
 4. Each frame processes debug, inventory, and drop input before simulation when gameplay is active. The camera follows the updated player. The world renderer draws background, drops, depth-ordered scenery and actors, and mob health bars. The runtime draws the HUD, records timings, then draws any open debug panels and transition overlay.

@@ -129,6 +129,9 @@ interactive doors, numbered left to right. The scroll artwork is the existing
 
 The same map config can set a `skeleton` with `x` and `y` tile coordinates
 and a `texture` path for its idle sheet.
+Set `dove` with `x` and `y` tile coordinates, an idle `texture` path, and
+a short `story` string to place Dove on a map. Press E within two tiles
+to read the story when the path to Dove is clear.
 
 To let scenery hide mobs, place a tree or building on a top-level Tiled layer
 with an integer `depthY` property. Set it to the ground contact at the trunk or

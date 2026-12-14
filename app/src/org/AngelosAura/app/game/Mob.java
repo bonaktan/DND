@@ -1,6 +1,7 @@
 package org.AngelosAura.app.game;
 
 import java.util.List;
+import java.util.function.Consumer;
 import org.AngelosAura.app.game.map.TileCollisions;
 import org.AngelosAura.app.game.map.TileCollisions.Movement;
 
@@ -88,6 +89,7 @@ public abstract class Mob {
 
     private final Stats stats;
     private int health;
+    private Consumer<Mob> damageObserver;
     private int earnedXp;
     private Navigation navigation;
     private TileCollisions.MobCollisions collisions = TileCollisions.MobCollisions.EMPTY;
@@ -117,9 +119,31 @@ public abstract class Mob {
         return stats.health();
     }
 
-    /** Subtracts damage while keeping health at or above zero. */
+    /** Returns whether this actor accepts damage in O(1) average and worst-case time and space. */
+    protected boolean takesDamage() {
+        return true;
+    }
+
+    /**
+     * Subtracts damage from vulnerable actors and reports any health loss before they can move or respawn.
+     *
+     * <p>Time and space: O(1) average and worst case, plus the damage observer.
+     */
     protected final void takeDamage(int damage) {
+        if (!takesDamage()) return;
+        int previousHealth = health;
         health = Math.max(0, health - damage);
+        if (health < previousHealth && damageObserver != null) damageObserver.accept(this);
+    }
+
+    /** Connects this actor's damage notifications to its session. */
+    final void observeDamage(Consumer<Mob> observer) {
+        damageObserver = observer;
+    }
+
+    /** Restores saved health within the actor's current bounds. */
+    protected final void restoreSavedHealth(int savedHealth) {
+        health = Math.clamp(savedHealth, 0, maxHealth());
     }
 
     /** Adds health up to the actor's current maximum. */

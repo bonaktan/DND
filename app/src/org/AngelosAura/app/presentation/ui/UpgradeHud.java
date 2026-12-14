@@ -3,7 +3,6 @@ package org.AngelosAura.app.presentation.ui;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
-import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
@@ -14,11 +13,9 @@ import java.util.List;
 import org.AngelosAura.app.game.Economy;
 import org.AngelosAura.app.game.Economy.Offer;
 import org.AngelosAura.app.game.Inventory;
-import org.AngelosAura.app.game.map.memoization.Calculator;
-import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
 
 /**
- * Draws the XP shop, puzzle tools, and their shortcuts.
+ * Draws the XP shop and inventory shortcuts.
  *
  * <p>The panels use a fixed logical canvas centered and scaled to the current window.
  *
@@ -31,15 +28,12 @@ public final class UpgradeHud implements Disposable {
     private static final float SHOP_ROW_TOP = 248f;
     private static final float SHOP_ROW_STEP = 37f;
     private static final float SHOP_ROW_HEIGHT = 34f;
-    private static final int NOTEBOOK_ROWS = 6;
     private static final Color PANEL = new Color(0.07f, 0.09f, 0.13f, 1f);
     private static final Color ROW = new Color(0.12f, 0.16f, 0.21f, 1f);
-    private static final Color SELECTED = new Color(0.18f, 0.24f, 0.32f, 1f);
 
     private final ShapeRenderer shapes = new ShapeRenderer();
     private final SpriteBatch batch = new SpriteBatch();
     private final BitmapFont font = new BitmapFont();
-    private final GlyphLayout layout = new GlyphLayout();
     private final Matrix4 projection = new Matrix4();
 
     /**
@@ -98,65 +92,6 @@ public final class UpgradeHud implements Disposable {
         return Math.max(0, offerCount - 5) * SHOP_ROW_STEP;
     }
 
-    /**
-     * Displays the current clue alongside the calculator's expression and result.
-     *
-     * <p>Time: O(n) average and worst case for n displayed characters.<br>
-     * Space: O(n) average and worst case for text layout.
-     */
-    public void renderCalculator(MemoizationPuzzle puzzle, int openDoor, Calculator calculator) {
-        beginPanel(HEIGHT);
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
-        shapes.setColor(ROW);
-        shapes.rect(20f, 150f, WIDTH - 40f, 54f);
-        shapes.end();
-
-        batch.begin();
-        text("Calculator", 24f, 307f, 1.6f, Color.WHITE);
-        if (openDoor > 0) {
-            fittedText("Door " + MemoizationPuzzle.romanNumber(openDoor) + "   " + puzzle.door(openDoor).expression(), 24f, 269f, Color.GOLD);
-        }
-        text("Type two whole numbers with +, -, * or /.", 24f, 229f, 1f, Color.LIGHT_GRAY);
-        fittedText(calculator.input() + "|", 32f, 182f, Color.WHITE);
-        fittedText(calculator.result(), 32f, 128f, Color.GOLD);
-        text("Enter  Calculate     Backspace  Erase     Delete  Clear     C / Esc  Close", 24f, 29f, 0.9f, Color.LIGHT_GRAY);
-        batch.end();
-    }
-
-    /**
-     * Draws the notebook around the selected row and shows the clue from an open scroll.
-     *
-     * <p>Time: O(n) average and worst case for n displayed characters in up to six rows.<br>
-     * Space: O(n) average and worst case for text layout.
-     */
-    public void renderNotebook(MemoizationPuzzle puzzle, int selected, int openDoor) {
-        int count = puzzle.doors().size();
-        int first = Math.clamp(selected - NOTEBOOK_ROWS / 2, 1, Math.max(1, count - NOTEBOOK_ROWS + 1));
-        int last = Math.min(count, first + NOTEBOOK_ROWS - 1);
-        beginPanel(HEIGHT);
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
-        for (int door = first; door <= last; door++) {
-            shapes.setColor(door == selected ? SELECTED : ROW);
-            shapes.rect(20f, 209f - (door - first) * 32f, WIDTH - 40f, 28f);
-        }
-        shapes.end();
-
-        batch.begin();
-        text("Pen and Paper", 24f, 307f, 1.6f, Color.WHITE);
-        if (openDoor > 0) {
-            text("Door " + MemoizationPuzzle.romanNumber(openDoor) + "   " + puzzle.door(openDoor).expression(), 24f, 273f, 1f, Color.GOLD);
-        }
-        text("Door", 29f, 253f, 0.9f, Color.LIGHT_GRAY);
-        text("Calculations and answers", 135f, 253f, 0.9f, Color.LIGHT_GRAY);
-        for (int door = first; door <= last; door++) {
-            float y = 230f - (door - first) * 32f;
-            text(MemoizationPuzzle.romanNumber(door), 29f, y, 1f, door == selected ? Color.GOLD : Color.LIGHT_GRAY);
-            fittedText(puzzle.note(door) + (door == selected ? "|" : ""), 135f, y, Color.WHITE);
-        }
-        text("Up / Down  Select     Type to write     Backspace  Erase     Tab  Close", 24f, 29f, 0.9f, Color.LIGHT_GRAY);
-        batch.end();
-    }
-
     /** Draws a shortcut and its current state along the lower left of the world view. */
     public void renderShortcut(String shortcut) {
         int width = Gdx.graphics.getWidth();
@@ -193,19 +128,6 @@ public final class UpgradeHud implements Disposable {
         int height = Math.max(1, Gdx.graphics.getHeight());
         float scale = Math.min(1.25f, Math.min(width * 0.92f / WIDTH, height * 0.88f / logicalHeight));
         return new Rectangle((width - WIDTH * scale) / 2f, (height - logicalHeight * scale) / 2f, WIDTH * scale, logicalHeight * scale);
-    }
-
-    /**
-     * Scales a line of text to fit the remaining panel width.
-     *
-     * <p>Time: O(n) average and worst case for n characters.<br>
-     * Space: O(n) average and worst case for glyph layout.
-     */
-    private void fittedText(String value, float x, float y, Color color) {
-        font.getData().setScale(1f);
-        layout.setText(font, value);
-        float availableWidth = WIDTH - x - 30f;
-        text(value, x, y, layout.width > availableWidth ? availableWidth / layout.width : 1f, color);
     }
 
     /**

@@ -49,6 +49,7 @@ import org.AngelosAura.app.presentation.ui.MenuHud;
 import org.AngelosAura.app.presentation.ui.UpgradeHud;
 import org.AngelosAura.app.presentation.world.MazeSeam;
 import org.AngelosAura.app.presentation.world.WorldCamera;
+import org.AngelosAura.app.presentation.world.WorldEffects;
 import org.AngelosAura.app.presentation.world.WorldRenderer;
 import org.AngelosAura.app.presentation.world.WorldRenderer.AdjoiningRoom;
 
@@ -106,12 +107,14 @@ public final class GameApplication extends ApplicationAdapter {
     private final int[] doorDigits = new int[MemoizationPuzzle.MAX_DIGITS];
     private int selectedTumbler;
     private int openDoor;
+    private String doveStory;
     private boolean incorrectDoorGuess;
     private int mazeRewardOrbs;
     private float mazeRewardRemaining;
     private WorldCamera camera;
     private DebugPopups debugPopups;
     private ShapeRenderer fadeOverlay;
+    private final WorldEffects worldEffects = new WorldEffects();
     private FrameEvent frameEvent;
     private boolean showPerformance;
     private boolean showEnvironment;
@@ -260,6 +263,7 @@ public final class GameApplication extends ApplicationAdapter {
             gameSession = session;
             camera = nextCamera;
             openDoor = 0;
+            doveStory = null;
             calculator.clear();
             shopOffers =
                     finishedTree && session.pacman() != null
@@ -355,9 +359,9 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Advances and draws one desktop frame.
      *
-     * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, map-enabled minimap, HUD,
-     * diagnostics, and fade. Shops, calculators, notebooks, and door scrolls consume gameplay input while visible. Records phase durations in rolling
-     * timing windows.
+     * <p>Advances the transition or polls input and runs simulation, then follows the player and renders the world, screen effects, map-enabled
+     * minimap, HUD, diagnostics, and fade. Shops, calculators, notebooks, door scrolls, and Dove’s story consume gameplay input while visible.
+     * Records phase durations in rolling timing windows.
      *
      * <p>Time: Depends on the active simulation and render passes, with O(n) drawing for n guide waypoints.<br>
      * Space: O(1) average and worst case beyond simulation, path search, and drawing scratch.
@@ -376,7 +380,7 @@ public final class GameApplication extends ApplicationAdapter {
                 frameEvent.startFrame(now);
             }
         }
-        if (openDoor == 0 && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty()) {
+        if (openDoor == 0 && doveStory == null && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty()) {
             updateMenuInput();
         }
         var screen = menus.screen();
@@ -398,10 +402,19 @@ public final class GameApplication extends ApplicationAdapter {
                 openMap(activeAssets.forMap(destination.targetMap()), destination, null);
                 teleportFade.arrived(System.nanoTime());
             }
+        } else if (doveStory != null) {
+            if (Gdx.input.isKeyJustPressed(Input.Keys.E) || Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+                doveStory = null;
+            }
         } else if (!updateDebugEconomy()) {
             if (!shopOffers.isEmpty()) {
                 updateShopInput();
-            } else if (!updateInventorySelection() && !updateCalculatorInput() && !updateNotebookInput() && !updateDoorInput()) {
+            } else if (!updateInventorySelection()
+                    && !updatePuzzleToolFocus()
+                    && !updateCalculatorInput()
+                    && !updateNotebookInput()
+                    && !updateDoorInput()
+                    && !openDoveDialog()) {
                 updateGameplayInput();
                 updateSimulation(dt);
                 updateGuide(dt);
@@ -413,8 +426,10 @@ public final class GameApplication extends ApplicationAdapter {
         if (screen == GameMenus.Screen.PLAYING) {
             camera.follow(player.x(), player.y(), dt);
         }
+        camera.setDamageShakeAge(gameSession.damageImpactAge(gameSession.damageImpacts().get(player)));
         worldRenderer.render(camera, gameSession, adjoiningRooms, activeMazeRun, activeMazeSection);
         worldRenderer.renderGuide(camera, guideRoute);
+        worldEffects.drawScreen(fadeOverlay, player);
         int minimapHeight = activeAssets.showsMinimap() ? worldRenderer.renderMinimap(camera, gameSession, adjoiningRooms) : 0;
         var pacman = gameSession.pacman();
         if (activeMazeSection != null || pacman != null) {
@@ -476,11 +491,13 @@ public final class GameApplication extends ApplicationAdapter {
         if (mazeRewardRemaining > 0f) {
             mazePuzzleHud.renderReward(mazeRewardOrbs);
         }
-        if (openDoor != 0 && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty()) {
-            memoizationHud.renderScroll(memoization, openDoor, doorDigits, selectedTumbler, incorrectDoorGuess);
-        }
         if (!teleportFade.isActive() && screen == GameMenus.Screen.PLAYING) {
             renderUpgradeHud();
+            if (doveStory != null) {
+                menuHud.renderDoveDialog(doveStory);
+            } else if (openDoor == 0 && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty() && gameSession.nearbyDove() != null) {
+                inventoryHud.renderDovePrompt(gameSession.inventory().slotCount());
+            }
         }
         if (screen != GameMenus.Screen.PLAYING) {
             menuHud.render(screen.title, menus.entries(), menus.selected(), true, menuStatus, screen.escapeAction);
@@ -531,6 +548,59 @@ public final class GameApplication extends ApplicationAdapter {
         }
     }
 
+    /** Reports whether the scroll or a tool currently accepts puzzle input in constant time and space. */
+    private boolean puzzleWorkspaceOpen() {
+        return openDoor != 0 || notebookDoor != 0 || calculatorOpen;
+    }
+
+    /** Makes purchased tools available in the workspace and held tools available from the world in constant time and space. */
+    private boolean puzzleToolAvailable(Offer tool) {
+        return gameSession.isHoldingTool(tool) || (puzzleWorkspaceOpen() && gameSession.economy().owns(tool));
+    }
+
+    /**
+     * Gives keyboard focus to the clicked tool or to the tool selected by its shortcut.
+     *
+     * <p>Clicking the scroll clears tool focus and lets the same click reach the tumblers. The calculator shortcut is inactive while writing notes.
+     * Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    private boolean updatePuzzleToolFocus() {
+        if (gameSession.memoization() == null) return false;
+        boolean paper = puzzleToolAvailable(Offer.NOTEBOOK);
+        boolean calcu = puzzleToolAvailable(Offer.CALCULATOR);
+        if (paper && Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
+            notebookDoor = notebookDoor == 0 ? Math.max(1, openDoor) : 0;
+            calculatorOpen = false;
+            return true;
+        }
+        if (calcu && notebookDoor == 0 && Gdx.input.isKeyJustPressed(Input.Keys.C)) {
+            calculatorOpen = !calculatorOpen;
+            return true;
+        }
+        if (!puzzleWorkspaceOpen() || !Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) return false;
+        int x = Gdx.input.getX();
+        int y = Gdx.input.getY();
+        int width = Gdx.graphics.getWidth();
+        int height = Gdx.graphics.getHeight();
+        var tool = MemoizationHud.toolAt(x, y, width, height, openDoor != 0, paper, calcu);
+        if (tool == Offer.NOTEBOOK) {
+            if (notebookDoor == 0) notebookDoor = Math.max(1, openDoor);
+            calculatorOpen = false;
+            return true;
+        }
+        if (tool == Offer.CALCULATOR) {
+            notebookDoor = 0;
+            calculatorOpen = true;
+            return true;
+        }
+        if (openDoor != 0 && MemoizationHud.scrollContains(x, y, width, height, paper || calcu)) {
+            notebookDoor = 0;
+            calculatorOpen = false;
+        }
+        return false;
+    }
+
     /**
      * Controls the calculator while preserving any open scroll and its current password entry.
      *
@@ -538,11 +608,6 @@ public final class GameApplication extends ApplicationAdapter {
      * Space: O(1) average and worst case with the same bound.
      */
     private boolean updateCalculatorInput() {
-        if (gameSession.memoization() == null || !gameSession.isHoldingTool(Offer.CALCULATOR)) return false;
-        if (Gdx.input.isKeyJustPressed(Input.Keys.C)) {
-            calculatorOpen = !calculatorOpen;
-            return true;
-        }
         if (!calculatorOpen) return false;
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             calculatorOpen = false;
@@ -555,19 +620,14 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Receives notebook controls while the player holds Pen and Paper.
+     * Processes notebook controls while the paper has keyboard focus.
      *
      * <p>Time: O(1) average and worst case for indexed door selection.<br>
      * Space: O(1) average and worst case.
      */
     private boolean updateNotebookInput() {
-        var puzzle = gameSession.memoization();
-        if (puzzle == null || !gameSession.isHoldingTool(Offer.NOTEBOOK)) return false;
-        if (Gdx.input.isKeyJustPressed(Input.Keys.TAB)) {
-            notebookDoor = notebookDoor == 0 ? Math.max(1, openDoor) : 0;
-            return true;
-        }
         if (notebookDoor == 0) return false;
+        var puzzle = gameSession.memoization();
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
             notebookDoor = 0;
         } else {
@@ -594,7 +654,7 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Draws the current purchase panel, puzzle tool, or shortcuts and potion timers.
+     * Draws the shop, the Memoization workspace, or inventory shortcuts and potion timers.
      *
      * <p>Time: O(n) average and worst case for n displayed characters.<br>
      * Space: O(n) average and worst case for glyph layout and fixed drawing resources.
@@ -602,6 +662,19 @@ public final class GameApplication extends ApplicationAdapter {
     private void renderUpgradeHud() {
         var economy = gameSession.economy();
         var puzzle = gameSession.memoization();
+        if (shopOffers.isEmpty() && puzzle != null && puzzleWorkspaceOpen()) {
+            memoizationHud.renderWorkspace(
+                    puzzle,
+                    openDoor,
+                    doorDigits,
+                    selectedTumbler,
+                    incorrectDoorGuess,
+                    puzzleToolAvailable(Offer.NOTEBOOK),
+                    notebookDoor,
+                    puzzleToolAvailable(Offer.CALCULATOR) ? calculator : null,
+                    calculatorOpen);
+            return;
+        }
         boolean notebookHeld = puzzle != null && gameSession.isHoldingTool(Offer.NOTEBOOK);
         boolean calculatorHeld = puzzle != null && gameSession.isHoldingTool(Offer.CALCULATOR);
         var potion = gameSession.selectedPotion();
@@ -612,10 +685,6 @@ public final class GameApplication extends ApplicationAdapter {
         if (upgradeHud == null) upgradeHud = new UpgradeHud();
         if (!shopOffers.isEmpty()) {
             upgradeHud.renderShop(shopOffers, economy, gameSession.availableXp(), gameSession.inventory());
-        } else if (calculatorOpen) {
-            upgradeHud.renderCalculator(puzzle, openDoor, calculator);
-        } else if (notebookDoor != 0) {
-            upgradeHud.renderNotebook(puzzle, notebookDoor, openDoor);
         } else {
             var status = new StringJoiner("    ");
             if (notebookHeld) status.add("Tab  Pen and Paper");
@@ -632,9 +701,24 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
+     * Opens Dove’s story when E is pressed within conversation range.
+     *
+     * <p>Time and space: O(1) average and worst case, plus the terrain query.
+     */
+    private boolean openDoveDialog() {
+        if (!Gdx.input.isKeyJustPressed(Input.Keys.E)) return false;
+        var dove = gameSession.nearbyDove();
+        if (dove == null) return false;
+        doveStory = dove.story();
+        return true;
+    }
+
+    /**
      * Opens a nearby scroll or gives its password field exclusive gameplay input for the frame.
      *
-     * <p>Rotates one of six digits per input and leaves the scroll open to confirm a successful unlock.
+     * <p>Rotates one of six digits per input using the current scroll position for mouse hit testing. Time: O(1) average and worst case for fixed
+     * tumblers and indexed doors, plus the nearby-door lookup when opening.<br>
+     * Space: O(1) average and worst case.
      */
     private boolean updateDoorInput() {
         boolean interact = Gdx.input.isKeyJustPressed(Input.Keys.E);
@@ -665,7 +749,13 @@ public final class GameApplication extends ApplicationAdapter {
         selectedTumbler = Math.floorMod(selectedTumbler + selection, doorDigits.length);
         int turn = (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT) ? 1 : 0) - (Gdx.input.isKeyJustPressed(Input.Keys.LEFT) ? 1 : 0);
         if (Gdx.input.isButtonJustPressed(Input.Buttons.LEFT)) {
-            var click = MemoizationHud.tumblerAt(Gdx.input.getX(), Gdx.input.getY(), Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            var click =
+                    MemoizationHud.tumblerAt(
+                            Gdx.input.getX(),
+                            Gdx.input.getY(),
+                            Gdx.graphics.getWidth(),
+                            Gdx.graphics.getHeight(),
+                            puzzleToolAvailable(Offer.NOTEBOOK) || puzzleToolAvailable(Offer.CALCULATOR));
             if (click != null) {
                 selectedTumbler = click.index();
                 turn = click.direction();

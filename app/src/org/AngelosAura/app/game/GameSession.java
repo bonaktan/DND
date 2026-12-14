@@ -4,10 +4,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.SaveGame.Drop;
 import org.AngelosAura.app.game.SaveGame.MapState;
@@ -26,6 +29,7 @@ import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazeRun.Room;
 import org.AngelosAura.app.game.mob.Cat;
+import org.AngelosAura.app.game.mob.Dove;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 
@@ -36,6 +40,7 @@ import org.AngelosAura.app.game.mob.Skeleton;
  * simulation divide the mob array into contiguous ranges.
  */
 public final class GameSession {
+    public static final float DAMAGE_EFFECT_SECONDS = 0.32f;
     private static final float MAX_SIMULATION_SECONDS = 0.25f;
     private static final String GUARD_SWORD = "guard-sword";
     private static final float SWING_SECONDS = 0.22f;
@@ -53,12 +58,17 @@ public final class GameSession {
     private MobCollisions playerCollisions;
     private final List<Mob> mobs = new ArrayList<>();
     private final List<Mob> mobView = Collections.unmodifiableList(mobs);
+    private final Map<Mob, DamageImpact> damageImpacts = new ConcurrentHashMap<>();
+    private final Map<Mob, DamageImpact> damageImpactView = Collections.unmodifiableMap(damageImpacts);
+    private final Consumer<Mob> onDamage = this::recordDamageImpact;
+    private double simulationTime;
     private final List<DroppedItem> droppedItems = new ArrayList<>();
     private final List<DroppedItem> droppedItemView = Collections.unmodifiableList(droppedItems);
     private boolean independentMobsOnly = true;
     private PlayerSpawn entryPosition;
     private final List<HostileEncounter> hostiles = new ArrayList<>();
     private final List<HostileEncounter> readyHostiles = new ArrayList<>();
+    private Dove dove;
     private PacmanRun pacman;
     private MemoizationPuzzle memoization;
     private boolean mazeEncounter;
@@ -208,6 +218,11 @@ public final class GameSession {
                 }
             }
         }
+        var doveSpawn = assets.doveSpawn();
+        if (doveSpawn != null) {
+            dove = new Dove(doveSpawn.tile().x(), doveSpawn.tile().y(), doveSpawn.story());
+            registerMob(dove, skeletonCollisions, true);
+        }
         mazeEncounter = assets.mazeSection() != null;
         for (var spawn : assets.skeletonPositions()) {
             addHostile(new Skeleton(spawn.x(), spawn.y()), spawn, skeletonCollisions);
@@ -266,6 +281,15 @@ public final class GameSession {
         return memoization == null ? 0 : memoization.nearbyDoor(player.x() + 0.5f, player.y() + 0.5f, collisions);
     }
 
+    /**
+     * Returns Dove within two tiles if terrain leaves a clear path to the player.
+     *
+     * <p>Time and space: O(1) average and worst case, plus the terrain query.
+     */
+    public Dove nearbyDove() {
+        return dove != null && Math.hypot(player.x() - dove.x(), player.y() - dove.y()) <= 2f && clearMeleePath(dove) ? dove : null;
+    }
+
     /** Attaches the shared maze progress and applies any pickup at the arrival position. */
     public void enterTreeRoom(Room room) {
         treeRoom = room;
@@ -308,8 +332,14 @@ public final class GameSession {
         return teleport;
     }
 
-    /** Uses the teleport arrival tile as the player's entry position. */
+    /**
+     * Uses the teleport arrival tile as the player's entry position and clears prior combat effects.
+     *
+     * <p>Time: O(h) average and worst-case upper bound for clearing a peak of h recorded impacts, plus placement.<br>
+     * Space: O(1) average and worst case beyond placement scratch.
+     */
     public void arriveAt(MapTeleport.Tile tile) {
+        damageImpacts.clear();
         arriveAt(new PlayerSpawn(tile.x(), tile.y()));
     }
 
@@ -512,8 +542,8 @@ public final class GameSession {
         player.setEconomy(state.economy());
         player.setPotionTimers(state.strengthPotionSeconds(), state.speedPotionSeconds());
         restorePurchasedTools();
-        player.restoreHealth();
-        player.takeDamage(Math.max(0, player.maxHealth() - state.health()));
+        damageImpacts.remove(player);
+        player.restoreSavedHealth(state.health());
     }
 
     /**
@@ -565,7 +595,8 @@ public final class GameSession {
                 savedHealth = state.skeletonHealth().get(previousSpawns.get(index));
             }
             if (savedHealth != null) {
-                encounter.mob.takeDamage(Math.max(0, encounter.mob.maxHealth() - savedHealth));
+                damageImpacts.remove(encounter.mob);
+                encounter.mob.restoreSavedHealth(savedHealth);
             }
         }
         mobs.removeIf(mob -> mob instanceof Skeleton && mob.health() == 0);
@@ -653,6 +684,31 @@ public final class GameSession {
         return mobView;
     }
 
+    /** Holds a mob's position and the simulation time at which it took damage. */
+    public record DamageImpact(float x, float y, double time) {}
+
+    /** Returns a read-only view of the latest unexpired impact for each damaged mob. */
+    public Map<Mob, DamageImpact> damageImpacts() {
+        return damageImpactView;
+    }
+
+    /** Returns an impact's age in simulation seconds, or positive infinity if there is no impact. */
+    public float damageImpactAge(DamageImpact impact) {
+        return impact == null ? Float.POSITIVE_INFINITY : (float) (simulationTime - impact.time());
+    }
+
+    /**
+     * Records the latest impact for an actor at the moment its health drops.
+     *
+     * <p>The concurrent map accepts hits during parallel actor steps. The simulation clock advances on the session thread before workers start.
+     *
+     * <p>Time: O(1) average and O(h) worst case for h recorded actors, including table growth.<br>
+     * Space: O(1) average and O(h) worst case when the table grows.
+     */
+    private void recordDamageImpact(Mob mob) {
+        damageImpacts.put(mob, new DamageImpact(mob.x(), mob.y(), simulationTime));
+    }
+
     /**
      * Registers a mob whose update may depend on other mobs.
      *
@@ -683,6 +739,7 @@ public final class GameSession {
         placeMob(mob, mobCollisions);
         independentMobsOnly = independentMobsOnly && independent && !mobs.contains(mob);
         mob.useNavigation(navigation);
+        mob.observeDamage(onDamage);
         mobs.add(mob);
     }
 
@@ -751,10 +808,10 @@ public final class GameSession {
      * Advances the map simulation for one frame.
      *
      * <p>Latches input, caps elapsed time, and resolves the player's attack before traversing the mob array. Eligible independent mobs run in two
-     * ranges, then the hostiles chase or attack after both finish. Pacman uses the unclamped time for scoring and checks edge warps after resolving
-     * normal movement.
+     * ranges, then the hostiles chase or attack after both finish. Old damage impacts expire before the step's combat begins. Pacman uses the
+     * unclamped time for scoring and checks edge warps after resolving normal movement.
      *
-     * <p>Time: O(n) average and worst-case visits for n mobs, plus movement, edge travel, and combat work.<br>
+     * <p>Time: O(n + h) average and worst-case visits for n mobs and h prior impacts, plus movement, edge travel, and combat work.<br>
      * Space: O(1) orchestration space for the fixed number of tasks.
      */
     public void update(int dx, int dy, boolean attack, float seconds, ForkJoinPool workers) {
@@ -770,6 +827,8 @@ public final class GameSession {
             return;
         }
         float elapsed = Math.min(seconds, MAX_SIMULATION_SECONDS);
+        simulationTime += elapsed;
+        if (!damageImpacts.isEmpty()) damageImpacts.values().removeIf(impact -> damageImpactAge(impact) >= DAMAGE_EFFECT_SECONDS);
         if (pacman != null) {
             pacman.advance(seconds);
             pacman.collectAlong(player.x(), player.y(), player.x(), player.y(), collisions);
@@ -819,10 +878,11 @@ public final class GameSession {
     /**
      * Applies a sword swing to hostiles within unobstructed circular reach.
      *
-     * <p>Scans the mob array for targets and compacts defeated entries in one pass while retaining survivor order.
+     * <p>Scans the mob array for targets and compacts defeated entries in one pass while retaining survivor order. The damage observer records hits
+     * before defeated mobs are removed.
      *
-     * <p>Time: O(n) average and worst-case array work for n mobs, plus line-of-sight queries.<br>
-     * Space: O(n) worst-case removal bookkeeping, plus collision scratch.
+     * <p>Time: O(n) average and O(n²) worst-case for n mobs with hash collisions, plus line-of-sight queries.<br>
+     * Space: O(n) average and worst-case upper bound for impacts and removal bookkeeping, plus collision scratch.
      */
     private void swingSword() {
         Item selected = inventory.selectedItem();

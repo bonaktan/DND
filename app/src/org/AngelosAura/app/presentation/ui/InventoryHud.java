@@ -102,6 +102,39 @@ public final class InventoryHud implements Disposable {
         }
     }
 
+    /**
+     * Centers Dove’s interaction prompt just above the inventory row.
+     *
+     * <p>Uses the same slot height as the inventory and shrinks the text to fit narrow windows. Time: O(1) average and worst case for the fixed
+     * prompt.<br>
+     * Space: O(1) average and worst case for the reused glyph layout.
+     */
+    public void renderDovePrompt(int slots) {
+        String prompt = "Press E to talk to Dove";
+        int width = Gdx.graphics.getWidth();
+        int height = Gdx.graphics.getHeight();
+        int size = slotSize(width, height, slots);
+        if (size <= 0) return;
+        float scale = Math.clamp(height / 540f, 1f, 2f);
+        var fontData = statsFont.getData();
+        fontData.setScale(scale);
+        statLayout.setText(statsFont, prompt);
+        if (statLayout.width > width * 0.9f) {
+            fontData.setScale(scale * width * 0.9f / statLayout.width);
+            statLayout.setText(statsFont, prompt);
+        }
+        float x = (width - statLayout.width) / 2f;
+        float top = size + 8f + statLayout.height;
+        batch.getProjectionMatrix().setToOrtho2D(0, 0, width, height);
+        batch.begin();
+        statsFont.setColor(Color.BLACK);
+        statsFont.draw(batch, prompt, x + 1f, top - 1f);
+        statsFont.setColor(Color.WHITE);
+        statsFont.draw(batch, prompt, x, top);
+        statsFont.setColor(Color.BLACK);
+        batch.end();
+    }
+
     /** Finds the inventory slot under a top-left window coordinate in constant time and space. */
     public static int slotAt(int x, int y, int width, int height, int count) {
         int size = slotSize(width, height, count);

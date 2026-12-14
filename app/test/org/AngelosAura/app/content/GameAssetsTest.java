@@ -8,6 +8,7 @@ import static org.AngelosAura.app.GameTuning.Setting.RENDER_FPS;
 import static org.AngelosAura.app.GameTuning.Setting.RENDER_VSYNC;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -21,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.Item;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.TextureFrame;
 import org.AngelosAura.app.game.map.MapTeleport;
@@ -214,6 +216,44 @@ final class GameAssetsTest {
         Files.writeString(playerConfig, "{\"level\":0}");
         var invalidLevel = assertThrows(IllegalArgumentException.class, () -> GameAssets.load(root));
         assertTrue(invalidLevel.getMessage().contains("player.json: level:"));
+    }
+
+    /**
+     * Exercises Dove’s authored spawn, conversation range, and immunity to a nearby sword swing.
+     *
+     * <p>Time and space: O(1) average and worst case for the fixed fixture and inputs.
+     */
+    @Test
+    void doveSharesTheAuthoredStoryAndCannotBeHit(@TempDir Path root) throws IOException {
+        var texture = copyTexture(root);
+        writeMap(root.resolve("village.tmx"));
+        Files.writeString(
+                root.resolve("game.json"),
+                """
+                {"maps":{"village":{"tmx":"village.tmx","spawnCat":false,"config":"village.json"}}}
+                """);
+        Files.writeString(
+                root.resolve("village.json"),
+                """
+                {"dove":{"x":8,"y":8,"texture":"textures/mobs/cat.png","story":"A test story."}}
+                """);
+
+        var assets = GameAssets.load(root);
+        assertEquals(texture, assets.mobTextures().get("dove"));
+        var session = new GameSession(32, 24, new GameTuning(assets.tuning()), assets);
+        assertNull(session.nearbyDove());
+
+        session.arriveAt(new MapTeleport.Tile(7, 8));
+        var dove = session.nearbyDove();
+        assertNotNull(dove);
+        assertEquals("A test story.", dove.story());
+        session.inventory().addItem(new Item("guard-sword", true));
+        session.update(0, 0, true, 0.01f, null);
+
+        assertNotNull(session.swordSwing());
+        assertEquals(dove.maxHealth(), dove.health());
+        assertTrue(session.damageImpacts().isEmpty());
+        assertSame(dove, session.nearbyDove());
     }
 
     /** Verifies that an invalid selection reports the available map IDs. */

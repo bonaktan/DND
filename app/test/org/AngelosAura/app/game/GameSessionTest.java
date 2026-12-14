@@ -45,7 +45,7 @@ class GameSessionTest {
         }
     }
 
-    /** Verifies that a sword swing hits skeletons in circular reach across different facing directions. */
+    /** Checks circular sword reach and that recorded impacts outlive defeated mobs until the effect expires. */
     @Test
     void swordHitsAllSkeletonsInReachRegardlessOfFacing() {
         var assets = combatAssets();
@@ -61,12 +61,20 @@ class GameSessionTest {
         session.update(1, 0, true, 0.01f, null);
         assertNull(session.swordSwing());
         assertEquals(skeleton.maxHealth(), skeleton.health());
+        assertTrue(session.damageImpacts().isEmpty());
+        float impactX = skeleton.x();
+        float impactY = skeleton.y();
         session.inventory().selectItem(2);
         session.update(-1, 0, true, 0.01f, null);
         assertNotNull(session.swordSwing());
         assertTrue(skeleton.health() < skeleton.maxHealth());
         assertTrue(oppositeSide.health() < oppositeSide.maxHealth());
         assertEquals(outOfReach.maxHealth(), outOfReach.health());
+        assertEquals(Set.of(skeleton, oppositeSide), session.damageImpacts().keySet());
+        var impact = session.damageImpacts().get(skeleton);
+        assertEquals(impactX, impact.x());
+        assertEquals(impactY, impact.y());
+        assertEquals(0f, session.damageImpactAge(impact));
         int afterFirstHit = skeleton.health();
         session.update(0, 0, true, 0.01f, null);
         assertEquals(afterFirstHit, skeleton.health());
@@ -78,9 +86,13 @@ class GameSessionTest {
         assertEquals(0, skeleton.health());
         assertEquals(List.of(outOfReach), session.mobs().stream().filter(Skeleton.class::isInstance).toList());
         assertTrue(session.player().health() > 0);
+        assertTrue(session.damageImpacts().containsKey(skeleton));
+        session.update(0, 0, 0.25f);
+        session.update(0, 0, 0.25f);
+        assertFalse(session.damageImpacts().containsKey(skeleton));
     }
 
-    /** Checks skeleton damage, player state carryover, and health restoration on defeat. */
+    /** Checks player damage effects, state carryover, and health restoration on defeat. */
     @Test
     void skeletonDealsDamageAndDefeatRestoresThePlayerAtTheMapEntry() {
         var assets = combatAssets();
@@ -97,10 +109,14 @@ class GameSessionTest {
             session.update(0, 0, 0.25f);
         }
         assertTrue(player.health() < player.maxHealth());
+        var firstImpact = session.damageImpacts().get(player);
+        assertNotNull(firstImpact);
+        assertEquals(0f, session.damageImpactAge(firstImpact));
 
         var otherMap = new GameSession(100, 100);
         otherMap.carryPlayerStateFrom(session);
         assertEquals(player.health(), otherMap.player().health());
+        assertTrue(otherMap.damageImpacts().isEmpty());
         assertEquals(Player.Animation.IDLE_RIGHT, assertInstanceOf(Player.class, otherMap.player()).animation());
 
         for (int i = 0; i < 40 && player.health() < player.maxHealth(); i++) {
@@ -109,8 +125,41 @@ class GameSessionTest {
         assertEquals(player.maxHealth(), player.health());
         assertEquals(entry.x(), player.x());
         assertEquals(entry.y(), player.y());
+        var lethalImpact = session.damageImpacts().get(player);
+        assertNotNull(lethalImpact);
+        assertTrue(lethalImpact.time() > firstImpact.time());
+        assertTrue(lethalImpact.x() > player.x());
         assertEquals(spawn.x(), skeleton.x());
         assertEquals(skeleton.maxHealth(), skeleton.health());
+    }
+
+    /** Checks that non-hostile mobs can report independent impacts during a parallel simulation step. */
+    @Test
+    void recordsDamageFromAnyMobDuringParallelUpdates() {
+        var session = new GameSession(20, 20);
+        class DamagedMob extends Mob {
+            /** Places a test actor at the given tile. */
+            DamagedMob(float x) {
+                super(x, 3);
+            }
+
+            /** Takes damage during the actor's own simulation step. */
+            @Override
+            protected void onSimulationStep(float seconds) {
+                takeDamage(1);
+            }
+        }
+        var first = new DamagedMob(4);
+        var second = new DamagedMob(5);
+        session.addIndependentMob(first);
+        session.addIndependentMob(second);
+        try (var workers = new ForkJoinPool(2)) {
+            session.update(0, 0, 0.01f, workers);
+        }
+        var impacts = session.damageImpacts();
+        assertEquals(Set.of(first, second), impacts.keySet());
+        assertEquals(first.x(), impacts.get(first).x());
+        assertEquals(second.x(), impacts.get(second).x());
     }
 
     /** Verifies that the starting necklace honors the drop permission loaded from its definition. */

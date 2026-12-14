@@ -221,7 +221,9 @@ public final class GameAssets {
                             map.mazeSkeletonTexture(),
                             puzzle,
                             map.completionTeleport(),
-                            map.showMinimap()));
+                            map.showMinimap(),
+                            map.pacman(),
+                            map.dove()));
         });
         return new GameAssets(
                 activeMapId,
@@ -348,7 +350,8 @@ public final class GameAssets {
     /**
      * Returns the selected map's mob artwork paths by texture key.
      *
-     * <p>Starts with the optional directional player artwork, then adds the base player and cat artwork and the map's skeleton artwork if present.
+     * <p>Starts with the optional directional player artwork, then adds the base player and cat artwork and the map's skeleton artwork and Dove
+     * artwork if present.
      */
     public Map<String, Path> mobTextures() {
         var textures = new HashMap<>(catalog.playerAnimationTextures());
@@ -362,7 +365,15 @@ public final class GameAssets {
         } else if (definition.skeleton() != null) {
             textures.put("skeleton", definition.skeleton().texture());
         }
+        if (definition.dove() != null) {
+            textures.put("dove", definition.dove().texture());
+        }
         return Map.copyOf(textures);
+    }
+
+    /** Returns the selected map’s optional Dove spawn in O(1) average and worst-case time and space. */
+    public DoveSpawn doveSpawn() {
+        return selection.definition().dove();
     }
 
     /** Returns the selected map's skeleton definition, or {@code null} when absent. */
@@ -472,6 +483,9 @@ public final class GameAssets {
     public int hashCode() {
         return 31 * catalog.hashCode() + selection.id().hashCode();
     }
+
+    /** Associates Dove’s spawn tile with idle artwork and story text. */
+    public record DoveSpawn(MapTeleport.Tile tile, Path texture, String story) {}
 
     /** Associates a skeleton spawn tile with its sprite sheet. */
     public record SkeletonSpawn(MapTeleport.Tile tile, Path texture) {}
@@ -792,7 +806,45 @@ public final class GameAssets {
             TreeMazePuzzle mazePuzzle,
             MapTeleport completionTeleport,
             boolean showMinimap,
-            PacmanRun.Rules pacman) {
+            PacmanRun.Rules pacman,
+            DoveSpawn dove) {
+        /**
+         * Creates a map without Dove.
+         *
+         * <p>Time: O(n) average and O(n²) worst case for n tuning, teleport, and patrol entries.<br>
+         * Space: O(n) average and worst case for the copies.
+         */
+        public MapDefinition(
+                Path path,
+                boolean spawnCat,
+                int spawnAreaSize,
+                Map<Setting, Integer> tuning,
+                List<MapTeleport> teleports,
+                SkeletonSpawn skeleton,
+                List<List<Waypoint>> catPatrols,
+                PlayerSpawn playerSpawn,
+                Path mazeSkeletonTexture,
+                TreeMazePuzzle mazePuzzle,
+                MapTeleport completionTeleport,
+                boolean showMinimap,
+                PacmanRun.Rules pacman) {
+            this(
+                    path,
+                    spawnCat,
+                    spawnAreaSize,
+                    tuning,
+                    teleports,
+                    skeleton,
+                    catPatrols,
+                    playerSpawn,
+                    mazeSkeletonTexture,
+                    mazePuzzle,
+                    completionTeleport,
+                    showMinimap,
+                    pacman,
+                    null);
+        }
+
         /** Creates a map without timed maze rules in O(n) time and space for n authored entries, plus hash collision costs. */
         public MapDefinition(
                 Path path,
@@ -1007,11 +1059,18 @@ public final class GameAssets {
                     throw map.invalid("completionTeleport", "requires a tree-maze generator");
                 }
                 var config = map.fields.containsKey("config") ? map.reference(root, "config", null) : null;
-                var details = config == null ? null : new Config(config, Set.of("teleports", "skeleton", "catPatrols", "pacman"), Map.of(), Map.of());
+                var details =
+                        config == null
+                                ? null
+                                : new Config(config, Set.of("teleports", "skeleton", "catPatrols", "pacman", "dove"), Map.of(), Map.of());
                 var skeleton = details == null ? null : loadSkeleton(root, details);
                 var tmx = map.reference(root, "tmx", null);
                 if (skeleton != null) {
                     validatePosition(bounds, tmx, skeleton.tile().x(), skeleton.tile().y());
+                }
+                var dove = details == null ? null : loadDove(root, details);
+                if (dove != null) {
+                    validatePosition(bounds, tmx, dove.tile().x(), dove.tile().y());
                 }
                 PlayerSpawn playerSpawn = null;
                 var spawn = map.fields.get("playerSpawn");
@@ -1037,7 +1096,8 @@ public final class GameAssets {
                                 null,
                                 null,
                                 showMinimap,
-                                details == null ? null : loadPacman(root, details, tmx, bounds)));
+                                details == null ? null : loadPacman(root, details, tmx, bounds),
+                                dove));
             }
         }
         for (var entry : maps.entrySet()) {
@@ -1136,6 +1196,24 @@ public final class GameAssets {
         }
         var config = new Config(map.location + ": skeleton", entry, Set.of("x", "y", "texture"), Map.of(), Map.of());
         return new SkeletonSpawn(new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y")), config.reference(root, "texture", null));
+    }
+
+    /**
+     * Reads Dove’s optional map position, asset reference, and story.
+     *
+     * <p>Time: O(n) average and worst case for n authored characters, plus asset reference validation.<br>
+     * Space: O(n) average and worst case for normalized paths and configuration input.
+     */
+    private static DoveSpawn loadDove(Path root, Config map) {
+        var entry = map.fields.get("dove");
+        if (entry == null) {
+            return null;
+        }
+        var config = new Config(map.location + ": dove", entry, Set.of("x", "y", "texture", "story"), Map.of(), Map.of());
+        return new DoveSpawn(
+                new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y")),
+                config.reference(root, "texture", null),
+                config.string("story", null));
     }
 
     /** Reads the optional Pacman rules. */

@@ -12,6 +12,7 @@ import static org.AngelosAura.app.GameTuning.Setting.CAMERA_ZOOM_PERCENT;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import org.AngelosAura.app.GameTuning;
 
@@ -25,6 +26,8 @@ public final class WorldCamera {
     private static final float TILE_CENTER_OFFSET = 0f;
     private static final float MILLIS_PER_SECOND = 1000f;
     private static final float PERCENT_PER_WHOLE = 100f;
+    private static final float DAMAGE_SHAKE_SECONDS = 0.16f;
+    private static final float DAMAGE_SHAKE_TILES = 0.12f;
 
     private final OrthographicCamera camera;
     private final int mapColumns;
@@ -34,6 +37,7 @@ public final class WorldCamera {
     private final Vector2 followTarget;
     private double screenAspectRatio;
     private float followProgress = 1f;
+    private float damageShakeAge = Float.POSITIVE_INFINITY;
 
     /** Creates a bounded camera with the built-in follow settings. */
     public WorldCamera(float targetX, float targetY, int mapColumns, int mapRows) {
@@ -136,10 +140,29 @@ public final class WorldCamera {
         return camera;
     }
 
-    /** Copies the follow center into the render camera, optionally rounding to source-pixel steps. */
+    /** Sets the age of the last player hit for the render-only camera shake. */
+    public void setDamageShakeAge(float seconds) {
+        damageShakeAge = seconds;
+    }
+
+    /**
+     * Copies the follow center into the render camera, adding a brief damage offset before pixel snapping.
+     *
+     * <p>Two oscillations decay linearly over the shake duration. The follow position stays independent of the oscillation.
+     *
+     * <p>Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
     void positionForRender(int tileSize) {
         float x = centerX();
         float y = centerY();
+        if (damageShakeAge < DAMAGE_SHAKE_SECONDS) {
+            float progress = damageShakeAge / DAMAGE_SHAKE_SECONDS;
+            float phase = progress * 2f * MathUtils.PI2;
+            float amplitude = DAMAGE_SHAKE_TILES * (1f - progress);
+            x += amplitude * MathUtils.cos(phase);
+            y += 0.6f * amplitude * MathUtils.sin(phase);
+        }
         if (tuning.get(CAMERA_PIXEL_SNAP) != 0) {
             x = snap(x, tileSize);
             y = snap(y, tileSize);

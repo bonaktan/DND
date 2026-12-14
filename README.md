@@ -36,7 +36,7 @@ Hold the Route Guide from the tree maze exit shop to show a route to a remaining
 
 Walk up to a numbered door and press **E** to read its scroll. One door has a standalone arithmetic clue. Every other clue uses answers from one or two other doors, so reuse passwords you've already solved. Use the scroll arrows to turn the six tumblers, or select one with **Up/Down** and turn it with **Left/Right**. Press **Enter** to unlock the door. Press **Esc** to close the scroll. The clues and unlocked doors persist when you save the run.
 
-Hold **Pen and Paper** or the **Calculator** to open its popup, including while reading a scroll. Click another inventory slot to switch items. Press **Esc** to close the popup, then press **Tab** to reopen the notes or **C** to reopen the calculator while holding the corresponding item.
+Open a scroll to see your purchased **Pen and Paper** below it on the left and your **Calculator** on the right. Click a tool to type into it, or press **Tab** for notes and **C** for the calculator from the scroll. Click the scroll or press **Esc** to return to the tumblers. Away from a door, select either tool in the inventory to open it.
 
 The **Calculator** costs **10 XP** in the shop after Pacman. Type two whole numbers with **+**, **-**, **\***, or **/**, then press **Enter** to calculate. Press **Delete** to clear.
 

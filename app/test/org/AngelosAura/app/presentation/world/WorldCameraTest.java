@@ -16,6 +16,31 @@ import org.junit.jupiter.api.Test;
 
 /** Verifies viewport sizing, edge clamping, follow behavior, and live camera tuning. */
 class WorldCameraTest {
+    /** Checks that a damage shake decays without changing the camera's follow center. */
+    @Test
+    void damageShakeOffsetsOnlyTheRenderedCenter() {
+        var tuning = new GameTuning(Map.of(CAMERA_PIXEL_SNAP, 0));
+        var camera = new WorldCamera(50f, 50f, 100, 100, tuning);
+        float centerX = camera.centerX();
+        float centerY = camera.centerY();
+
+        camera.setDamageShakeAge(0f);
+        camera.positionForRender(32);
+        float initialOffset = Math.abs(camera.x() - centerX);
+        assertTrue(initialOffset > 0f && initialOffset < 0.25f);
+
+        camera.setDamageShakeAge(0.08f);
+        camera.positionForRender(32);
+        assertTrue(Math.abs(camera.x() - centerX) < initialOffset);
+        assertEquals(centerX, camera.centerX());
+        assertEquals(centerY, camera.centerY());
+
+        camera.setDamageShakeAge(0.2f);
+        camera.positionForRender(32);
+        assertEquals(centerX, camera.x());
+        assertEquals(centerY, camera.y());
+    }
+
     /** Checks that the camera eases toward a far-edge landing and respects viewport padding in constant time and space. */
     @Test
     void easesAcrossTheMapWhenTheFollowTargetWarps() {
