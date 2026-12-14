@@ -1,114 +1,339 @@
 # Data structures and algorithms
 
-AI was used to draft this guide.
+**Use of AI Declaration**: AI was **used** to draft this guide.
 
-The rubric assigns **25%** to the application of DSA concepts. Its highest band calls for **eight or more topics used correctly and meaningfully**. In the defense, be ready to explain the problem each topic solves, how the implementation works, and why it fits the problem. The lower bands describe six to seven topics with good justification, four to five correctly applied topics, and two to three topics with limited depth. The topic list gives examples, so an implementation does not need to include every item to reach the top band.
+The rubric assigns **25%** to the application of DSA concepts. Its highest band calls for **eight or more topics used correctly and meaningfully**. The lower bands describe six to seven topics with good justification, four to five correctly applied topics, and two to three topics with limited depth.
+
+For an eight-topic defense, show [arrays](#arrays-and-bit-sets), [hashing](#hash-maps-and-ordered-hash-collections), [sorting](#sorting-and-merging), [AVL trees](#avl-binary-search-tree), [breadth-first search](#breadth-first-search), [Dijkstra](#dijkstra-a-and-greedy-best-first-search), [dynamic programming](#bottom-up-password-tabulation), and [greedy formatting](#greedy-roman-numeral-formatting). [Prim's rover patrol](#prims-minimum-spanning-tree-and-rover-patrol) provides another example. Explain how the queue gives BFS its visit order and how the heap gives Dijkstra its priority order.
 
 ## Rubric coverage
 
+The topic list gives examples. For each one you show, explain the problem it solves, how the implementation works, and why it fits.
+
 | Topic on the rubric | Where to explain it in DND |
 | --- | --- |
-| Arrays | [Inventory slots and flattened tile indices](#arrays) |
-| Linked lists | [libGDX JSON siblings and ordered map definitions](#linked-lists-and-stacks) |
+| Arrays | [Inventory slots and flattened tile indices](#arrays-and-bit-sets) |
+| Linked lists | [libGDX JSON siblings](#linked-lists-and-stacks) and [ordered map definitions](#hash-maps-and-ordered-hash-collections) |
 | Stacks | [libGDX parser stack and the Java call stack in the maze](#linked-lists-and-stacks) |
-| Queues | [Pacman reachability and the route frontier](#queues-bfs-and-dfs) |
-| Recursion | [Maze insertion, traversal, and save reconstruction](#recursion) |
-| Searching | [Inventory linear search and binary search tree navigation](#searching) |
-| Sorting | [Back-to-front rendering and timing percentiles](#sorting) |
-| Hashing | [Configuration lookup and map-session reuse](#hashing) |
-| Trees | [Generated AVL maze](#trees) |
-| Heaps | [Priority queues for mob routes](#heaps-and-weighted-search) |
+| Queues | [Pacman reachability and the route frontier](#fifo-queues) |
+| Recursion | [Maze insertion](#avl-insertion-and-binary-search-tree-lookup) and [traversal and save reconstruction](#depth-first-traversal-and-preorder-reconstruction) |
+| Searching | [Inventory linear search](#linear-search-and-nearest-placement) and [binary search tree navigation](#avl-insertion-and-binary-search-tree-lookup) |
+| Sorting | [Back-to-front rendering and timing percentiles](#sorting-and-merging) |
+| Hashing | [Configuration lookup and map-session reuse](#hash-maps-and-ordered-hash-collections) |
+| Trees | [Generated AVL maze](#avl-binary-search-tree) |
+| Heaps | [Priority queues for mob routes](#min-heaps) |
 | Graphs | [Movement grids and puzzle dependencies](#graphs) |
-| BFS / DFS | [Reachable tiles and depth-first maze traversal](#queues-bfs-and-dfs) |
-| Dijkstra | [Shortest weighted mob detours](#heaps-and-weighted-search) |
-| MST (Prim / Kruskal) | [Prim on Pacman rover checkpoints](#minimum-spanning-trees) |
-| Dynamic programming | [Password tabulation and Bellman–Ford relaxation](#dynamic-programming) |
-| Greedy algorithms | [Greedy best-first pursuit and Roman numeral formatting](#greedy-algorithms) |
+| BFS / DFS | [Reachable tiles](#breadth-first-search) and [depth-first maze traversal](#depth-first-traversal-and-preorder-reconstruction) |
+| Dijkstra | [Shortest weighted mob detours](#dijkstra-a-and-greedy-best-first-search) |
+| MST (Prim / Kruskal) | [Prim on Pacman rover checkpoints](#prims-minimum-spanning-tree-and-rover-patrol) |
+| Dynamic programming | [Password tabulation](#bottom-up-password-tabulation) and [Bellman–Ford relaxation](#bellmanford-for-the-route-guide) |
+| Greedy algorithms | [Greedy best-first pursuit](#dijkstra-a-and-greedy-best-first-search) and [Roman numeral formatting](#greedy-roman-numeral-formatting) |
 
-For a defense with eight distinct topics, cover arrays, hashing, sorting, AVL trees, BFS/DFS, Dijkstra, dynamic programming, and greedy algorithms. The rover patrol offers an additional Prim demonstration. Each has a separate behavior to show. Explain the queue as part of BFS and the heap as part of Dijkstra to make the relationship between the structures and algorithms clear.
+### Additional applications
 
-## Arrays
+These examples are also implemented in DND and go beyond the examples named in the table.
 
-**Application.** `Inventory` stores eight slots in an `Item[]`. UI slot `s` addresses `items[s - 1]`, and an empty slot contains `null`. Slot numbers remain stable when items are dropped. The navigation code also flattens a tile’s coordinates to `y * columns + x`. It uses that index to read and update arrays of distances and predecessors. A bounded grid or fixed set of slots gives every entry a predictable index. [Inventory](../app/src/org/AngelosAura/app/game/Inventory.java) · [Navigation](../app/src/org/AngelosAura/app/game/Navigation.java)
+| Topic | Where to explain it in DND |
+| --- | --- |
+| Bit sets | [Reachability, collected orbs, and key flags](#arrays-and-bit-sets) |
+| Rolling window | [FIFO expiry and a running sum for frame timings](#fifo-queues) |
+| Spatial indexing | [Terrain rectangle buckets](#spatial-buckets) |
+| Nearest open position | [Placement by minimum squared distance](#linear-search-and-nearest-placement) |
+| A* | [Weighted mob detours guided by Euclidean distance](#dijkstra-a-and-greedy-best-first-search) |
+| Reservoir sampling | [Uniform fallback for an unreachable destination](#reservoir-sampling-for-unreachable-destinations) |
+| Sampling without replacement and shuffling | [Unique maze keys and randomized door dependency order](#sampling-without-replacement-and-shuffling) |
+| Swept collision detection | [Earliest terrain contact and sliding](#swept-collision-detection) |
 
-**Cost.** Access or replacement at a known index takes O(1). Scanning `s` inventory slots takes O(s), with `s = 8` in the game. A full grid array occupies O(V) for V tiles.
+## Data structures used
 
-## Linked lists and stacks
+### Arrays and bit sets
 
-**Linked lists.** libGDX represents the children of a parsed JSON object or array as linked siblings. Its `JsonValue` nodes expose `next` and `prev`. The project’s `Config` constructor iterates those siblings once before looking up fields by name. The map-definition registry also uses Java’s `LinkedHashMap` to carry authored insertion order into available-map listings. Advancing one sibling takes O(1), and a complete traversal over k siblings takes O(k). These examples use library-provided structures. [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [GameAssets tests](../app/test/org/AngelosAura/app/content/GameAssetsTest.java)
+- **Inventory slots.** An `Item[]` holds eight numbered slots. All UI actions use the same offset, `slot - 1`, and a drop leaves a `null` entry so the other slot numbers stay stable. A fixed array matches the fixed set of hotkeys. Access and replacement take O(1), a full scan takes O(s), and storage is O(s) for s slots. [`Inventory.itemAt`](../app/src/org/AngelosAura/app/game/Inventory.java#L67)
+- **Tile and door indices.** Navigation flattens coordinates to `y * columns + x` and uses that index in distance and predecessor arrays. Pacman uses the same indexing for reachable cells, collected orbs, and key flags in `BitSet` fields. Door answers also have a direct index, `doorNumber - 1`, independent of generation order. Dense integer IDs give O(1) indexed access without a lookup table. Grid arrays take O(V) entries for V tiles, bit sets pack V flags into O(V) bits, and door answers take O(d) entries for d doors. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanRun` grid fields](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L106) · [`MemoizationPuzzle.addDoor`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L198)
 
-**Stacks.** The libGDX JSON reader pushes an object or array when it opens. When the container closes, the reader pops it and peeks at the enclosing container. Last-in, first-out order matches nested delimiters. Push on the backing growable array is amortized O(1), pop and peek are O(1), and the active stack uses O(h) entries for nesting depth h. The maze’s recursive calls likewise keep pending work on the Java call stack. An inventory item stack represents a quantity in one slot. [GameAssets parser entry point](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [Maze save traversal](../app/src/org/AngelosAura/app/runtime/SaveStore.java)
+### Linked lists and stacks
 
-## Queues, BFS, and DFS
+- **Linked siblings.** libGDX's `JsonValue` connects children through `next` and `prev`. `Config` walks those links once before indexing fields by name. The sibling list fits a sequential pass over an object's children. Following a link takes O(1) and traversing k siblings takes O(k) time with O(1) traversal state and O(k) stored nodes. [`GameAssets.Config` constructor](../app/src/org/AngelosAura/app/game/content/GameAssets.java#L1292) · [GameAssets tests](../app/test/org/AngelosAura/app/content/GameAssetsTest.java)
+- **Stacks.** The libGDX JSON reader tracks opened objects and arrays in nesting order. The last container opened is the first one closed, and the top of the stack identifies the container receiving the next value. The Java call stack serves the same last-in, first-out role for pending tree visits and AVL insertion. The parser's growable array takes amortized O(1) per push, O(1) per pop or peek, and O(h) space at nesting depth h. An inventory item stack represents a quantity in one slot. Tree recursion uses O(h) frames for height h. [`GameAssets.Config` parser entry point](../app/src/org/AngelosAura/app/game/content/GameAssets.java#L1324) · [`TreeMazePuzzle.insert`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L173) · [`SaveStore.writeNode`](../app/src/org/AngelosAura/app/runtime/SaveStore.java#L238)
 
-**FIFO queue and breadth-first search.** Pacman’s `reachableCells` starts with the collision-free tile origins adjacent to the spawn. It keeps integer tile IDs in an array with separate read and write indices. Each iteration removes the oldest origin, checks its legal neighbors, marks each new origin when enqueueing it, and advances the write index. Marking on enqueue prevents duplicate work. Once the queue empties, the marked tiles form the reachable region. The same traversal with the gate closed limits where carried keys can respawn after defeat. `Navigation` also uses an `ArrayDeque` for BFS pursuit. [PacmanRun](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java) · [Navigation](../app/src/org/AngelosAura/app/game/Navigation.java) · [Pacman tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java)
+### FIFO queues
 
-**Depth-first search.** `TreeMazePuzzle.collectAtDepth` explores the left subtree before the right and stops descending when it reaches the requested depth. It supplies the candidates for the target room. Saving the maze uses a second DFS, preorder traversal, which writes a node before its children and writes a null marker for missing children. The loader reads that order to recover the shape of the original tree. [TreeMazePuzzle](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java) · [SaveStore](../app/src/org/AngelosAura/app/runtime/SaveStore.java)
+- **Search frontiers.** Pacman reachability appends tile IDs to an integer array and reads them with a separate cursor. Each tile enters at most once, so a capacity of V covers the whole search with O(1) operations and O(V) space. Mob BFS uses a growable `ArrayDeque` with amortized O(1) enqueue, O(1) dequeue, and O(V) space. Both preserve discovery order, so the search finishes one layer of grid moves before the next. [`PacmanRun.reachableCells`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L185) · [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197)
+- **Timing window.** Two synchronized libGDX `LongQueue` instances hold completion times and durations. The earliest sample is at the front, so expiry removes old samples without searching the entire window. Recording and eviction also update the running sum, so a timing snapshot can compute the mean in O(1). Each sample enters and leaves once, giving amortized O(1) work per recording and O(n) peak storage. A single recording can take O(n) when many samples expire or the buffers grow. [`TimingWindow.record`](../app/src/org/AngelosAura/app/runtime/TimingWindow.java#L26)
 
-**Cost.** BFS takes O(V + E) time for V vertices and E candidate edges, plus collision checks, and O(V) space. Each tile has at most eight neighboring candidates, so the grid traversal is linear in map size. The tree traversals take O(n) time for n visited nodes and O(h) call-stack space for tree height h, plus the collected values or saved output. For the BFS chaser, FIFO expands by grid moves. Minimum move count and minimum travel distance can differ because diagonal moves cover more ground.
+### Hash maps and ordered hash collections
 
-## Recursion
+- **Lookups by ID.** `GameAssets.Config` indexes fields by name and uses `putIfAbsent` to detect duplicates. `GameApplication` caches room sessions by map ID so revisits recover simulation state, and `Navigation` caches patrol legs by footprint and endpoint pair. Hashing fits IDs and compound keys that have no natural array position. For k entries and bounded keys, lookup is expected O(1), with O(k) as a conservative worst-case bound. Storage for the entries is O(k), in addition to the referenced sessions or routes. Indexing k config fields takes expected O(k), with a conservative O(k²) hash bound. [`GameAssets.Config` constructor](../app/src/org/AngelosAura/app/game/content/GameAssets.java#L1292) · [`GameApplication` session lookup](../app/src/org/AngelosAura/app/runtime/GameApplication.java#L169) · [`Navigation.patrolLeg`](../app/src/org/AngelosAura/app/game/Navigation.java#L58)
+- **Authored order.** The map catalog uses `LinkedHashMap` to preserve authored insertion order in available-map listings while supporting lookup by ID. Patrol setup uses `LinkedHashSet` to collapse duplicate checkpoints while retaining the first point as home. These collections combine hash membership with an insertion-order list. They store O(k) entries, support expected O(1) lookup, and walk the entries in O(k) time. [`GameAssets.Catalog`](../app/src/org/AngelosAura/app/game/content/GameAssets.java#L53) · [Available-map listing](../app/src/org/AngelosAura/app/game/content/GameAssets.java#L160) · [`Navigation.minimumSpanningPatrol`](../app/src/org/AngelosAura/app/game/Navigation.java#L74)
 
-AVL insertion recurses into exactly one child according to the inserted key. The null-child case creates a leaf. As calls return, each parent is rebuilt, its height is recomputed, and any required rotation restores balance. This structure lets each call handle one subtree with the same invariant. Loading follows the recursive shape of the preorder save and validates each node against bounds inherited from its ancestors. Each AVL insertion takes O(log n) time and call-stack space for n nodes. Loading takes O(n) time and O(h) call-stack space, plus O(n) for the rebuilt tree. [TreeMazePuzzle](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java) · [Save round-trip tests](../app/test/org/AngelosAura/app/runtime/SaveStoreTest.java)
+### Min-heaps
 
-## Searching
+A Java `PriorityQueue` stores the pending origins for Dijkstra, A*, and greedy best-first search. Each mode supplies its own comparator so the lowest-priority value comes out first. The heap avoids scanning the whole frontier every time an origin is selected. Reading the minimum takes O(1), restoring heap order after insertion or removal takes O(log q) for q queued entries, and the heap uses O(q) space. An insertion that grows the backing array can also copy O(q) entries. [`Navigation.findRoute` frontier selection](../app/src/org/AngelosAura/app/game/Navigation.java#L213)
 
-- **Linear search.** Adding inventory items scans the slots for the same item instance while remembering the first empty slot. Finding a gap does not end the scan because the instance may already be stored in a later slot. The scan handles the inventory’s small fixed capacity in O(s) time and O(1) extra space for s slots. [Inventory](../app/src/org/AngelosAura/app/game/Inventory.java)
-- **Binary search tree lookup.** At a maze sign, compare the target with the current value. A smaller target belongs in the left subtree, a larger target belongs in the right subtree, and equality finishes the search. The room’s signs map left to the upper path and right to the lower path. Each comparison eliminates the opposite subtree. The generated AVL tree keeps the path length O(log n) for n nodes. [TreeMazePuzzle](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java) · [Tree maze geometry](../app/src/org/AngelosAura/app/game/map/tree/TreeMaze.java)
+### AVL binary search tree
 
-## Sorting
+Each maze node holds a key, two child references, and a cached height. Smaller keys lie in the left subtree and larger keys in the right. The children map directly to the room's two choices, and the balance bound keeps even an unlucky insertion order from creating a long chain of rooms. Cached heights let insertion check a node's balance in O(1). The tree stores O(n) nodes and its O(log n) height bounds the insertion and search paths. [`TreeMazePuzzle.Node`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L22) · [`TreeMazePuzzle.section`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L126)
 
-The world renderer sorts visible actors by descending Y and merges them with sorted scenery layers. Drawing objects in this order allows foreground scenery to overlap actors correctly. At equal depth the scenery draws first. Sorting v actors uses O(v log v) worst-case time, followed by an O(v + l) merge for l visible scenery layers. The ordering and sort buffers use O(v) auxiliary space, apart from scenery already collected by the map renderer. [WorldRenderer](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java) · [MapRenderer](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java)
+### Graphs
 
-`TimingWindow` gives a second application. It sorts a copy of the live durations and calculates a nearest-rank percentile by reading the corresponding array index. It leaves the queue in timestamp order for eviction. For n retained samples, the sort costs O(n log n) time and uses O(n) space for the copy. [TimingWindow](../app/src/org/AngelosAura/app/runtime/TimingWindow.java) · [Percentile tests](../app/test/org/AngelosAura/app/runtime/TimingWindowTest.java)
+- **Movement graph.** Vertices are integer sprite origins, and each edge clears a collision sweep with the actor's footprint. Mob navigation generates up to eight neighbors on demand so it can use the current footprint without storing a separate adjacency list. The Route Guide builds up to four directed edges per tile once per refresh because repeated passes reuse the same collision and risk scores. This gives O(V) search storage with generated neighbors or O(V + E) storage including the guide's explicit E edges, where E ≤ 4V for the guide. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanRun.guideEdges`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L408)
+- **Door dependency graph.** A prerequisite door points to a dependent door through a reference in the dependent clue. Each clue has up to two references and can refer only to doors already generated. This makes the graph acyclic and gives the generator a dependency order up front. The clues store O(d) vertices and edges for d doors. [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L129)
+- **Rover checkpoint graph.** Each vertex is an authored checkpoint. The weight of a candidate connection is its collision-free route length. Prim keeps one best weight and parent per checkpoint and measures edges as needed, avoiding a full matrix of routes. The selected edges are stored as child lists with O(k) total tree state for k checkpoints, plus one temporary route search. [`Navigation.minimumSpanningPatrol`](../app/src/org/AngelosAura/app/game/Navigation.java#L74)
 
-## Hashing
+### Spatial buckets
 
-`GameAssets.Config` indexes configuration fields in a hash map. A call to `putIfAbsent` detects a duplicate name during that scan. Later callers query a field by its name. `GameApplication` also maps room IDs to existing sessions so a revisit can recover the corresponding simulation state. Hash maps fit these lookups because the keys are identifiers with no relationship to a numeric array position. A lookup takes expected O(1) with well-distributed keys, and storing k entries takes O(k) space. The initial field scan takes expected O(k) for k fields with bounded key lengths. [GameAssets](../app/src/org/AngelosAura/app/game/content/GameAssets.java) · [GameApplication](../app/src/org/AngelosAura/app/runtime/GameApplication.java)
+Collision detection hashes four-tile bucket coordinates to arrays of rectangle IDs. A local query can inspect nearby candidates instead of visiting the full terrain list. Oversized rectangles have a separate list, which keeps each rectangle's bucket memberships bounded. The index uses O(b) space for b rectangles. A single bucket lookup takes expected O(1) plus the candidate scan. Multi-bucket queries gather, sort, and deduplicate IDs or fall back to the full list. The source gives a conservative O(b²) worst-case bound for broad-phase work and O(b) reusable scratch. [`TileCollisions.SpatialBuckets`](../app/src/org/AngelosAura/app/game/map/TileCollisions.java#L358) · [`SpatialBuckets.candidates`](../app/src/org/AngelosAura/app/game/map/TileCollisions.java#L413)
 
-## Trees
+## Algorithms used
 
-The tree maze is a **binary search tree with AVL balancing**. Every node stores a key, two child links, and cached height. Left descendants have smaller keys and right descendants have larger keys. Balance uses left height minus right height. If insertion leaves a node outside the range −1 to 1, the generator rotates the subtree, sometimes first rotating its child. Rotations preserve the in-order sequence and reduce the height difference. For example, inserting 30, 20, and 10 calls for a right rotation, leaving 20 above 10 and 30. The tree uses O(n) space for n nodes. The height bound makes lookups and insertions O(log n). [TreeMazePuzzle](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java) · [AVL and target-depth tests](../app/test/org/AngelosAura/app/game/map/tree/TreeMazePuzzleTest.java)
+For grid searches, **V** is the number of tile origins and **E** is the number of candidate edges unless the section specifies otherwise. The grid has bounded degree, so E = O(V). Collision and visibility queries are counted separately where their cost depends on the terrain index.
 
-## Graphs
+### Linear search and nearest placement
 
-- **Movement graph.** A vertex is an integer sprite origin. An edge is a move between neighboring origins that clears a collision sweep with the actor’s footprint. `Navigation` generates up to eight neighbors on demand, keeping O(V) search space on the grid. Pacman’s Route Guide uses cardinal movement and builds directed edges once per refresh so each relaxation pass can reuse the collision and risk scores. [Navigation](../app/src/org/AngelosAura/app/game/Navigation.java) · [PacmanRun](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java)
-- **Door dependency graph.** A door is a vertex, and a referenced password is a prerequisite. An edge from prerequisite to dependent always points forward in the shuffled generation order. Each door has at most two prerequisites, and the resulting directed acyclic graph has O(d) vertices and edges for d doors. The order ensures the generator can compute each password as it creates the clue. [MemoizationPuzzle](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java)
+Inventory pickup scans all slots for an existing stack of the identical item instance and remembers the first empty slot for a new stack. It keeps scanning after a gap because the matching stack may be farther along. Placement uses a related scan when the requested origin is blocked. It keeps the open origin with the smallest squared distance to the request, avoiding square roots and storing one candidate. [`Inventory.addItem`](../app/src/org/AngelosAura/app/game/Inventory.java#L85) · [`GameSession.nearestOpenPosition`](../app/src/org/AngelosAura/app/game/GameSession.java#L628)
 
-## Heaps and weighted search
+```mermaid
+flowchart TD
+    A["Start with no candidate"] --> B["Read the next slot or tile"]
+    B --> C["Keep the first free slot or the closest open tile"]
+    C --> D{"Found a matching inventory stack, or finished scanning?"}
+    D -- No --> B
+    D -- Yes --> E["Use the match or remembered candidate, or report failure"]
+```
 
-When a straight path is blocked, mob routing keeps candidate tiles in a Java `PriorityQueue`, which is a min-heap under the supplied comparator. Push and remove take O(log q) for q queued entries. The heap supports the order the next algorithm needs while keeping the whole frontier available.
+**Time.** Pickup visits up to s slots in O(s), with s fixed at eight. Placement checks up to V origins in O(V) scan time plus at most V collision queries. **Space.** Both use O(1) local state, plus collision-query scratch for placement.
 
-| Mob search | Frontier priority | What to explain |
+### Sorting and merging
+
+The renderer sorts visible actors by descending Y so closer objects can overlap farther ones. It merges that order with already sorted scenery and draws scenery first on a tie. The timing window sorts a copy of durations because percentile ranks need value order while expiry still needs timestamp order. The percentile uses the rounded-up rank and reads one array element. [`WorldRenderer.renderScene`](../app/src/org/AngelosAura/app/presentation/world/WorldRenderer.java#L156) · [`TimingWindow.statistics`](../app/src/org/AngelosAura/app/runtime/TimingWindow.java#L48) · [`TimingWindow.percentile`](../app/src/org/AngelosAura/app/runtime/TimingWindow.java#L68) · [`MapRenderer.visibleDepthLayers`](../app/src/org/AngelosAura/app/presentation/map/MapRenderer.java#L270) · [Percentile tests](../app/test/org/AngelosAura/app/runtime/TimingWindowTest.java)
+
+```mermaid
+flowchart TD
+    A["Choose data to order"] --> B["Collect visible actors"]
+    A --> C["Copy live durations"]
+    B --> D["Sort actors by descending Y"]
+    D --> E["Merge by Y with ordered scenery and draw"]
+    C --> F["Sort durations by value"]
+    F --> G["Read the 95th and 99th percentile ranks"]
+```
+
+**Time.** For n scene entries visited, v visible actors, and l visible scenery layers, collection and filtering cost O(n), actor sorting costs O(v log v) worst case, and the merge costs O(v + l), plus drawing. A timing snapshot copies t samples in O(t), sorts them in typically O(t log t) time, and reads ranks in O(1). The timing Javadoc uses a conservative O(t²) upper bound for the snapshot. **Space.** Actor sorting uses O(v) auxiliary space beyond the collected scenery. Timing uses O(t) for the copy and sort scratch, with the reusable array sized for peak occupancy.
+
+### Breadth-first search
+
+Pacman flood-fills from collision-free tile origins adjacent to the spawn to find where orbs may appear. With the gate closed, another flood fill limits where carried keys may respawn after defeat. The BFS chaser uses the same FIFO visit order and stores predecessors to recover a route with the fewest grid moves from the seeded origins. Diagonal moves count as one move each and cover more distance than cardinal moves. [`PacmanRun.reachableCells`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L185) · [`PacmanRun.resetKeys`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L559) · [Pacman reachability tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java) · [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197)
+
+```mermaid
+flowchart TD
+    A["Mark and enqueue legal start origins"] --> B{"Queue empty?"}
+    B -- Yes --> E["Return reachable cells or finish pursuit search"]
+    B -- No --> C["Dequeue oldest origin"]
+    C --> F{"Pursuit target reached?"}
+    F -- Yes --> G["Reconstruct the route"]
+    F -- No --> D["Mark and enqueue each legal unseen neighbor"]
+    D --> B
+```
+
+**Time.** Each origin is marked when enqueued, so the search visits at most V origins and inspects E neighbors in O(V + E) time, plus collision checks. **Space.** Marks or distances, the queue, and any predecessor array use O(V).
+
+### Dijkstra, A*, and greedy best-first search
+
+Mob pursuit first tests a direct segment and searches the movement grid when terrain blocks it. Cardinal moves cost 1 and diagonal moves cost √2. The four Pacman chasers select these three heap strategies or BFS by spawn index. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`Navigation.remainingDistance`](../app/src/org/AngelosAura/app/game/Navigation.java#L277) · [`PacmanChaser` strategies](../app/src/org/AngelosAura/app/game/map/pacman/PacmanChaser.java#L18) · [Mob pathfinding tests](../app/test/org/AngelosAura/app/game/MobPathfindingTest.java)
+
+| Algorithm | Heap priority | Problem it solves and update rule |
 | --- | --- | --- |
-| Dijkstra | Lowest traveled distance `g` | A smaller accumulated distance replaces the old distance and predecessor. When the goal is removed at its current best distance, nonnegative edge weights make that distance optimal. |
-| A* | Lowest `g + h` | Adds Euclidean distance to the target as a lower bound on the remaining travel. |
-| Greedy best-first | Lowest `h` | Expands whichever origin looks closest to the target. This can find a longer route when walls force a detour. |
-| BFS | FIFO order | Expands the frontier in layers of grid moves. |
+| Dijkstra | Smallest traveled distance `g` | Finds a shortest weighted grid detour. Relax a neighboring tile when the new cost is lower. Nonnegative weights make the goal's cost final when its current entry is popped. |
+| BFS | FIFO discovery order | Expands in layers of grid moves. See [breadth-first search](#breadth-first-search). |
+| A* | Smallest `g + h` | Finds a shortest weighted grid detour while using the goal to guide expansion. It uses the same relaxation rule with Euclidean distance `h` to the goal. Straight-line distance is a lower bound on the remaining cost and is consistent by the triangle inequality. |
+| Greedy best-first | Smallest `h` | Pursues whichever frontier origin looks closest by straight-line distance. This can guide pursuit quickly on some layouts. The first legal visit sets a tile's predecessor. A wall can make these local choices produce a longer detour. |
 
-For Dijkstra, cardinal edges cost 1 and diagonal edges cost √2. The search discards outdated heap entries, then follows predecessor indices backward to recover the route. The weighted grid detour has an O(V log V) worst-case search bound and O(V) space because each origin has a bounded number of neighbors. Collision queries add their own cost. An unobstructed direct route takes one sweep. The four Pacman chasers select these four search modes by spawn index. [Navigation](../app/src/org/AngelosAura/app/game/Navigation.java) · [PacmanChaser](../app/src/org/AngelosAura/app/game/map/pacman/PacmanChaser.java) · [Mob pathfinding tests](../app/test/org/AngelosAura/app/game/MobPathfindingTest.java)
+```mermaid
+flowchart TD
+    A{"Direct segment clear?"}
+    A -- Yes --> B["Return target waypoint"]
+    A -- No --> C["Seed legal nearby origins in the strategy's heap"]
+    C --> D{"Heap empty?"}
+    D -- Yes --> E["Use fallback if available"]
+    D -- No --> F["Pop minimum"]
+    F --> J{"Entry stale?"}
+    J -- Yes --> D
+    J -- No --> G{"Current entry is the goal?"}
+    G -- Yes --> H["Trace predecessors and reverse the path"]
+    G -- No --> I["Enqueue legal neighbors on improvement or first visit"]
+    I --> D
+    E --> H
+```
 
-## Dynamic programming
+**Time.** A clear route needs one sweep. For a detour, array setup is O(V), there are at most O(E) successful neighbor updates, and each heap insertion or removal costs O(log V) on this bounded-degree grid. The upper bound is O(V log V) with O(V) collision queries. **Space.** Distances, predecessors, heap entries (including stale entries), and the output route use O(V), plus collision-query scratch.
 
-**Password tabulation.** The Memoization puzzle uses bottom-up evaluation. The generator starts with a literal equation. Each later clue reads one or two cached answers from earlier in the shuffled order, applies its arithmetic operator, and stores the result at `answers[doorNumber - 1]`. Door numbers identify physical locations and can differ from dependency order. For example, if Door II evaluates to 18, a clue written as `[Door II] × 3` reads the stored 18 and caches 54. When multiple clues reference Door II, they reuse its result. The tabulation itself takes O(d) time and space for d doors with bounded operands. Sorting door locations during setup takes O(d log d). Validating a submitted answer takes O(1) indexed access. [MemoizationPuzzle](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java) · [Password tests](../app/test/org/AngelosAura/app/game/map/memoization/MemoizationPuzzleTest.java)
+### Reservoir sampling for unreachable destinations
 
-**Bellman–Ford.** The purchased Pacman Route Guide stores the best known signed return per tile. A relaxation adds an edge’s return to its source label and updates the destination when the candidate ranks higher. Edge return accounts for melee exposure, proximity to enemies, fresh orbs at **−1 XP each**, and walking distance. Repeated passes propagate improvements. With equal mob exposure, keys within four tiles of legal walking distance take priority over XP. A distance-first pass evaluates those keys using the same legal edges. The regular pass prioritizes the XP return after safety. Any cycle lowers the return because every cardinal step makes the distance component worse and the other components never improve it. The worst-case refresh uses O(V² + V m) time for V grid tiles and m living enemies, plus collision queries, and O(V) space. [Detailed Route Guide algorithm](02-engine.md#pacman-route-guide) · [Pacman guide tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java)
+When an unreachable target permits fallback, navigation picks one uniformly random reachable origin without collecting a separate list. After seeing the kth eligible origin, it replaces the current sample with probability 1/k. Every previous origin had probability 1/(k − 1) and survives with probability (k − 1)/k, so all k origins have probability 1/k. The start itself is excluded, and an actual goal takes priority over the sample. [`Navigation.findRoute` fallback loop](../app/src/org/AngelosAura/app/game/Navigation.java#L231)
 
-## Greedy algorithms
+```mermaid
+flowchart TD
+    A["Visit an eligible origin with fallback enabled"] --> B["Increment count k"]
+    B --> C{"Random draw from 0 through k minus 1 equals 0?"}
+    C -- Yes --> D["Replace the saved fallback"]
+    C -- No --> E["Keep the saved fallback"]
+    D --> F["Continue searching for the target"]
+    E --> F
+```
 
-The greedy best-first chaser makes a local choice at each expansion. It picks the queued tile with the smallest straight-line distance to its target, independent of how far it has already traveled. The heuristic guides pursuit toward a target quickly on some layouts. Walls can make the locally attractive choice lead to a longer detour. Dijkstra’s accumulated distance gives the defense a concrete comparison. [Navigation](../app/src/org/AngelosAura/app/game/Navigation.java) · [PacmanChaser](../app/src/org/AngelosAura/app/game/map/pacman/PacmanChaser.java)
+**Time.** O(r) expected additional work for r eligible origins, with one bounded random draw per origin. **Space.** O(1) additional space for the count and chosen index. Path reconstruction still uses the search's predecessor array.
 
-Door labels offer another example. `romanNumber` consumes the largest remaining Roman numeral value that fits, using a descending table that includes subtractive pairs such as `IX` and `IV`. For 49 it takes `XL`, then `IX`, yielding `XLIX`. With the fixed table, formatting takes O(r) time and output space for r characters. [MemoizationPuzzle](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java)
+### Sampling without replacement and shuffling
 
-## Minimum spanning trees
+The AVL generator draws unique keys until the maze reaches the required height. It picks uniformly from the unused suffix of a key array, then fills the chosen position with the old front value and advances the front. This is the selection step of a partial Fisher–Yates shuffle. The door puzzle uses `Collections.shuffle` on an array-backed list to randomize dependency order independently of physical room numbering. [`TreeMazePuzzle.generate`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L57) · [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L129)
 
-Pacman rovers use **Prim’s algorithm** to choose a minimum-weight set of connections between reachable checkpoints. Each rover starts at the first point of its `catPatrols` group. An edge’s weight is the length of a route that clears the rover’s footprint. The navigator measures a direct leg when it is clear and a Dijkstra detour around terrain. This is why a checkpoint on the near side of a wall can be selected before a checkpoint that is closer in a straight line. [Pacman patrol config](../assets/map/pacman.json) · [Navigation](../app/src/org/AngelosAura/app/game/Navigation.java)
+```mermaid
+flowchart TD
+    A["Prepare the keys or door numbers"] --> B{"Which puzzle?"}
+    B -- Maze --> C["Draw from the unused suffix and remove the chosen key"]
+    C --> D["Insert key into the AVL tree"]
+    D --> E{"Required height reached?"}
+    E -- No --> C
+    E -- Yes --> F["Choose a target from the requested depth"]
+    B -- Doors --> G["Shuffle the door numbers"]
+    G --> H["Use their order to generate clues"]
+```
 
-1. Put the home checkpoint in the tree. For each outside checkpoint, store the lightest edge found from the tree and the parent that supplied it.
-2. Add the outside checkpoint with the lightest stored edge. Test connections from it to the remaining outside checkpoints and update their entries when a cheaper connection is found. Prim’s cut property guarantees that a lightest edge crossing from the current tree to the outside can belong to a minimum spanning tree. Authored order breaks ties.
-3. Stop when there is no reachable checkpoint left to add. Walk the tree in depth-first order and return to home. Each tree edge is used once out and once back at the checkpoint level. After a chase, the rover rejoins at the pending checkpoint. A rover isolated from its other checkpoints returns to home. [Rover patrol](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRover.java) · [Patrol tree tests](../app/test/org/AngelosAura/app/game/MobPathfindingTest.java)
+**Time.** For a pool of k keys and n inserted nodes, initialization and selection cost O(k + n) apart from bounded random draws. Including insertion and target traversal, maze setup takes O(k + n log n). Shuffling d door numbers on the array-backed list takes O(d) swaps. **Space.** Maze setup uses O(k + n) for the pool, tree, and target candidates. The shuffle uses O(1) extra swap state beyond the O(d) list.
 
-Prim uses O(k²) time for tree selection and O(k) storage for k checkpoints. With up to O(k²) route queries on a map of V tiles, planning has an O(k² V log V) worst-case time bound plus collision queries and uses O(k + V) temporary space. Each rover’s route covers the cheapest set of connections from home. Its walking tour can revisit a checkpoint while backtracking. Kruskal solves the same tree problem by sorting global edges and joining components. Prim grows directly from the rover’s home and can discard a candidate route after measuring it.
+### AVL insertion and binary search tree lookup
+
+The maze must provide a target-search route with manageable depth. Insertion recursively descends to the vacant child for a new key. Each call restores the same search ordering and balance invariant for its own subtree. As calls return, each ancestor is rebuilt with the new height. Balance is left height minus right height. A value outside −1 through 1 triggers a rotation. In a zigzag case the child rotates first. Rotations preserve the in-order key sequence and reduce the height imbalance. At a maze sign, compare the target with the current key. Equality ends the search. A smaller target goes left through the upper corridor and a larger target goes right through the lower one. Each comparison rules out the opposite subtree. For example, inserting 30, 20, 10 rotates right around 30 and puts 20 at the root. [`TreeMazePuzzle.insert`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L173) · [`rotateLeft`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L197) · [`rotateRight`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L203) · [`targetTurns`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L154) · [`TreeMaze.teleports`](../app/src/org/AngelosAura/app/game/map/tree/TreeMaze.java#L170) · [AVL and target-depth tests](../app/test/org/AngelosAura/app/game/map/tree/TreeMazePuzzleTest.java)
+
+```mermaid
+flowchart TD
+    A["Start at the root"] --> B{"Inserting or looking up?"}
+    B -- Insert --> C["Compare and recurse into the chosen child"]
+    C --> D["Create a leaf at the empty position"]
+    D --> E["Rebuild each ancestor and update its height"]
+    E --> F{"Subtree unbalanced?"}
+    F -- Yes --> G["Rotate child if needed, then rotate ancestor"]
+    F -- No --> H["Return rebuilt subtree"]
+    G --> H
+    B -- Lookup --> I{"Target equals current key?"}
+    I -- Yes --> J["Return the recorded turns"]
+    I -- No --> K["Record left for smaller or right for larger, then move"]
+    K --> I
+```
+
+**Time.** Insertion takes O(log n) for n AVL nodes because it touches one ancestor chain and each balance check and rotation takes O(1). Lookup takes O(d) for d turns, at most O(log n) in the generated tree. **Space.** Insertion takes O(log n) frames and rebuilt nodes. Lookup uses O(1) traversal state and O(d) to return the turns.
+
+### Depth-first traversal and preorder reconstruction
+
+The maze generator needs only the keys at a chosen depth. It visits the left and right subtrees and stops descending whenever it collects a key at that depth. Saving needs the exact room topology, so preorder traversal writes each key before its children and includes null markers. Loading consumes that same stream recursively and checks each key against bounds from its ancestors, recovering the shape of the original maze. [`TreeMazePuzzle.collectAtDepth`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L219) · [`SaveStore.writeNode`](../app/src/org/AngelosAura/app/runtime/SaveStore.java#L238) · [`TreeMazePuzzle.readNode`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L103) · [`fromPreorder`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L84) · [Save round-trip tests](../app/test/org/AngelosAura/app/runtime/SaveStoreTest.java)
+
+```mermaid
+flowchart TD
+    A{"Traverse or restore?"}
+    A -- Collect at depth --> B{"At the requested depth?"}
+    B -- Yes --> J["Collect key and stop this branch"]
+    B -- No --> C["For an existing node, recurse left then right"]
+    A -- Save --> D["Write node key or null marker"]
+    D --> E["For a key, recurse left then right"]
+    A -- Load --> F["Read next value"]
+    F --> G{"Null marker?"}
+    G -- Yes --> H["Return empty child"]
+    G -- No --> I["Validate bounds, read left and right, rebuild node"]
+```
+
+**Time.** For n visited nodes or preorder entries, traversal or reconstruction takes O(n). Each entry is handled once, and the final target check follows a single branch. **Space.** Up to O(h) frames for tree height h, plus the collected keys, serialized output, or O(n) reconstructed tree.
+
+### Bottom-up password tabulation
+
+The Memoization puzzle needs consistent passwords for clues that reuse other doors' answers. The first clue is literal. Each later clue reads one or two answers from earlier in the shuffled order and applies its arithmetic operator and immediately stores its own result at `answers[doorNumber - 1]`. Physical door numbers can differ from dependency order. If Door II holds 18, a clue using `[Door II] × 3` reads 18 and caches 54. Future references reuse that answer. [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L129) · [`reference`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L193) · [`addDoor`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L198) · [`submit`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L233) · [Password tests](../app/test/org/AngelosAura/app/game/map/memoization/MemoizationPuzzleTest.java)
+
+```mermaid
+flowchart TD
+    A["Evaluate and store the first literal clue"] --> B{"More doors in shuffled order?"}
+    B -- Yes --> C["Read one or two stored prerequisite answers"]
+    C --> D["Evaluate the new clue"]
+    D --> E["Store the answer at its physical door index"]
+    E --> B
+    B -- No --> F["Validate future submissions by direct index"]
+```
+
+**Time.** O(d) for d doors with bounded operands and at most two references each. Sorting door locations during setup adds O(d log d). Each submission checks one answer in O(1). **Space.** O(d) for the answer table, generated clues, and generation order. [`MemoizationPuzzle` constructor](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L104)
+
+### Bellman–Ford for the Route Guide
+
+The purchased Route Guide finds a route to an outstanding key or the unlocked exit. Edge returns rank melee exposure first, then nearby enemy exposure, XP, and distance. Entering a fresh orb costs **−1 XP**. Each relaxation adds the edge return to its source tile's best known return and updates the destination and predecessor if the new return ranks higher. Repeated passes propagate improvements. Every cardinal step worsens distance, and the other components never improve on a cycle, so the best route can be simple. For a nearby key, a second relaxation run reuses the same edges and ranks distance ahead of XP after safety. The key wins only if the walk is within four tiles and preserves the best safety. [`PacmanRun.guideRoute`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L314) · [`guidePaths`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L361) · [`guideGoal`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L390) · [Detailed Route Guide scoring](02-engine.md#pacman-route-guide) · [Pacman guide tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java)
+
+```mermaid
+flowchart TD
+    A["Seed legal starts and score legal cardinal edges"] --> B["Scan edges from reachable sources"]
+    B --> C["Replace a better destination return and predecessor"]
+    C --> D{"Any improvement and passes still available?"}
+    D -- Yes --> B
+    D -- No --> E{"Any reachable objective?"}
+    E -- No --> J["Return an empty route"]
+    E -- Yes --> K["Choose the best reachable key or exit"]
+    K --> F{"Candidate nearby key?"}
+    F -- Yes --> G["Repeat relaxation with distance ahead of XP"]
+    G --> H["Use nearby key if within four walking tiles and equally safe"]
+    H --> I["Trace the chosen predecessor chain"]
+    F -- No --> I
+```
+
+**Time.** For V tiles, E legal directed edges, m living enemies and P total relaxation passes, refresh costs O(V + m + E(m + P)), plus collision and visibility queries. Edge scoring checks each enemy once per edge, then each pass scans the same edge list. Since E ≤ 4V and each search runs at most V − 1 passes, the upper bound is O(V² + Vm). **Space.** O(V) for the bounded edge list, labels, predecessors, and returned route.
+
+### Greedy Roman numeral formatting
+
+Door labels use a descending table of Roman numeral values and tokens, including subtractive pairs. The formatter repeatedly takes the largest value that fits the remaining number. For 49 it takes `XL`, then `IX`, yielding `XLIX`. [`MemoizationPuzzle.romanNumber`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L181)
+
+```mermaid
+flowchart TD
+    A["Start at largest table entry"] --> B{"Value fits the remainder?"}
+    B -- Yes --> C["Append token and subtract value"]
+    C --> B
+    B -- No --> D{"More table entries?"}
+    D -- Yes --> E["Advance to the next smaller token"]
+    E --> B
+    D -- No --> F["Return formatted label"]
+```
+
+**Time.** O(r) for r output characters because the numeral table is fixed and each accepted token adds output. **Space.** O(r) for the builder and result, with O(1) other state.
+
+### Prim's minimum spanning tree and rover patrol
+
+Rovers need a closed patrol through the checkpoints reachable from home. Prim starts at the first checkpoint in the rover's `catPatrols` group and grows the cheapest connected set by selecting the lightest known edge from the current tree to an outside checkpoint. The navigator measures a clear direct leg or a Dijkstra detour that fits the rover's footprint. A checkpoint on the near side of a wall can be selected ahead of one that is closer in a straight line. Prim's cut property guarantees that a lightest edge across the chosen and outside checkpoints can belong to a minimum spanning tree. Authored order breaks ties.
+
+The implementation then walks the tree in depth-first order, crossing each selected edge out and back at the checkpoint level. Backtracking can revisit checkpoints, and the final return home comes from the rover's wraparound. After a chase, the rover replans to its pending checkpoint. A rover with no other reachable checkpoint keeps home as its only patrol destination. [`Navigation.minimumSpanningPatrol`](../app/src/org/AngelosAura/app/game/Navigation.java#L74) · [`Navigation.routeLength`](../app/src/org/AngelosAura/app/game/Navigation.java#L142) · [`PacmanRover.patrol`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRover.java#L82) · [Patrol configuration](../assets/map/pacman.json) · [Patrol tree tests](../app/test/org/AngelosAura/app/game/MobPathfindingTest.java)
+
+```mermaid
+flowchart TD
+    A["Deduplicate checkpoints and start at home"] --> B{"Outside checkpoint with finite best edge?"}
+    B -- Yes --> C["Add the checkpoint with the cheapest edge"]
+    C --> D["Measure routes from it to outside checkpoints"]
+    D --> E["Update cheaper edge weights and parents"]
+    E --> B
+    B -- No --> F["Walk selected tree depth-first and backtrack"]
+    F --> G["Return checkpoint order for the looping patrol"]
+```
+
+**Time.** For k checkpoints, repeated array scans and updates take O(k²). Up to O(k²) route searches give an O(k² V log V) upper bound for planning plus collision queries. Summing segment lengths is linear in the found route, and walking the final tree takes O(k). **Space.** O(k + V) for the tree, tour, and one temporary route search, plus collision-query scratch.
+
+Kruskal solves the same spanning-tree problem by sorting edges globally and joining components. Prim grows from the rover's home and can discard each candidate route after measuring it.
+
+### Swept collision detection
+
+A character can cross a wall in one frame if collision is checked only at the destination. The engine expands terrain rectangles by the character hitbox and sweeps the character origin as a point. It tests intersection by finding when the segment is inside each rectangle's X and Y intervals simultaneously. The earliest contact clips movement on the blocked axis, and any remaining movement slides along the free axis. Navigation uses the same sweep to check route segments. [`TileCollisions.expandFor`](../app/src/org/AngelosAura/app/game/map/TileCollisions.java#L189) · [`MobCollisions.move`](../app/src/org/AngelosAura/app/game/map/TileCollisions.java#L282) · [`MobCollisions.clearPath`](../app/src/org/AngelosAura/app/game/map/TileCollisions.java#L242)
+
+```mermaid
+flowchart TD
+    A["Look up rectangles near the swept segment"] --> B["Intersect each candidate's X and Y time intervals"]
+    B --> C{"Any contact along the segment?"}
+    C -- No --> D["Move to the destination"]
+    C -- Yes --> E["Move to earliest contact and clip blocked axes"]
+    E --> F{"Motion left on a free axis?"}
+    F -- Yes --> A
+    F -- No --> G["Return contact position"]
+```
+
+**Time.** O(c) narrow-phase work for c candidates examined across at most two sweeps, plus bucket lookup and any movement observer work. The source bounds the worst-case lookup by O(b²) for b indexed rectangles. **Space.** O(1) local sweep state plus O(b) worst-case reusable broad-phase scratch.
 
 ## Demonstration and defense
 
