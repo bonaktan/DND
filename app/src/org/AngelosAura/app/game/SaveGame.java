@@ -69,7 +69,7 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
         return restored;
     }
 
-    /** Stores the player's room, positions, health, purchases, and active potion durations. */
+    /** Stores the player's room, positions, health, purchases, and effect timers. */
     public record PlayerState(
             String mapId,
             PlayerSpawn position,
@@ -78,7 +78,9 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
             int earnedXp,
             Economy economy,
             float strengthPotionSeconds,
-            float speedPotionSeconds) {
+            float speedPotionSeconds,
+            float necklaceDefenseSeconds,
+            float necklaceCooldownSeconds) {
         /** Creates a player snapshot with no earned XP. */
         public PlayerState(String mapId, PlayerSpawn position, PlayerSpawn respawn, int health) {
             this(mapId, position, respawn, health, 0);
@@ -94,7 +96,20 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
             this(mapId, position, respawn, health, earnedXp, economy, 0f, 0f);
         }
 
-        /** Validates positions, spending, and finite nonnegative potion durations in constant time and space. */
+        /** Creates a snapshot without necklace timers in O(1) average and worst-case time and space. */
+        public PlayerState(
+                String mapId,
+                PlayerSpawn position,
+                PlayerSpawn respawn,
+                int health,
+                int earnedXp,
+                Economy economy,
+                float strengthPotionSeconds,
+                float speedPotionSeconds) {
+            this(mapId, position, respawn, health, earnedXp, economy, strengthPotionSeconds, speedPotionSeconds, 0f, 0f);
+        }
+
+        /** Validates positions, spending, and finite nonnegative effect timers in O(1) average and worst-case time and space. */
         public PlayerState {
             if (mapId.isBlank()
                     || !validPosition(position)
@@ -105,7 +120,11 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
                     || !Float.isFinite(strengthPotionSeconds)
                     || !Float.isFinite(speedPotionSeconds)
                     || strengthPotionSeconds < 0f
-                    || speedPotionSeconds < 0f) {
+                    || speedPotionSeconds < 0f
+                    || !Float.isFinite(necklaceDefenseSeconds)
+                    || !Float.isFinite(necklaceCooldownSeconds)
+                    || necklaceDefenseSeconds < 0f
+                    || necklaceCooldownSeconds < 0f) {
                 throw new IllegalArgumentException("Invalid saved player state");
             }
         }
@@ -182,7 +201,18 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
      * <p>Time: O(n) average and O(n²) worst case to copy n drops and skeleton entries.<br>
      * Space: O(n) average and worst case for the copies.
      */
-    public record MapState(List<Drop> drops, Map<Tile, Integer> skeletonHealth, PacmanRun.Progress pacman, MemoizationPuzzle.Progress memoization) {
+    public record MapState(
+            List<Drop> drops, Map<Tile, Integer> skeletonHealth, PacmanRun.Progress pacman, MemoizationPuzzle.Progress memoization, BossState boss) {
+        /**
+         * Captures room state without a boss encounter.
+         *
+         * <p>Time: O(n) average and O(n²) worst case for n room entries.<br>
+         * Space: O(n) average and worst case for the copies.
+         */
+        public MapState(List<Drop> drops, Map<Tile, Integer> skeletonHealth, PacmanRun.Progress pacman, MemoizationPuzzle.Progress memoization) {
+            this(drops, skeletonHealth, pacman, memoization, null);
+        }
+
         /** Captures an untimed map in O(n) space and average time for n drops and hostiles, plus worst-case hash costs. */
         public MapState(List<Drop> drops, Map<Tile, Integer> skeletonHealth) {
             this(drops, skeletonHealth, null, null);
@@ -200,6 +230,36 @@ public record SaveGame(PlayerState player, InventoryState inventory, Map<String,
             if (skeletonHealth.values().stream().anyMatch(health -> health < 0)) {
                 throw new IllegalArgumentException("Invalid saved skeleton health");
             }
+        }
+    }
+
+    /**
+     * Stores boss health, opening and wave respawn timing, and living summons for the room.
+     *
+     * <p>Summons are stored in encounter order because multiple summons may share a home.<br>
+     * Time: O(n) average and worst case to copy n summons.<br>
+     * Space: O(n) average and worst case for the copy.
+     */
+    public record BossState(int health, double warmupRemaining, double waveRespawnRemaining, List<SummonState> summons) {
+        /** Copies the summons and validates the durable encounter counters. */
+        public BossState {
+            if (health < 0
+                    || !Double.isFinite(warmupRemaining)
+                    || warmupRemaining < 0d
+                    || !Double.isFinite(waveRespawnRemaining)
+                    || waveRespawnRemaining < 0d) {
+                throw new IllegalArgumentException("Invalid saved boss state");
+            }
+            summons = List.copyOf(summons);
+        }
+    }
+
+    /** Stores the home and remaining health of a living summon. */
+    public record SummonState(Tile home, int health) {
+        /** Validates the summon in O(1) average and worst-case time and space. */
+        public SummonState {
+            Objects.requireNonNull(home);
+            if (home.x() < 0 || home.y() < 0 || health <= 0) throw new IllegalArgumentException("Invalid saved summon");
         }
     }
 

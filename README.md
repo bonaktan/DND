@@ -34,7 +34,7 @@ Hold the Route Guide from the tree maze exit shop to show a route to a remaining
 
 ### Memoization
 
-Walk up to a numbered door and press **E** to read its scroll. One door has a standalone arithmetic clue. Every other clue uses answers from one or two other doors, so reuse passwords you've already solved. Use the scroll arrows to turn the six tumblers, or select one with **Up/Down** and turn it with **Left/Right**. Press **Enter** to unlock the door. Press **Esc** to close the scroll. The clues and unlocked doors persist when you save the run.
+Walk up to a numbered door and press **E** to read its scroll. One door has a standalone arithmetic clue, and the other arithmetic clues use one or two earlier passwords. The final clue asks for the sum of all the other passwords. Solve it to enter the boss arena and open the combat shop. Use the scroll arrows to turn the six tumblers, or select one with **Up/Down** and turn it with **Left/Right**. Press **Enter** to unlock the door. Press **Esc** to close the scroll. The clues and unlocked doors persist when you save the run.
 
 Open a scroll to see your purchased **Pen and Paper** below it on the left and your **Calculator** on the right. Click a tool to type into it, or press **Tab** for notes and **C** for the calculator from the scroll. Click the scroll or press **Esc** to return to the tumblers. Away from a door, select either tool in the inventory to open it.
 
@@ -42,9 +42,13 @@ The **Calculator** costs **10 XP** in the shop after Pacman. Type two whole numb
 
 ## Combat
 
-The correct route through the tree maze is quiet. Wrong branches have one skeleton per level of depth, up to eight per fork. Press **2** to select the Guard Sword and **Space** to swing in a full circle. Terrain can block melee hits in either direction. If a skeleton defeats you, you return to the map entry with full health.
+Select **boss** from the map menu to fight Dove, who has **650 HP** and takes **40% less damage**. Four skeletons spawn at the back of the room after **3 seconds** and pursue you. Five seconds after the last skeleton dies, the entire group returns. Dove starts attacking after **5 seconds**. Dodge the 5-shot purple fans and 10-shot blue rings or use the bed and walls for cover. Dove strikes in melee when you get close. Defeating Dove dismisses the remaining skeletons and opens **You Win**. Select **New Game** to choose a map for another run.
 
-Buy potions in either XP shop. Select a potion and press **F** to drink one.
+During the boss fight, carrying the Necklace adds **5 sword damage**. Select it and press **F** to take **50% less attack damage** for **15 seconds**. The **60-second cooldown** starts when you activate it. You can switch back to your sword while the effect is active.
+
+The correct route through the tree maze is quiet. Wrong branches have one skeleton per level of depth, up to eight per fork. Press **2** to select the Guard Sword and **Space** to swing in a full circle. Terrain can block melee hits in either direction. On the **You Died** screen, select **Shop** to spend XP before retrying. Choose **Back** or press **Esc** to return to the death screen, then select **Continue** to resume at your last entry point with full health.
+
+Buy potions with XP. Select a potion and press **F** to drink one.
 
 | Potion | Cost | Effect |
 | --- | --- | --- |

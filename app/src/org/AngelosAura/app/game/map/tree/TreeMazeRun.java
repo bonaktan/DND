@@ -32,7 +32,7 @@ public final class TreeMazeRun {
     public record Room(TreeMazeRun run, Section section, TreeMazePuzzle puzzle, GameTuning tuning, MapTeleport exit) {
         /** Resolves the puzzle once when the player enters a section. */
         public Room(TreeMazeRun run, GameAssets assets, GameTuning tuning) {
-            this(run, assets.mazeSection(), assets.maps().get(assets.mazeRootId()).mazePuzzle(), tuning, assets.mazeCompletionTeleport());
+            this(run, assets.mazeSection(), assets.maps().get(assets.mazeRootId()).mazePuzzle(), tuning, assets.completionTeleport());
         }
 
         /** Awards the speed bonus once when the player reaches the target sign. */

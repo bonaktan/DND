@@ -27,14 +27,19 @@ public final class MemoizationPuzzle {
     private static final String[] ROMAN_SYMBOLS = {"M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"};
     private static final float REACH = 1.65f;
 
-    /** Holds a numbered tile, its clue, and up to two prerequisite door numbers. */
+    /** Holds a numbered tile, its clue, and the prerequisite door numbers. */
     public record Door(int number, Tile tile, String expression, List<Integer> references) {}
 
-    /** Stores the generator seed, numbered door locations, unlocked passwords, and optional player notes. */
-    public record Progress(long seed, List<Tile> doorTiles, List<Integer> unlocked, List<String> notes) {
+    /** Stores the seed, layout, unlocks, notes, and whether the save used the final sum clue. */
+    public record Progress(long seed, List<Tile> doorTiles, List<Integer> unlocked, List<String> notes, boolean hasFinalSum) {
         /** Creates progress for an empty notebook. */
         public Progress(long seed, List<Tile> doorTiles, List<Integer> unlocked) {
             this(seed, doorTiles, unlocked, List.of());
+        }
+
+        /** Creates progress for the current clue format. */
+        public Progress(long seed, List<Tile> doorTiles, List<Integer> unlocked, List<String> notes) {
+            this(seed, doorTiles, unlocked, notes, true);
         }
 
         /** Copies and validates n doors and notes in O(n) average time and space, and O(n²) worst-case time for duplicate checks. */
@@ -92,6 +97,7 @@ public final class MemoizationPuzzle {
     private final int[] answers;
     private final BitSet unlocked;
     private final List<String> notes;
+    private final int finalDoorNumber;
 
     /**
      * Builds a reproducible puzzle for the supplied door tiles.
@@ -102,6 +108,16 @@ public final class MemoizationPuzzle {
      * Space: O(n) average and worst case for the ordered tiles and puzzle state.
      */
     public MemoizationPuzzle(List<Tile> tiles, long seed) {
+        this(tiles, seed, true);
+    }
+
+    /**
+     * Builds the current puzzle or reconstructs earlier passwords for save migration.
+     *
+     * <p>Time: O(n log n) average and worst case for n tiles.<br>
+     * Space: O(n) average and worst case for the puzzle state.
+     */
+    private MemoizationPuzzle(List<Tile> tiles, long seed, boolean limitSum) {
         if (tiles.isEmpty()) {
             throw new IllegalArgumentException("A door puzzle needs at least one door");
         }
@@ -115,31 +131,38 @@ public final class MemoizationPuzzle {
         answers = new int[doorTiles.size()];
         unlocked = new BitSet(doorTiles.size());
         notes = new ArrayList<>(Collections.nCopies(doorTiles.size(), ""));
-        doors = generate(new Random(seed));
-    }
-
-    /**
-     * Generates one independent expression followed by clues referencing one or two already-computed answers.
-     *
-     * <p>Stored clues are laid out by door number, independent of their evaluation order.
-     *
-     * <p>Time: O(n) average and worst case for n doors, apart from bounded random draws.<br>
-     * Space: O(n) average and worst case for the shuffled order and generated clues.
-     */
-    private List<Door> generate(Random random) {
+        var random = new Random(seed);
         var order = new ArrayList<Integer>(doorTiles.size());
         for (int number = 1; number <= doorTiles.size(); number++) {
             order.add(number);
         }
         Collections.shuffle(order, random);
-        var generated = new Door[order.size()];
-        int base = random.nextInt(100, 2_000);
-        int other = random.nextInt(2, 100);
-        var operator = Operator.values()[random.nextInt(4)];
-        int left = operator == Operator.DIVIDE ? base * other : base;
-        addDoor(generated, order.getFirst(), new Term(left), operator, new Term(other));
+        finalDoorNumber = order.getLast();
+        doors = generate(random, order, limitSum);
+    }
 
-        for (int index = 1; index < order.size(); index++) {
+    /**
+     * Generates the arithmetic clues and reserves the last door in evaluation order for their sum.
+     *
+     * <p>Stored clues are laid out by door number. A running total limits the earlier passwords so the final sum fits the lock.
+     *
+     * <p>Time: O(n) average and worst case for n doors, apart from bounded random draws.<br>
+     * Space: O(n) average and worst case for the generated clues.
+     */
+    private List<Door> generate(Random random, List<Integer> order, boolean limitSum) {
+        var generated = new Door[order.size()];
+        long total = 0;
+        if (order.size() > 1) {
+            int base = random.nextInt(100, 2_000);
+            int other = random.nextInt(2, 100);
+            var operator = Operator.values()[random.nextInt(4)];
+            int left = operator == Operator.DIVIDE ? base * other : base;
+            int firstDoor = order.getFirst();
+            addDoor(generated, firstDoor, new Term(left), operator, new Term(other));
+            total = answers[firstDoor - 1];
+        }
+
+        for (int index = 1; index < order.size() - 1; index++) {
             int first = random.nextInt(index);
             Term a = reference(order.get(first));
             int number = order.get(index);
@@ -155,6 +178,18 @@ public final class MemoizationPuzzle {
             } else {
                 addSingleReferenceDoor(generated, number, a, random);
             }
+            if (limitSum && total + answers[number - 1] > MAX_ANSWER) {
+                // Keep the reference and use a bounded fallback so the sum fits the six tumblers.
+                int remaining = (int) (MAX_ANSWER - total);
+                int bounded = Math.min(a.value(), remaining / 2);
+                addDoor(generated, number, a, Operator.SUBTRACT, new Term(a.value() - bounded));
+            }
+            total += answers[number - 1];
+        }
+        var prior = List.copyOf(order.subList(0, order.size() - 1));
+        generated[finalDoorNumber - 1] = new Door(finalDoorNumber, doorTiles.get(finalDoorNumber - 1), "Sum of all other passwords", prior);
+        if (limitSum) {
+            answers[finalDoorNumber - 1] = (int) total;
         }
         return List.of(generated);
     }
@@ -229,7 +264,17 @@ public final class MemoizationPuzzle {
         return doors.get(number - 1);
     }
 
-    /** Unlocks the door for its correct password. */
+    /** Returns the door evaluated last in constant time and space. */
+    public int finalDoorNumber() {
+        return finalDoorNumber;
+    }
+
+    /** Reports whether the final sum door is unlocked in constant time and space. */
+    public boolean isComplete() {
+        return isUnlocked(finalDoorNumber);
+    }
+
+    /** Unlocks the door for its correct password in constant time and space. */
     public boolean submit(int number, int answer) {
         if (answers[number - 1] != answer) {
             return false;
@@ -277,14 +322,24 @@ public final class MemoizationPuzzle {
                 notes.stream().allMatch(String::isEmpty) ? List.of() : notes);
     }
 
-    /** Regenerates an unchanged saved layout in O(n log n) average and worst-case time and O(n) space for n doors. */
+    /**
+     * Regenerates an unchanged saved layout and restores unlocks earned for the current clues.
+     *
+     * <p>Older saves used a different final clue and could exceed the combined limit, so restore only passwords that still match.
+     *
+     * <p>Time: O(n log n) average and worst case for n doors.<br>
+     * Space: O(n) average and worst case for the restored puzzle.
+     */
     public MemoizationPuzzle restore(Progress progress) {
         if (!doorTiles.equals(progress.doorTiles())) {
             return this;
         }
         var restored = new MemoizationPuzzle(doorTiles, progress.seed());
+        var legacy = progress.hasFinalSum() ? null : new MemoizationPuzzle(doorTiles, progress.seed(), false);
         for (int number : progress.unlocked()) {
-            restored.unlocked.set(number - 1);
+            if (legacy == null || number != restored.finalDoorNumber && restored.answers[number - 1] == legacy.answers[number - 1]) {
+                restored.unlocked.set(number - 1);
+            }
         }
         if (!progress.notes().isEmpty()) {
             Collections.copy(restored.notes, progress.notes());

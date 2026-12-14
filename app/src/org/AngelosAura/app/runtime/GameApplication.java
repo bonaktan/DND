@@ -63,6 +63,8 @@ public final class GameApplication extends ApplicationAdapter {
     private static final EventType FRAME_EVENT_TYPE = EventType.getEventType(FrameEvent.class);
     private static final float MAZE_REWARD_SECONDS = 3f;
     private static final int DEBUG_XP_GRANT = 50;
+    private static final List<Offer> COMBAT_OFFERS =
+            List.of(Offer.STRENGTH, Offer.SPEED, Offer.STRENGTH_POTION, Offer.SPEED_POTION, Offer.HEALTH_POTION);
     private static final List<Offer> PACMAN_OFFERS =
             List.of(Offer.STRENGTH, Offer.SPEED, Offer.ROUTE_GUIDE, Offer.STRENGTH_POTION, Offer.SPEED_POTION, Offer.HEALTH_POTION);
     private static final List<Offer> MEMOIZATION_OFFERS =
@@ -174,7 +176,7 @@ public final class GameApplication extends ApplicationAdapter {
      * Opens the requested map and restores or creates its simulation session.
      *
      * <p>Applies saved state before publishing a new run. Within the same maze it translates the player and camera by the same tile offset and shares
-     * one timer and reward state across all rooms. A completed puzzle opens the next puzzle's shop after the fade.
+     * one timer and reward state across all rooms. A completed puzzle opens the destination shop after the fade.
      *
      * <p>Time: O(n) average and worst case for n cached rooms when starting a run, plus map loading and puzzle setup.<br>
      * Space: O(n) average and worst case for n restored room entries, plus the destination and renderer state.
@@ -183,6 +185,7 @@ public final class GameApplication extends ApplicationAdapter {
         boolean startRun = transition == null;
         boolean finishedTree = !startRun && activeMazeSection != null && gameSession.completionBonus() > 0;
         boolean finishedPacman = !startRun && gameSession.pacman() != null && gameSession.completionBonus() > 0;
+        boolean finishedMemoization = !startRun && gameSession.memoization() != null && gameSession.memoization().isComplete();
         var previousAuthoredRenderer = activeMazeSection == null ? worldRenderer : null;
         var arrival = transition == null ? null : transition.arrival();
         var mapPath = mapAssets.map();
@@ -265,10 +268,14 @@ public final class GameApplication extends ApplicationAdapter {
             openDoor = 0;
             doveStory = null;
             calculator.clear();
-            shopOffers =
-                    finishedTree && session.pacman() != null
-                            ? PACMAN_OFFERS
-                            : finishedPacman && session.memoization() != null ? MEMOIZATION_OFFERS : List.of();
+            shopOffers = List.of();
+            if (finishedTree && session.pacman() != null) {
+                shopOffers = PACMAN_OFFERS;
+            } else if (finishedPacman && session.memoization() != null) {
+                shopOffers = MEMOIZATION_OFFERS;
+            } else if (finishedMemoization && session.boss() != null) {
+                shopOffers = COMBAT_OFFERS;
+            }
             openHeldTool();
         } catch (RuntimeException exception) {
             if (!generated) {
@@ -380,7 +387,9 @@ public final class GameApplication extends ApplicationAdapter {
                 frameEvent.startFrame(now);
             }
         }
-        if (openDoor == 0 && doveStory == null && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty()) {
+        if (menus.screen() == GameMenus.Screen.DEFEATED && !shopOffers.isEmpty()) {
+            updateShopInput();
+        } else if (openDoor == 0 && doveStory == null && notebookDoor == 0 && !calculatorOpen && shopOffers.isEmpty()) {
             updateMenuInput();
         }
         var screen = menus.screen();
@@ -417,7 +426,8 @@ public final class GameApplication extends ApplicationAdapter {
                     && !openDoveDialog()) {
                 updateGameplayInput();
                 updateSimulation(dt);
-                updateGuide(dt);
+                screen = menus.screen();
+                if (screen == GameMenus.Screen.PLAYING) updateGuide(dt);
             }
         }
         long renderStart = System.nanoTime();
@@ -499,7 +509,9 @@ public final class GameApplication extends ApplicationAdapter {
                 inventoryHud.renderDovePrompt(gameSession.inventory().slotCount());
             }
         }
-        if (screen != GameMenus.Screen.PLAYING) {
+        if (screen == GameMenus.Screen.DEFEATED && !shopOffers.isEmpty()) {
+            renderUpgradeHud();
+        } else if (screen != GameMenus.Screen.PLAYING) {
             menuHud.render(screen.title, menus.entries(), menus.selected(), true, menuStatus, screen.escapeAction);
         }
         if (frameEvent != null) {
@@ -528,7 +540,7 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Processes purchases and lets the player leave with Continue or Escape.
+     * Processes purchases and lets the player close the shop using its last row or Escape.
      *
      * <p>Time: O(n) average and worst case for n shop rows.<br>
      * Space: O(1) average and worst case.
@@ -654,7 +666,7 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Draws the shop, the Memoization workspace, or inventory shortcuts and potion timers.
+     * Draws the shop, the Memoization workspace, or inventory shortcuts and effect timers.
      *
      * <p>Time: O(n) average and worst case for n displayed characters.<br>
      * Space: O(n) average and worst case for glyph layout and fixed drawing resources.
@@ -681,10 +693,22 @@ public final class GameApplication extends ApplicationAdapter {
         var player = gameSession.player();
         float strengthSeconds = player.strengthPotionSeconds();
         float speedSeconds = player.speedPotionSeconds();
-        if (shopOffers.isEmpty() && !notebookHeld && !calculatorHeld && potion == null && strengthSeconds == 0f && speedSeconds == 0f) return;
+        boolean necklaceHeld = gameSession.bossFightActive() && gameSession.holdingNecklace();
+        float defenseSeconds = gameSession.necklaceDefenseSeconds();
+        float cooldownSeconds = gameSession.bossFightActive() ? gameSession.necklaceCooldownSeconds() : 0f;
+        if (shopOffers.isEmpty()
+                && !notebookHeld
+                && !calculatorHeld
+                && potion == null
+                && strengthSeconds == 0f
+                && speedSeconds == 0f
+                && !necklaceHeld
+                && defenseSeconds == 0f
+                && cooldownSeconds == 0f) return;
         if (upgradeHud == null) upgradeHud = new UpgradeHud();
         if (!shopOffers.isEmpty()) {
-            upgradeHud.renderShop(shopOffers, economy, gameSession.availableXp(), gameSession.inventory());
+            String exitLabel = menus.screen() == GameMenus.Screen.DEFEATED ? "Back" : "Continue";
+            upgradeHud.renderShop(shopOffers, economy, gameSession.availableXp(), gameSession.inventory(), exitLabel);
         } else {
             var status = new StringJoiner("    ");
             if (notebookHeld) status.add("Tab  Pen and Paper");
@@ -696,6 +720,13 @@ public final class GameApplication extends ApplicationAdapter {
             }
             if (strengthSeconds > 0f) status.add("Strength " + (int) Math.ceil(strengthSeconds) + "s");
             if (speedSeconds > 0f) status.add("Speed " + (int) Math.ceil(speedSeconds) + "s");
+            if (defenseSeconds > 0f) {
+                status.add("Necklace defense " + (int) Math.ceil(defenseSeconds) + "s");
+            } else if (cooldownSeconds > 0f) {
+                status.add("Necklace ready in " + (int) Math.ceil(cooldownSeconds) + "s");
+            } else if (necklaceHeld) {
+                status.add("F  Activate Necklace");
+            }
             upgradeHud.renderShortcut(status.toString());
         }
     }
@@ -716,8 +747,9 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Opens a nearby scroll or gives its password field exclusive gameplay input for the frame.
      *
-     * <p>Rotates one of six digits per input using the current scroll position for mouse hit testing. Time: O(1) average and worst case for fixed
-     * tumblers and indexed doors, plus the nearby-door lookup when opening.<br>
+     * <p>Rotates one of six digits per input and starts the completion fade when the final password is accepted.
+     *
+     * <p>Time: O(1) average and worst case for fixed tumblers and indexed doors, plus the nearby-door lookup when opening.<br>
      * Space: O(1) average and worst case.
      */
     private boolean updateDoorInput() {
@@ -773,6 +805,13 @@ public final class GameApplication extends ApplicationAdapter {
             incorrectDoorGuess = !puzzle.submit(openDoor, password);
             Arrays.fill(doorDigits, 0);
             selectedTumbler = 0;
+            if (!incorrectDoorGuess && openDoor == puzzle.finalDoorNumber()) {
+                var exit = gameSession.takeTeleport();
+                if (exit != null) {
+                    openDoor = 0;
+                    teleportFade.start(exit, System.nanoTime());
+                }
+            }
         }
         return true;
     }
@@ -813,7 +852,7 @@ public final class GameApplication extends ApplicationAdapter {
                     if (before == GameMenus.Screen.PLAYING) pausedAt = now;
                 }
                 case PLAYING -> teleportFade.delay(now - pausedAt);
-                case MAIN -> {}
+                case MAIN, DEFEATED, VICTORY -> {}
             }
         }
         switch (action) {
@@ -823,6 +862,9 @@ public final class GameApplication extends ApplicationAdapter {
             }
             case LOAD -> loadGame(menus.selectedSlot());
             case SAVE -> saveGame(menus.selectedSlot());
+            case SHOP ->
+                    shopOffers =
+                            gameSession.pacman() != null ? PACMAN_OFFERS : gameSession.memoization() != null ? MEMOIZATION_OFFERS : COMBAT_OFFERS;
             case NONE -> {}
         }
     }
@@ -900,7 +942,7 @@ public final class GameApplication extends ApplicationAdapter {
     }
 
     /**
-     * Handles potion use, item drops, and live tuning before simulation.
+     * Handles necklace activation, potion use, item drops, and live tuning before simulation.
      *
      * <p>Uses the selected drop artwork's world footprint for terrain checks and applies tuning controls when their panel is open.
      *
@@ -910,7 +952,7 @@ public final class GameApplication extends ApplicationAdapter {
     private void updateGameplayInput() {
         updateDebugShortcuts();
         if (Gdx.input.isKeyJustPressed(Input.Keys.F)) {
-            gameSession.drinkSelectedPotion();
+            if (!gameSession.activateSelectedNecklace()) gameSession.drinkSelectedPotion();
         } else if (Gdx.input.isKeyJustPressed(Input.Keys.Q)) {
             var item = gameSession.inventory().selectedItem();
             if (item != null && item.droppable()) {
@@ -1011,7 +1053,8 @@ public final class GameApplication extends ApplicationAdapter {
     /**
      * Advances the simulation and handles same-map warps and map transitions.
      *
-     * <p>Refreshes the guide after Pacman edge travel and displays one-time speed bonuses at maze exits.
+     * <p>Shows the defeat or victory screen when an encounter ends, otherwise refreshes the guide after Pacman edge travel and displays one-time
+     * speed bonuses at maze exits.
      *
      * <p>Time: O(1) average and worst case beyond simulation, map lookup, and map setup.<br>
      * Space: O(1) average and worst case beyond simulation or map setup.
@@ -1033,6 +1076,22 @@ public final class GameApplication extends ApplicationAdapter {
             dy--;
         }
         gameSession.update(dx, dy, Gdx.input.isKeyJustPressed(Input.Keys.SPACE), dt, simulationWorkers);
+        if (gameSession.takeDefeatNotice()) {
+            pausedAt = System.nanoTime();
+            menuStatus = "Continue from your last entry point.";
+            guideRefresh = 0f;
+            guideRoute = List.of();
+            var player = gameSession.player();
+            camera.snapTo(player.x(), player.y());
+            menus.showDefeat();
+            return;
+        }
+        var boss = gameSession.boss();
+        if (boss != null && boss.health() == 0) {
+            menuStatus = "";
+            menus.showVictory();
+            return;
+        }
         if (gameSession.warpedAtEdge()) {
             guideRefresh = 0f;
         }

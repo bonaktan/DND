@@ -15,14 +15,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.AngelosAura.app.game.DoveBoss;
 import org.AngelosAura.app.game.Economy;
 import org.AngelosAura.app.game.SaveGame;
+import org.AngelosAura.app.game.SaveGame.BossState;
 import org.AngelosAura.app.game.SaveGame.Drop;
 import org.AngelosAura.app.game.SaveGame.InventoryState;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.SaveGame.PlayerState;
 import org.AngelosAura.app.game.SaveGame.Stack;
+import org.AngelosAura.app.game.SaveGame.SummonState;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
 import org.AngelosAura.app.game.map.MapTeleport.Tile;
 import org.AngelosAura.app.game.map.memoization.MemoizationPuzzle;
@@ -110,6 +113,8 @@ final class SaveStore {
                 throw new IOException("Unsupported save version " + version);
             }
             var player = field(root, "player");
+            var necklaceDefense = optionalField(player, "necklaceDefenseSeconds");
+            if (necklaceDefense == null) necklaceDefense = optionalField(player, "necklaceImmunitySeconds");
             var maps = readRegistry(field(root, "maps"), SaveStore::readMap);
             return new SaveGame(
                     new PlayerState(
@@ -119,8 +124,10 @@ final class SaveStore {
                             integer(field(player, "health")),
                             legacy ? 0 : integer(field(player, "earnedXp")),
                             version >= 5 ? readEconomy(field(player, "economy"), version) : Economy.EMPTY,
-                            version >= 7 ? potionSeconds(field(player, "strengthPotionSeconds")) : 0f,
-                            version >= 7 ? potionSeconds(field(player, "speedPotionSeconds")) : 0f),
+                            version >= 7 ? effectSeconds(field(player, "strengthPotionSeconds")) : 0f,
+                            version >= 7 ? effectSeconds(field(player, "speedPotionSeconds")) : 0f,
+                            effectSeconds(necklaceDefense),
+                            effectSeconds(optionalField(player, "necklaceCooldownSeconds"))),
                     readInventory(field(root, "inventory")),
                     maps,
                     readRegistry(field(root, "mazes"), maze -> readMaze(maze, version)));
@@ -145,9 +152,10 @@ final class SaveStore {
                 version >= 7 ? integer(field(economy, "potionXp")) : 0);
     }
 
-    /** Reads the numeric duration for a potion in constant time and space. */
-    private static float potionSeconds(JsonValue value) {
-        if (!value.isNumber()) throw new IllegalArgumentException("Expected a potion duration");
+    /** Reads an effect duration, defaulting missing values to zero, in O(1) average and worst-case time and space. */
+    private static float effectSeconds(JsonValue value) {
+        if (value == null) return 0f;
+        if (!value.isNumber()) throw new IllegalArgumentException("Expected an effect duration");
         return value.asFloat();
     }
 
@@ -166,6 +174,9 @@ final class SaveStore {
                 .set("earnedXp", player.earnedXp())
                 .set("strengthPotionSeconds", player.strengthPotionSeconds())
                 .set("speedPotionSeconds", player.speedPotionSeconds());
+        if (player.necklaceDefenseSeconds() > 0f || player.necklaceCooldownSeconds() > 0f) {
+            json.set("necklaceDefenseSeconds", player.necklaceDefenseSeconds()).set("necklaceCooldownSeconds", player.necklaceCooldownSeconds());
+        }
         writePosition(json, "position", player.position());
         writePosition(json, "respawn", player.respawn());
         var economy = player.economy();
@@ -209,7 +220,7 @@ final class SaveStore {
             }
             var memoization = entry.getValue().memoization();
             if (memoization != null) {
-                json.object("memoization").set("seed", memoization.seed());
+                json.object("memoization").set("seed", memoization.seed()).set("hasFinalSum", memoization.hasFinalSum());
                 writeTiles(json, "doors", memoization.doorTiles());
                 json.array("unlocked");
                 for (int number : memoization.unlocked()) {
@@ -224,6 +235,18 @@ final class SaveStore {
                     json.pop();
                 }
                 json.pop();
+            }
+            var boss = entry.getValue().boss();
+            if (boss != null) {
+                json.object("boss")
+                        .set("health", boss.health())
+                        .set("warmupRemaining", boss.warmupRemaining())
+                        .set("waveRespawnRemaining", boss.waveRespawnRemaining())
+                        .array("summons");
+                for (var summon : boss.summons()) {
+                    json.object().set("x", summon.home().x()).set("y", summon.home().y()).set("health", summon.health()).pop();
+                }
+                json.pop().pop();
             }
             json.pop();
         }
@@ -334,7 +357,36 @@ final class SaveStore {
         }
         var pacman = optionalField(map, "pacman");
         var memoization = optionalField(map, "memoization");
-        return new MapState(drops, skeletons, pacman == null ? null : readPacman(pacman), memoization == null ? null : readMemoization(memoization));
+        var boss = optionalField(map, "boss");
+        return new MapState(
+                drops,
+                skeletons,
+                pacman == null ? null : readPacman(pacman),
+                memoization == null ? null : readMemoization(memoization),
+                boss == null ? null : readBoss(boss));
+    }
+
+    /**
+     * Reads boss health, opening timing, and summons, starting a fresh wave delay when loading an older save.
+     *
+     * <p>Time: O(n) average and worst case for n saved summons.<br>
+     * Space: O(n) average and worst case for the summon list.
+     */
+    private static BossState readBoss(JsonValue boss) {
+        var remaining = optionalField(boss, "waveRespawnRemaining");
+        var warmup = optionalField(boss, "warmupRemaining");
+        if (remaining != null && !remaining.isNumber()) throw new IllegalArgumentException("Expected numeric wave respawn time");
+        if (warmup != null && !warmup.isNumber()) throw new IllegalArgumentException("Expected numeric boss warmup");
+        var summons = new ArrayList<SummonState>();
+        for (var entry : array(field(boss, "summons"))) {
+            var home = new Tile(integer(field(entry, "x")), integer(field(entry, "y")));
+            summons.add(new SummonState(home, integer(field(entry, "health"))));
+        }
+        return new BossState(
+                integer(field(boss, "health")),
+                warmup == null ? 0d : warmup.asDouble(),
+                remaining == null ? DoveBoss.WAVE_RESPAWN_SECONDS : remaining.asDouble(),
+                summons);
     }
 
     /**
@@ -357,7 +409,12 @@ final class SaveStore {
                 bool(field(state, "completed")));
     }
 
-    /** Reads a door layout seed and n unlocks and tile pairs in O(n) average time and space, plus duplicate validation. */
+    /**
+     * Reads door puzzle progress, treating saves without a clue format flag as legacy progress.
+     *
+     * <p>Time: O(n) average and O(n²) worst case for n tiles, notes, and unlocks.<br>
+     * Space: O(n) average and worst case for the saved progress.
+     */
     private static MemoizationPuzzle.Progress readMemoization(JsonValue state) {
         var seed = field(state, "seed");
         if (!seed.isLong()) {
@@ -376,7 +433,9 @@ final class SaveStore {
                 notes.add(note.asString());
             }
         }
-        return new MemoizationPuzzle.Progress(seed.asLong(), readTiles(field(state, "doors")), unlocked, notes);
+        var hasFinalSum = optionalField(state, "hasFinalSum");
+        return new MemoizationPuzzle.Progress(
+                seed.asLong(), readTiles(field(state, "doors")), unlocked, notes, hasFinalSum != null && bool(hasFinalSum));
     }
 
     /** Reads n integer tile pairs in O(n) average and worst-case time and space. */

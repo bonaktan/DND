@@ -165,11 +165,15 @@ public final class MemoizationHud implements Disposable {
         font.getData().setScale(scale);
         batch.draw(textures.memoizationScroll(), panel.x, panel.y, panelWidth, panelHeight);
         text("Door " + MemoizationPuzzle.romanNumber(number), center, panel.y + panelHeight * 0.76f, INK);
-        text("Password = " + door.expression(), center, panel.y + panelHeight * 0.64f, INK);
-
-        font.getData().setScale(scale * 0.86f);
-        if (!door.references().isEmpty()) {
-            text("Use the passwords from the named doors", center, panel.y + panelHeight * 0.52f, INK);
+        if (number == puzzle.finalDoorNumber()) {
+            text("Add the passwords of", center, panel.y + panelHeight * 0.64f, INK);
+            text("all the other doors.", center, panel.y + panelHeight * 0.52f, INK);
+        } else {
+            text("Password = " + door.expression(), center, panel.y + panelHeight * 0.64f, INK);
+            if (!door.references().isEmpty()) {
+                font.getData().setScale(scale * 0.86f);
+                text("Use the passwords from the named doors", center, panel.y + panelHeight * 0.52f, INK);
+            }
         }
         font.getData().setScale(scale);
         if (unlocked) {

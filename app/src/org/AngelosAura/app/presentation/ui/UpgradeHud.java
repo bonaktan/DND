@@ -37,12 +37,12 @@ public final class UpgradeHud implements Disposable {
     private final Matrix4 projection = new Matrix4();
 
     /**
-     * Draws the available XP, upgrade offers, and shop controls.
+     * Draws the available XP, upgrade offers, and shop controls with the caller's exit label.
      *
      * <p>Time: O(n + p s) average upper bound and worst case for n characters, p potion offers, and s inventory slots.<br>
      * Space: O(n) average and worst case for text layout.
      */
-    public void renderShop(List<Offer> offers, Economy economy, int availableXp, Inventory inventory) {
+    public void renderShop(List<Offer> offers, Economy economy, int availableXp, Inventory inventory, String exitLabel) {
         float extraHeight = shopExtraHeight(offers.size());
         float rowTop = SHOP_ROW_TOP + extraHeight;
         boolean hasFreeSlot = inventory.hasFreeSlot();
@@ -67,7 +67,7 @@ public final class UpgradeHud implements Disposable {
             String status = economy.owns(offer) ? "Owned" : needsSlot ? "Inventory full" : offer.price + " XP";
             text(status, 438f, y - 15f, 1f, available ? Color.GOLD : Color.LIGHT_GRAY);
         }
-        text((offers.size() + 1) + "   Continue", 34f, rowTop - offers.size() * SHOP_ROW_STEP - 14f, 1.05f, Color.WHITE);
+        text((offers.size() + 1) + "   " + exitLabel, 34f, rowTop - offers.size() * SHOP_ROW_STEP - 14f, 1.05f, Color.WHITE);
         text("Click or press 1-" + offers.size() + " to buy. Esc also leaves.", 24f, 22f, 0.9f, Color.LIGHT_GRAY);
         batch.end();
     }

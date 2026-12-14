@@ -22,7 +22,14 @@
     "memoization":{
       "tmx": "map/memoi.tmx",
       "showMinimap": false,
-      "playerSpawn": {"x" : 20, "y": 2}
+      "playerSpawn": {"x" : 20, "y": 2},
+      "completionTeleport": { "targetMap": "boss", "targetX": 4, "targetY": 2 }
+    },
+    "boss": {
+      "tmx": "map/Boss.tmx",
+      "playerSpawn": { "x": 4.5, "y": 2 },
+      "spawnCat": false,
+      "config": "map/boss.json"
     }
   },
   "cameraFollowMillis": 750,

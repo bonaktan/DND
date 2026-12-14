@@ -371,7 +371,7 @@ final class GameAssetsTest {
         assertEquals(0, target.completionBonus());
         assertEquals(rewarded, target.player().xp());
         var restored = assets.withMazePuzzles(Map.of("maze", assets.maps().get("maze").mazePuzzle()), solved.mapId());
-        assertEquals(completion, restored.mazeCompletionTeleport());
+        assertEquals(completion, restored.completionTeleport());
         assertThrows(IllegalArgumentException.class, () -> solved.forMap(solved.mapId() + 'L'));
         int dx = exit.arrival().x() - exit.tile().x();
         int dy = exit.arrival().y() - exit.tile().y();

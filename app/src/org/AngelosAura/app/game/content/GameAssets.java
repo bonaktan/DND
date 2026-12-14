@@ -327,8 +327,8 @@ public final class GameAssets {
         return section == null ? selection.definition().teleports() : section.layout().teleports(selection.id());
     }
 
-    /** Returns the configured exit to use when the player finds the maze target, or null if omitted. */
-    public MapTeleport mazeCompletionTeleport() {
+    /** Returns the configured puzzle completion exit, if present. */
+    public MapTeleport completionTeleport() {
         return selection.definition().completionTeleport();
     }
 
@@ -368,7 +368,20 @@ public final class GameAssets {
         if (definition.dove() != null) {
             textures.put("dove", definition.dove().texture());
         }
+        var boss = definition.boss();
+        if (boss != null) {
+            textures.put("dove-boss", boss.texture());
+            textures.put("skeleton", boss.skeletonTexture());
+            textures.put("boss-projectile", boss.projectileTexture());
+            textures.put("boss-ring", boss.ringTexture());
+            if (boss.impactTexture() != null) textures.put("boss-impact", boss.impactTexture());
+        }
         return Map.copyOf(textures);
+    }
+
+    /** Returns the selected map's optional boss encounter in O(1) average and worst-case time and space. */
+    public BossSpawn bossSpawn() {
+        return selection.definition().boss();
     }
 
     /** Returns the selected map’s optional Dove spawn in O(1) average and worst-case time and space. */
@@ -486,6 +499,27 @@ public final class GameAssets {
 
     /** Associates Dove’s spawn tile with idle artwork and story text. */
     public record DoveSpawn(MapTeleport.Tile tile, Path texture, String story) {}
+
+    /**
+     * Defines Dove's boss encounter artwork and ordered summon positions.
+     *
+     * <p>Time: O(n) average and worst case to copy n summon positions.<br>
+     * Space: O(n) average and worst case for the immutable list.
+     */
+    public record BossSpawn(
+            MapTeleport.Tile tile,
+            Path texture,
+            Path skeletonTexture,
+            Path projectileTexture,
+            Path ringTexture,
+            Path impactTexture,
+            List<MapTeleport.Tile> summonSpawns) {
+        /** Copies the summon positions and requires at least one position. */
+        public BossSpawn {
+            summonSpawns = List.copyOf(summonSpawns);
+            if (summonSpawns.isEmpty()) throw new IllegalArgumentException("Boss requires at least one summon spawn");
+        }
+    }
 
     /** Associates a skeleton spawn tile with its sprite sheet. */
     public record SkeletonSpawn(MapTeleport.Tile tile, Path texture) {}
@@ -807,7 +841,47 @@ public final class GameAssets {
             MapTeleport completionTeleport,
             boolean showMinimap,
             PacmanRun.Rules pacman,
-            DoveSpawn dove) {
+            DoveSpawn dove,
+            BossSpawn boss) {
+        /**
+         * Creates a map with optional friendly Dove artwork and no boss.
+         *
+         * <p>Time: O(n) average and O(n²) worst case for n authored entries.<br>
+         * Space: O(n) average and worst case for the copies.
+         */
+        public MapDefinition(
+                Path path,
+                boolean spawnCat,
+                int spawnAreaSize,
+                Map<Setting, Integer> tuning,
+                List<MapTeleport> teleports,
+                SkeletonSpawn skeleton,
+                List<List<Waypoint>> catPatrols,
+                PlayerSpawn playerSpawn,
+                Path mazeSkeletonTexture,
+                TreeMazePuzzle mazePuzzle,
+                MapTeleport completionTeleport,
+                boolean showMinimap,
+                PacmanRun.Rules pacman,
+                DoveSpawn dove) {
+            this(
+                    path,
+                    spawnCat,
+                    spawnAreaSize,
+                    tuning,
+                    teleports,
+                    skeleton,
+                    catPatrols,
+                    playerSpawn,
+                    mazeSkeletonTexture,
+                    mazePuzzle,
+                    completionTeleport,
+                    showMinimap,
+                    pacman,
+                    dove,
+                    null);
+        }
+
         /**
          * Creates a map without Dove.
          *
@@ -958,6 +1032,9 @@ public final class GameAssets {
             tuning = Map.copyOf(tuning);
             teleports = List.copyOf(teleports);
             catPatrols = catPatrols.stream().map(List::copyOf).toList();
+            if (boss != null && (path == null || pacman != null || skeleton != null)) {
+                throw new IllegalArgumentException("Boss requires an authored map without Pacman or a standalone skeleton");
+            }
             if (pacman != null) {
                 if (path == null || skeleton != null || teleports.size() != 1 || pacman.checkpoints().contains(teleports.getFirst().tile())) {
                     throw new IllegalArgumentException(
@@ -1048,21 +1125,18 @@ public final class GameAssets {
                                     new PlayerSpawn(entryTile.x(), entryTile.y()),
                                     mazeSkeletonTexture,
                                     TreeMazePuzzle.generate(new Random()),
-                                    loadCompletionTeleport(map),
+                                    loadCompletionTeleport(map, TreeMaze.END_SIGN),
                                     showMinimap));
                     continue;
                 }
                 if (map.fields.containsKey("skeletonTexture")) {
                     throw map.invalid("skeletonTexture", "requires a tree-maze generator");
                 }
-                if (map.fields.containsKey("completionTeleport")) {
-                    throw map.invalid("completionTeleport", "requires a tree-maze generator");
-                }
                 var config = map.fields.containsKey("config") ? map.reference(root, "config", null) : null;
                 var details =
                         config == null
                                 ? null
-                                : new Config(config, Set.of("teleports", "skeleton", "catPatrols", "pacman", "dove"), Map.of(), Map.of());
+                                : new Config(config, Set.of("teleports", "skeleton", "catPatrols", "pacman", "dove", "boss"), Map.of(), Map.of());
                 var skeleton = details == null ? null : loadSkeleton(root, details);
                 var tmx = map.reference(root, "tmx", null);
                 if (skeleton != null) {
@@ -1094,10 +1168,11 @@ public final class GameAssets {
                                 playerSpawn,
                                 null,
                                 null,
-                                null,
+                                loadCompletionTeleport(map, null),
                                 showMinimap,
                                 details == null ? null : loadPacman(root, details, tmx, bounds),
-                                dove));
+                                dove,
+                                details == null ? null : loadBoss(root, details, tmx, bounds)));
             }
         }
         for (var entry : maps.entrySet()) {
@@ -1135,18 +1210,18 @@ public final class GameAssets {
     }
 
     /**
-     * Reads an optional teleport destination for the generated maze's target sign.
+     * Reads an optional teleport destination for a completed puzzle.
      *
      * <p>Time: O(n) average and O(n²) worst case for n configuration fields.<br>
      * Space: O(n) average and worst case for the indexed fields.
      */
-    private static MapTeleport loadCompletionTeleport(Config map) {
+    private static MapTeleport loadCompletionTeleport(Config map, MapTeleport.Tile trigger) {
         var entry = map.fields.get("completionTeleport");
         if (entry == null) {
             return null;
         }
         var config = new Config(map.location + ": completionTeleport", entry, Set.of("targetMap", "targetX", "targetY"), Map.of(), Map.of());
-        return readTeleportDestination(config, TreeMaze.END_SIGN);
+        return readTeleportDestination(config, trigger);
     }
 
     /**
@@ -1214,6 +1289,46 @@ public final class GameAssets {
                 new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y")),
                 config.reference(root, "texture", null),
                 config.string("story", null));
+    }
+
+    /**
+     * Loads an optional boss definition and validates its artwork and positions.
+     *
+     * <p>Time: O(n) average and worst case for n spawn entries, plus artwork checks and uncached TMX parsing.<br>
+     * Space: O(n) average and worst case for the position list, plus file parsing.
+     */
+    private static BossSpawn loadBoss(Path root, Config map, Path tmx, Map<Path, MapBounds> bounds) {
+        var entry = map.fields.get("boss");
+        if (entry == null) return null;
+        var config =
+                new Config(
+                        map.location + ": boss",
+                        entry,
+                        Set.of("x", "y", "texture", "skeletonTexture", "projectileTexture", "ringTexture", "impactTexture", "summonSpawns"),
+                        Map.of(),
+                        Map.of());
+        var tile = new MapTeleport.Tile(config.coordinate("x"), config.coordinate("y"));
+        validatePosition(bounds, tmx, tile.x(), tile.y());
+        var spawns = config.fields.get("summonSpawns");
+        if (spawns == null || !spawns.isArray() || spawns.isEmpty()) {
+            throw config.invalid("summonSpawns", "expected a nonempty array of positions");
+        }
+        var positions = new ArrayList<MapTeleport.Tile>();
+        for (var spawn : spawns) {
+            var point = new Config(config.location + ": summonSpawns", spawn, Set.of("x", "y"), Map.of(), Map.of());
+            var position = new MapTeleport.Tile(point.coordinate("x"), point.coordinate("y"));
+            validatePosition(bounds, tmx, position.x(), position.y());
+            positions.add(position);
+        }
+        var projectile = config.reference(root, "projectileTexture", null);
+        return new BossSpawn(
+                tile,
+                config.reference(root, "texture", null),
+                config.reference(root, "skeletonTexture", null),
+                projectile,
+                config.fields.containsKey("ringTexture") ? config.reference(root, "ringTexture", null) : projectile,
+                config.fields.containsKey("impactTexture") ? config.reference(root, "impactTexture", null) : null,
+                positions);
     }
 
     /** Reads the optional Pacman rules. */

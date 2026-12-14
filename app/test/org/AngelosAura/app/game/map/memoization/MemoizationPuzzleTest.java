@@ -3,6 +3,7 @@ package org.AngelosAura.app.game.map.memoization;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -14,8 +15,11 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.AngelosAura.app.GameTuning;
 import org.AngelosAura.app.game.GameSession;
+import org.AngelosAura.app.game.Mob.Stats;
 import org.AngelosAura.app.game.content.GameAssets;
+import org.AngelosAura.app.game.content.GameAssets.MapDefinition;
 import org.AngelosAura.app.game.map.MapGeometry;
+import org.AngelosAura.app.game.map.MapTeleport;
 import org.AngelosAura.app.game.map.MapTeleport.Tile;
 import org.AngelosAura.app.game.map.TileCollisions;
 import org.junit.jupiter.api.Test;
@@ -36,7 +40,12 @@ final class MemoizationPuzzleTest {
             var base = puzzle.doors().stream().filter(door -> door.references().isEmpty()).toList();
             assertEquals(1, base.size());
             roots.add(base.getFirst().number());
-            sawTwoReferences |= puzzle.doors().stream().anyMatch(door -> door.references().size() == 2);
+            var finalDoor = puzzle.door(puzzle.finalDoorNumber());
+            assertEquals("Sum of all other passwords", finalDoor.expression());
+            var expectedReferences = new HashSet<>(IntStream.rangeClosed(1, DOORS.size()).boxed().toList());
+            expectedReferences.remove(finalDoor.number());
+            assertEquals(expectedReferences, new HashSet<>(finalDoor.references()));
+            sawTwoReferences |= puzzle.doors().stream().anyMatch(door -> door != finalDoor && door.references().size() == 2);
             var answers = new HashMap<Integer, Integer>();
             while (answers.size() < DOORS.size()) {
                 int before = answers.size();
@@ -44,7 +53,7 @@ final class MemoizationPuzzleTest {
                     if (answers.containsKey(door.number()) || !answers.keySet().containsAll(door.references())) {
                         continue;
                     }
-                    int answer = solve(door, answers);
+                    int answer = door == finalDoor ? answers.values().stream().mapToInt(Integer::intValue).sum() : solve(door, answers);
                     assertTrue(answer >= 0 && answer <= 999_999);
                     assertFalse(puzzle.isUnlocked(door.number()));
                     assertFalse(puzzle.submit(door.number(), answer == 999_999 ? answer - 1 : answer + 1));
@@ -58,6 +67,44 @@ final class MemoizationPuzzleTest {
         }
         assertTrue(roots.size() > 1);
         assertTrue(sawTwoReferences);
+    }
+
+    /**
+     * Checks that only the final sum unlocks the configured map exit.
+     *
+     * <p>Uses one door so the sum of its empty set of prerequisites is zero.
+     */
+    @Test
+    void finalSumUnlocksTheConfiguredMapExit() {
+        var path = Path.of("fixture");
+        var doorTile = new Tile(2, 4);
+        var destination = new Tile(4, 2);
+        var exit = new MapTeleport(doorTile, "arena", destination);
+        var map = new MapDefinition(path, false, 1, Map.of(), List.of(), null, List.of(), null, null, null, exit, false);
+        var assets =
+                new GameAssets(
+                        "puzzle",
+                        Map.of("puzzle", map),
+                        path,
+                        path,
+                        Map.of(),
+                        null,
+                        Map.of(),
+                        Stats.DEFAULT,
+                        Stats.DEFAULT,
+                        List.of(),
+                        List.of(),
+                        Map.of(),
+                        Map.of());
+        var session = new GameSession(new MapGeometry(8, 8, TileCollisions.EMPTY, List.of(doorTile)), new GameTuning(), assets, null, null);
+        var puzzle = session.memoization();
+        assertFalse(puzzle.submit(1, 1));
+        assertNull(session.takeTeleport());
+        assertTrue(puzzle.submit(1, 0));
+        assertEquals(exit, session.takeTeleport());
+        assertTrue(puzzle.restore(puzzle.snapshot()).isComplete());
+        var legacy = new MemoizationPuzzle.Progress(puzzle.snapshot().seed(), List.of(doorTile), List.of(1), List.of(), false);
+        assertFalse(puzzle.restore(legacy).isComplete());
     }
 
     /** Finds only nearby doors during gameplay and restores the same generated clues and unlocked password. */

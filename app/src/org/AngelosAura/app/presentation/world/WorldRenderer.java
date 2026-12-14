@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import org.AngelosAura.app.game.DoveBoss;
 import org.AngelosAura.app.game.GameSession;
 import org.AngelosAura.app.game.GameSession.DamageImpact;
 import org.AngelosAura.app.game.GameSession.SwordSwing;
@@ -254,6 +255,13 @@ public final class WorldRenderer implements Disposable {
         if (nextLayer < depthLayers.size()) {
             terrainDrawCalls += mapRenderer.renderDepthLayers(nextLayer, depthLayers.size());
         }
+        var boss = session.boss();
+        if (boss != null && (!boss.projectiles().isEmpty() || boss.impact() != null)) {
+            batch.begin();
+            drawBossAttacks(batch, boss);
+            batch.end();
+            mobDrawCalls += batch.renderCalls;
+        }
 
         float barHeight = HEALTH_BAR_HEIGHT_PIXELS / tileSize;
         float barOffset = (HEALTH_BAR_HEIGHT_PIXELS + HEALTH_BAR_GAP_PIXELS) / tileSize;
@@ -271,12 +279,38 @@ public final class WorldRenderer implements Disposable {
         }
         for (Mob mob : mobs) {
             float barY = mob.y() - barOffset;
-            if ((mob instanceof Skeleton || (mob != roomPlayer && mob.health() < mob.maxHealth())) && visible(mob.x(), barY, width, barHeight)) {
+            if ((mob instanceof Skeleton || mob instanceof DoveBoss || (mob != roomPlayer && mob.health() < mob.maxHealth()))
+                    && visible(mob.x(), barY, width, barHeight)) {
                 HealthBar.draw(shapes, mob, mob.x(), barY, width, barHeight);
             }
         }
         shapes.end();
         if (translucent) Gdx.gl.glDisable(GL20.GL_BLEND);
+    }
+
+    /**
+     * Draws the fan and ring animations and the latest damaging impact in world coordinates.
+     *
+     * <p>Time: O(p + f) average and worst case for p shots and f frames in the three artwork timelines.<br>
+     * Space: O(1) average and worst case beyond the sprite batch.
+     */
+    private void drawBossAttacks(SpriteBatch batch, DoveBoss boss) {
+        if (!boss.projectiles().isEmpty()) {
+            float size = 0.8f;
+            var volley = mobTextures.get("boss-projectile").current();
+            var ring = mobTextures.get("boss-ring").current();
+            for (var shot : boss.projectiles()) {
+                float x = shot.x() - size / 2f;
+                float y = shot.y() - size / 2f;
+                if (visible(x, y, size, size)) batch.draw(shot.ring() ? ring : volley, x, y, size, size);
+            }
+        }
+        var impact = boss.impact();
+        var artwork = mobTextures.get("boss-impact");
+        if (impact != null && artwork != null) {
+            float size = 1.05f;
+            batch.draw(artwork.onceAt((long) (impact.age() * 1000f)), impact.x() - size / 2f, impact.y() - size / 2f, size, size);
+        }
     }
 
     /** Returns whether the impact is still tinting the actor's sprite. */
@@ -298,7 +332,7 @@ public final class WorldRenderer implements Disposable {
 
     /** Applies the actor’s sprite scale in O(1) average and worst-case time and space. */
     private static float actorWidth(Mob mob, float width) {
-        return mob instanceof Dove ? width * DOVE_SPRITE_SCALE : width;
+        return mob instanceof Dove || mob instanceof DoveBoss ? width * DOVE_SPRITE_SCALE : width;
     }
 
     /** Draws sparks when their world-space footprint intersects the view. */

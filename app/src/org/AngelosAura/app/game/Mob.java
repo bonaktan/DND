@@ -124,15 +124,20 @@ public abstract class Mob {
         return true;
     }
 
+    /** Returns the damage remaining after the actor's defense in O(1) average and worst-case time and space. */
+    protected int damageAfterDefense(int damage) {
+        return damage;
+    }
+
     /**
-     * Subtracts damage from vulnerable actors and reports any health loss before they can move or respawn.
+     * Applies damage after defense and reports any health loss before an actor can move or respawn.
      *
      * <p>Time and space: O(1) average and worst case, plus the damage observer.
      */
     protected final void takeDamage(int damage) {
         if (!takesDamage()) return;
         int previousHealth = health;
-        health = Math.max(0, health - damage);
+        health = Math.max(0, health - damageAfterDefense(damage));
         if (health < previousHealth && damageObserver != null) damageObserver.accept(this);
     }
 

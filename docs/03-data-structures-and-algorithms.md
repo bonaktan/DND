@@ -10,24 +10,24 @@ For an eight-topic defense, show [arrays](#arrays-and-bit-sets), [hashing](#hash
 
 The topic list gives examples. For each one you show, explain the problem it solves, how the implementation works, and why it fits.
 
-| Topic on the rubric | Where to explain it in DND |
-| --- | --- |
-| Arrays | [Inventory slots and flattened tile indices](#arrays-and-bit-sets) |
-| Linked lists | [libGDX JSON siblings](#linked-lists-and-stacks) and [ordered map definitions](#hash-maps-and-ordered-hash-collections) |
-| Stacks | [libGDX parser stack and the Java call stack in the maze](#linked-lists-and-stacks) |
-| Queues | [Pacman reachability and the route frontier](#fifo-queues) |
-| Recursion | [Maze insertion](#avl-insertion-and-binary-search-tree-lookup) and [traversal and save reconstruction](#depth-first-traversal-and-preorder-reconstruction) |
-| Searching | [Inventory linear search](#linear-search-and-nearest-placement) and [binary search tree navigation](#avl-insertion-and-binary-search-tree-lookup) |
-| Sorting | [Back-to-front rendering and timing percentiles](#sorting-and-merging) |
-| Hashing | [Configuration lookup and map-session reuse](#hash-maps-and-ordered-hash-collections) |
-| Trees | [Generated AVL maze](#avl-binary-search-tree) |
-| Heaps | [Priority queues for mob routes](#min-heaps) |
-| Graphs | [Movement grids and puzzle dependencies](#graphs) |
-| BFS / DFS | [Reachable tiles](#breadth-first-search) and [depth-first maze traversal](#depth-first-traversal-and-preorder-reconstruction) |
-| Dijkstra | [Shortest weighted mob detours](#dijkstra-a-and-greedy-best-first-search) |
-| MST (Prim / Kruskal) | [Prim on Pacman rover checkpoints](#prims-minimum-spanning-tree-and-rover-patrol) |
-| Dynamic programming | [Password tabulation](#bottom-up-password-tabulation) and [Bellman–Ford relaxation](#bellmanford-for-the-route-guide) |
-| Greedy algorithms | [Greedy best-first pursuit](#dijkstra-a-and-greedy-best-first-search) and [Roman numeral formatting](#greedy-roman-numeral-formatting) |
+| Topic on the rubric | Where to explain it in DND | Reporter
+| --- | --- | --- |
+| Arrays | [Inventory slots and flattened tile indices](#arrays-and-bit-sets) | aki (Inventory)
+| Linked lists | [libGDX JSON siblings](#linked-lists-and-stacks) and [ordered map definitions](#hash-maps-and-ordered-hash-collections) | Bonny (low prio!!!)
+| Stacks | [libGDX parser stack and the Java call stack in the maze](#linked-lists-and-stacks) | bonny (low prio!!!)
+| Queues | [Pacman reachability and the route frontier](#fifo-queues) | bonny
+| Recursion | [Maze insertion](#avl-insertion-and-binary-search-tree-lookup) and [traversal and save reconstruction](#depth-first-traversal-and-preorder-reconstruction) | karasu (maze)
+| Searching | [Inventory linear search](#linear-search-and-nearest-placement) and [binary search tree navigation](#avl-insertion-and-binary-search-tree-lookup) | aki (inventory)
+| Sorting | [Back-to-front rendering and timing percentiles](#sorting-and-merging) | aki (low prio)
+| Hashing | [Configuration lookup and map-session reuse](#hash-maps-and-ordered-hash-collections) | malgapo (low prio)
+| Trees | [Generated AVL maze](#avl-binary-search-tree) | krasu
+| Heaps | [Priority queues for mob routes](#min-heaps) | bon
+| Graphs | [Movement grids and puzzle dependencies](#graphs) | aki
+| BFS / DFS | [Reachable tiles](#breadth-first-search) and [depth-first maze traversal](#depth-first-traversal-and-preorder-reconstruction) | aki
+| Dijkstra | [Shortest weighted mob detours](#dijkstra-a-and-greedy-best-first-search) | bon
+| MST (Prim / Kruskal) | [Prim on Pacman rover checkpoints](#prims-minimum-spanning-tree-and-rover-patrol) | bon
+| Dynamic programming | [Password tabulation](#bottom-up-password-tabulation) and [Bellman–Ford relaxation](#bellmanford-for-the-route-guide) | christian
+| Greedy algorithms | [Greedy best-first pursuit](#dijkstra-a-and-greedy-best-first-search) and [Roman numeral formatting](#greedy-roman-numeral-formatting) | christian
 
 ### Additional applications
 
@@ -98,7 +98,7 @@ flowchart TD
 ### Arrays and bit sets
 
 - **Inventory slots.** An `Item[]` holds eight numbered slots. All UI actions use the same offset, `slot - 1`, and a drop leaves a `null` entry so the other slot numbers stay stable. A fixed array matches the fixed set of hotkeys. Access and replacement take O(1), a full scan takes O(s), and storage is O(s) for s slots. [`Inventory.itemAt`](../app/src/org/AngelosAura/app/game/Inventory.java#L122)
-- **Tile and door indices.** Navigation flattens coordinates to `y * columns + x` and uses that index in distance and predecessor arrays. Pacman uses the same indexing for reachable cells, collected orbs, and key flags in `BitSet` fields. Door answers also have a direct index, `doorNumber - 1`, independent of generation order. Dense integer IDs give O(1) indexed access without a lookup table. Grid arrays take O(V) entries for V tiles, bit sets pack V flags into O(V) bits, and door answers take O(d) entries for d doors. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanRun` grid fields](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L106) · [`MemoizationPuzzle.addDoor`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L198)
+- **Tile and door indices.** Navigation flattens coordinates to `y * columns + x` and uses that index in distance and predecessor arrays. Pacman uses the same indexing for reachable cells, collected orbs, and key flags in `BitSet` fields. Door answers also have a direct index, `doorNumber - 1`, independent of generation order. Dense integer IDs give O(1) indexed access without a lookup table. Grid arrays take O(V) entries for V tiles, bit sets pack V flags into O(V) bits, and door answers take O(d) entries for d doors. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanRun` grid fields](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L106) · [`MemoizationPuzzle.addDoor`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L233)
 
 The inventory hotkey and the tile coordinates each give a direct index into their respective storage. The values here are illustrative.
 
@@ -198,7 +198,7 @@ flowchart TD
 ### Graphs
 
 - **Movement graph.** Vertices are integer sprite origins, and each edge clears a collision sweep with the actor's footprint. Mob navigation generates up to eight neighbors on demand so it can use the current footprint without storing a separate adjacency list. The Route Guide builds up to four directed edges per tile once per refresh because repeated passes reuse the same collision and risk scores. This gives O(V) search storage with generated neighbors or O(V + E) storage including the guide's explicit E edges, where E ≤ 4V for the guide. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanRun.guideEdges`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L466)
-- **Door dependency graph.** A prerequisite door points to a dependent door through a reference in the dependent clue. Each clue has up to two references and can refer only to doors already generated. This makes the graph acyclic and gives the generator a dependency order up front. The clues store O(d) vertices and edges for d doors. [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L129)
+- **Door dependency graph.** A prerequisite door points to a dependent door through a reference in the dependent clue. Each arithmetic clue has up to two references to earlier doors. The final clue references every earlier door. This makes the graph acyclic and gives the generator a dependency order up front. The clues store O(d) vertices and edges for d doors. [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L152)
 - **Rover checkpoint graph.** Each vertex is an authored checkpoint. The weight of a candidate connection is its collision-free route length. Prim keeps one best weight and parent per checkpoint and measures edges as needed, avoiding a full matrix of routes. The selected edges are stored as child lists with O(k) total tree state for k checkpoints, plus one temporary route search. [`Navigation.minimumSpanningPatrol`](../app/src/org/AngelosAura/app/game/Navigation.java#L74)
 
 Movement edges connect origins the footprint can traverse. Door edges point from prerequisites to the door whose clue uses those answers.
@@ -401,7 +401,7 @@ SAMPLE_FALLBACK(tile, chosen, count):
 
 ### Sampling without replacement and shuffling
 
-The AVL generator draws unique keys until the maze reaches the required height. It picks uniformly from the unused suffix of a key array, then fills the chosen position with the old front value and advances the front. This is the selection step of a partial Fisher–Yates shuffle. The door puzzle uses `Collections.shuffle` on an array-backed list to randomize dependency order independently of physical room numbering. [`TreeMazePuzzle.generate`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L57) · [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L129)
+The AVL generator draws unique keys until the maze reaches the required height. It picks uniformly from the unused suffix of a key array, then fills the chosen position with the old front value and advances the front. This is the selection step of a partial Fisher–Yates shuffle. The door puzzle uses `Collections.shuffle` on an array-backed list to randomize dependency order independently of physical room numbering. [`TreeMazePuzzle.generate`](../app/src/org/AngelosAura/app/game/map/tree/TreeMazePuzzle.java#L57) · [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L152)
 
 ```text
 GENERATE_MAZE(random):
@@ -517,12 +517,13 @@ RESTORE_MAZE(input, target):
 
 ### Bottom-up password tabulation
 
-The Memoization puzzle needs consistent passwords for clues that reuse other doors' answers. The first clue uses literal operands. Each later clue reads one or two answers from earlier in the shuffled order. The generator evaluates each clue and immediately stores its result at `answers[doorNumber - 1]`. Physical door numbers can differ from dependency order. If Door II holds 18, a clue using `[Door II] × 3` reads 18 and caches 54. Future references reuse that answer. [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L129) · [`reference`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L193) · [`addDoor`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L198) · [`submit`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L233) · [Password tests](../app/test/org/AngelosAura/app/game/map/memoization/MemoizationPuzzleTest.java)
+The Memoization puzzle needs consistent passwords for clues that reuse other doors' answers. The first clue uses literal operands. Each subsequent arithmetic clue reads one or two answers from earlier in the shuffled order. The generator stores each result at `answers[doorNumber - 1]` and limits their running sum to 999,999. The last door in evaluation order asks for that sum. Physical door numbers can differ from dependency order. If Door II holds 18, a clue using `[Door II] × 3` reads 18 and caches 54. Future references reuse that answer. [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L152) · [`reference`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L228) · [`addDoor`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L233) · [`submit`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L278) · [Password tests](../app/test/org/AngelosAura/app/game/map/memoization/MemoizationPuzzleTest.java)
 
 ```text
 GENERATE_DOORS(doorCount):
     order ← SHUFFLED_DOOR_ORDER(doorCount)
-    for i from 0 to doorCount - 1:
+    total ← 0
+    for i from 0 to doorCount - 2:
         door ← order[i]
         if i = 0:
             (left, operator, right) ← random literal equation with an integer answer
@@ -539,17 +540,25 @@ GENERATE_DOORS(doorCount):
                     operator ← subtract
             else:
                 (operator, right) ← choose bounded literal arithmetic for left.value
-        answers[door - 1] ← apply operator to left.value and right.value
+        answer ← apply operator to left.value and right.value
+        if total + answer > MAX_ANSWER:
+            replace the clue with subtraction from the first referenced password
+            answer ← smaller value within the remaining sum budget
+        answers[door - 1] ← answer
         clues[door - 1] ← format expression and record referenced door numbers
+        total ← total + answer
+    finalDoor ← order[doorCount - 1]
+    clues[finalDoor - 1] ← sum of all other door passwords
 
 SUBMIT(door, guess):
-    if guess ≠ answers[door - 1]:
+    expected ← total if door is finalDoor, otherwise answers[door - 1]
+    if guess ≠ expected:
         return false
     set unlocked[door - 1]
     return true
 ```
 
-**Time.** O(d) for d doors with bounded operands and at most two references each. Sorting door locations during setup adds O(d log d). Each submission checks one answer in O(1). **Space.** O(d) for the answer table, generated clues, and generation order. [`MemoizationPuzzle` constructor](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L104)
+**Time.** O(d) for d doors with bounded operands and O(d) total references. Sorting door locations during setup adds O(d log d). Each submission checks one answer in O(1). **Space.** O(d) for the answer table, generated clues, and generation order. [`MemoizationPuzzle` constructor](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L112)
 
 ### Bellman–Ford for the Route Guide
 
@@ -601,7 +610,7 @@ RELAX_GUIDE(seeds, edges, order):
 
 ### Greedy Roman numeral formatting
 
-Door labels use a descending table of Roman numeral values and tokens, including subtractive pairs. The formatter repeatedly takes the largest value that fits the remaining number. For 49 it takes `XL`, then `IX`, yielding `XLIX`. [`MemoizationPuzzle.romanNumber`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L181)
+Door labels use a descending table of Roman numeral values and tokens, including subtractive pairs. The formatter repeatedly takes the largest value that fits the remaining number. For 49 it takes `XL`, then `IX`, yielding `XLIX`. [`MemoizationPuzzle.romanNumber`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L216)
 
 ```text
 ROMAN_NUMBER(number):

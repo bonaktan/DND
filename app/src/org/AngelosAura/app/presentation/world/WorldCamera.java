@@ -44,19 +44,32 @@ public final class WorldCamera {
         this(targetX, targetY, mapColumns, mapRows, new GameTuning());
     }
 
-    /** Initializes the viewport and places the camera at the nearest allowed center to the target. */
+    /** Initializes the viewport and places the camera at the nearest allowed center in O(1) average and worst-case time and space. */
     public WorldCamera(float targetX, float targetY, int mapColumns, int mapRows, GameTuning tuning) {
         camera = new OrthographicCamera();
         this.mapColumns = mapColumns;
         this.mapRows = mapRows;
         this.tuning = tuning;
+        followPosition = new Vector2();
+        followTarget = new Vector2();
+        snapTo(targetX, targetY);
+    }
+
+    /**
+     * Recenters the camera immediately while preserving the window aspect ratio.
+     *
+     * <p>Clamps the new center using the current viewport and clears the previous follow interpolation.<br>
+     * Time: O(1) average and worst case.<br>
+     * Space: O(1) average and worst case.
+     */
+    public void snapTo(float targetX, float targetY) {
         updateViewSize();
         int padding = tuning.get(CAMERA_PADDING_PERCENT);
-        followPosition =
-                new Vector2(
-                        boundedCenter(targetX + TILE_CENTER_OFFSET, viewColumns(), mapColumns, padding),
-                        boundedCenter(targetY + TILE_CENTER_OFFSET, viewRows(), mapRows, padding));
-        followTarget = new Vector2(followPosition);
+        followPosition.set(
+                boundedCenter(targetX + TILE_CENTER_OFFSET, viewColumns(), mapColumns, padding),
+                boundedCenter(targetY + TILE_CENTER_OFFSET, viewRows(), mapRows, padding));
+        followTarget.set(followPosition);
+        followProgress = 1f;
     }
 
     /** Updates the world viewport when the window has a usable size. */

@@ -13,9 +13,54 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Map;
 import org.AngelosAura.app.GameTuning;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Verifies viewport sizing, edge clamping, follow behavior, and live camera tuning. */
 class WorldCameraTest {
+    /**
+     * Checks that a respawn keeps the viewport's pixel scale equal on both axes and cancels an in-flight camera pan.
+     *
+     * <p>Time: O(1) average and worst case per window size.<br>
+     * Space: O(1) average and worst case.
+     */
+    @ParameterizedTest
+    @CsvSource({"1920, 1080", "3440, 1440", "720, 1280"})
+    void recentersAtRespawnWithoutDistortingTheView(int width, int height) {
+        int padding = 10;
+        var tuning =
+                new GameTuning(
+                        Map.of(
+                                CAMERA_VIEW_COLUMNS,
+                                15,
+                                CAMERA_VIEW_ROWS,
+                                5,
+                                CAMERA_ZOOM_PERCENT,
+                                125,
+                                CAMERA_PADDING_PERCENT,
+                                padding,
+                                CAMERA_FOLLOW_MILLIS,
+                                500));
+        var camera = new WorldCamera(50f, 50f, 100, 100, tuning);
+        camera.resize(width, height);
+        camera.follow(80f, 80f, 0.1f);
+        float viewWidth = camera.viewColumns();
+        float viewHeight = camera.viewRows();
+
+        camera.snapTo(99f, 0f);
+        float expectedX = WorldCamera.boundedCenter(99f, viewWidth, 100, padding);
+        float expectedY = WorldCamera.boundedCenter(0f, viewHeight, 100, padding);
+        assertEquals(expectedX, camera.centerX());
+        assertEquals(expectedY, camera.centerY());
+        assertEquals(viewWidth, camera.viewColumns());
+        assertEquals(viewHeight, camera.viewRows());
+        assertEquals(width / camera.viewColumns(), height / camera.viewRows(), 0.0001f);
+
+        camera.follow(99f, 0f, 0.25f);
+        assertEquals(expectedX, camera.centerX());
+        assertEquals(expectedY, camera.centerY());
+    }
+
     /** Checks that a damage shake decays without changing the camera's follow center. */
     @Test
     void damageShakeOffsetsOnlyTheRenderedCenter() {

@@ -12,10 +12,13 @@ import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import org.AngelosAura.app.GameTuning;
+import org.AngelosAura.app.game.DoveBoss.SummonedSkeleton;
+import org.AngelosAura.app.game.SaveGame.BossState;
 import org.AngelosAura.app.game.SaveGame.Drop;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.PlayerState;
 import org.AngelosAura.app.game.SaveGame.Stack;
+import org.AngelosAura.app.game.SaveGame.SummonState;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
 import org.AngelosAura.app.game.map.MapGeometry;
@@ -43,6 +46,10 @@ public final class GameSession {
     public static final float DAMAGE_EFFECT_SECONDS = 0.32f;
     private static final float MAX_SIMULATION_SECONDS = 0.25f;
     private static final String GUARD_SWORD = "guard-sword";
+    private static final String NECKLACE = "necklace";
+    private static final float NECKLACE_DEFENSE_SECONDS = 15f;
+    private static final float NECKLACE_COOLDOWN_SECONDS = 60f;
+    private static final int NECKLACE_SWORD_BONUS = 5;
     private static final float SWING_SECONDS = 0.22f;
     private static final float SWING_COOLDOWN = 0.4f;
     private static final float SWING_RANGE = 1.65f;
@@ -69,12 +76,18 @@ public final class GameSession {
     private final List<HostileEncounter> hostiles = new ArrayList<>();
     private final List<HostileEncounter> readyHostiles = new ArrayList<>();
     private Dove dove;
+    private DoveBoss boss;
+    private MobCollisions summonCollisions;
     private PacmanRun pacman;
     private MemoizationPuzzle memoization;
+    private MapTeleport memoizationExit;
     private boolean mazeEncounter;
     private Room treeRoom;
     private int completionBonus;
     private float swordCooldown;
+    private float necklaceDefenseSeconds;
+    private float necklaceCooldownSeconds;
+    private boolean defeatPending;
     private boolean warpedAtEdge;
     private boolean attackPending;
     private float facingX = 1f;
@@ -178,6 +191,7 @@ public final class GameSession {
                         : new PlayerSpawn(arrival.x(), arrival.y()));
         if (!geometry.memoizationDoors().isEmpty()) {
             memoization = new MemoizationPuzzle(geometry.memoizationDoors(), ThreadLocalRandom.current().nextLong());
+            memoizationExit = assets.completionTeleport();
         }
         String startingItem = assets.startingItem();
         if (carriedInventory == null && startingItem != null) {
@@ -223,6 +237,11 @@ public final class GameSession {
             dove = new Dove(doveSpawn.tile().x(), doveSpawn.tile().y(), doveSpawn.story());
             registerMob(dove, skeletonCollisions, true);
         }
+        if (assets.bossSpawn() != null) {
+            boss = new DoveBoss(assets.bossSpawn());
+            summonCollisions = skeletonCollisions;
+            registerMob(boss, skeletonCollisions, true);
+        }
         mazeEncounter = assets.mazeSection() != null;
         for (var spawn : assets.skeletonPositions()) {
             addHostile(new Skeleton(spawn.x(), spawn.y()), spawn, skeletonCollisions);
@@ -256,6 +275,16 @@ public final class GameSession {
     /** Returns the active Pacman objectives, when present. */
     public PacmanRun pacman() {
         return pacman;
+    }
+
+    /** Returns the boss encounter, including a defeated boss, in O(1) average and worst-case time and space. */
+    public DoveBoss boss() {
+        return boss;
+    }
+
+    /** Reports whether Dove's boss encounter is active in O(1) average and worst-case time and space. */
+    public boolean bossFightActive() {
+        return boss != null && boss.health() > 0;
     }
 
     /**
@@ -311,9 +340,17 @@ public final class GameSession {
         return player;
     }
 
-    /** Resolves a crossing or map completion and credits the one-time reward. */
+    /**
+     * Resolves a crossing or puzzle completion and credits any one-time reward.
+     *
+     * <p>Time and space: O(1) average and worst case beyond the existing maze and Pacman reward operations.
+     */
     public MapTeleport takeTeleport() {
         completionBonus = 0;
+        if (memoizationExit != null && memoization.isComplete()) {
+            var door = memoization.door(memoization.finalDoorNumber());
+            return new MapTeleport(door.tile(), memoizationExit.targetMap(), memoizationExit.arrival());
+        }
         var teleport = player.takeTeleport();
         if (teleport == null && treeRoom != null && treeRoom.section().reachedTarget(player.x(), player.y())) {
             completionBonus = treeRoom.finish();
@@ -361,7 +398,7 @@ public final class GameSession {
     }
 
     /**
-     * Copies the player's facing, health, lifetime XP, and upgrades into the new map.
+     * Copies the player's facing, health, lifetime XP, upgrades, and necklace cooldown into the new map.
      *
      * <p>Time: O(n) average and worst case for n inventory slots when restoring purchased tools.<br>
      * Space: O(1) average and worst case.
@@ -370,6 +407,8 @@ public final class GameSession {
         player.setEarnedExperience(previous.player.earnedExperience());
         player.setEconomy(previous.economy());
         player.setPotionTimers(previous.player.strengthPotionSeconds(), previous.player.speedPotionSeconds());
+        necklaceDefenseSeconds = 0f;
+        necklaceCooldownSeconds = previous.necklaceCooldownSeconds;
         restorePurchasedTools();
         player.carryHealthFrom(previous.player);
         player.carryFacingFrom(previous.player);
@@ -430,6 +469,45 @@ public final class GameSession {
             if (item.id().equals(potion.itemId)) return potion;
         }
         return null;
+    }
+
+    /** Reports whether the selected item is the necklace in O(1) average and worst-case time and space. */
+    public boolean holdingNecklace() {
+        var selected = inventory.selectedItem();
+        return selected != null && NECKLACE.equals(selected.id());
+    }
+
+    /** Activates the selected necklace for a living player in the boss fight in O(1) average and worst-case time and space. */
+    public boolean activateSelectedNecklace() {
+        if (!bossFightActive() || player.health() == 0 || !holdingNecklace() || necklaceCooldownSeconds > 0f) return false;
+        necklaceDefenseSeconds = NECKLACE_DEFENSE_SECONDS;
+        necklaceCooldownSeconds = NECKLACE_COOLDOWN_SECONDS;
+        return true;
+    }
+
+    /** Returns the remaining defense boost in O(1) average and worst-case time and space. */
+    public float necklaceDefenseSeconds() {
+        return necklaceDefenseSeconds;
+    }
+
+    /** Returns the remaining cooldown in O(1) average and worst-case time and space. */
+    public float necklaceCooldownSeconds() {
+        return necklaceCooldownSeconds;
+    }
+
+    /**
+     * Checks whether the necklace is carried in an active boss fight.
+     *
+     * <p>Time: O(n) average and worst case for n inventory slots.<br>
+     * Space: O(1) average and worst case.
+     */
+    private boolean hasBossNecklace() {
+        if (!bossFightActive()) return false;
+        for (int slot = 1; slot <= inventory.slotCount(); slot++) {
+            var item = inventory.itemAt(slot);
+            if (item != null && NECKLACE.equals(item.id())) return true;
+        }
+        return false;
     }
 
     /**
@@ -509,7 +587,7 @@ public final class GameSession {
         return inventory;
     }
 
-    /** Captures player origins, health, earned XP, purchases, and potion durations in constant time and space. */
+    /** Captures player origins, health, earned XP, purchases, and effect timers in O(1) average and worst-case time and space. */
     public PlayerState savePlayer(String mapId) {
         return new PlayerState(
                 mapId,
@@ -519,7 +597,9 @@ public final class GameSession {
                 player.earnedExperience(),
                 economy(),
                 player.strengthPotionSeconds(),
-                player.speedPotionSeconds());
+                player.speedPotionSeconds(),
+                necklaceDefenseSeconds,
+                necklaceCooldownSeconds);
     }
 
     /**
@@ -541,15 +621,19 @@ public final class GameSession {
         player.setEarnedExperience(state.earnedXp());
         player.setEconomy(state.economy());
         player.setPotionTimers(state.strengthPotionSeconds(), state.speedPotionSeconds());
+        necklaceCooldownSeconds = Math.min(NECKLACE_COOLDOWN_SECONDS, state.necklaceCooldownSeconds());
+        necklaceDefenseSeconds = hasBossNecklace() ? Math.min(NECKLACE_DEFENSE_SECONDS, state.necklaceDefenseSeconds()) : 0f;
         restorePurchasedTools();
         damageImpacts.remove(player);
+        defeatPending = false;
         player.restoreSavedHealth(state.health());
     }
 
     /**
-     * Captures ordered drops, hostile health, and any puzzle progress.
+     * Captures ordered drops, hostile health, and any puzzle or boss progress.
      *
-     * <p>The encounter list retains defeated hostiles after the live mob list removes them.
+     * <p>The encounter list retains defeated authored hostiles after the live mob list removes them. Living summons are stored in order because
+     * multiple summons can share a home.
      *
      * <p>Time: O(n + t + d) average and O(n² + t + d²) worst case for n drops and hostiles, t timed maze tiles and d puzzle doors.<br>
      * Space: O(n + t + d) average and worst case for the snapshots.
@@ -560,20 +644,27 @@ public final class GameSession {
             drops.add(new Drop(new Stack(drop.item().id(), drop.item().qty), new PlayerSpawn(drop.x(), drop.y())));
         }
         var health = new HashMap<Tile, Integer>();
+        var summons = new ArrayList<SummonState>();
         for (var encounter : hostiles) {
-            health.put(encounter.start, encounter.mob.health());
+            if (encounter.mob instanceof SummonedSkeleton) {
+                if (encounter.mob.health() > 0) summons.add(new SummonState(encounter.start, encounter.mob.health()));
+            } else {
+                health.put(encounter.start, encounter.mob.health());
+            }
         }
-        return new MapState(drops, health, pacman == null ? null : pacman.snapshot(), memoization == null ? null : memoization.snapshot());
+        var bossState = boss == null ? null : new BossState(boss.health(), boss.warmupRemaining(), boss.waveRespawnRemaining(), summons);
+        return new MapState(drops, health, pacman == null ? null : pacman.snapshot(), memoization == null ? null : memoization.snapshot(), bossState);
     }
 
     /**
-     * Restores saved drops, hostile health, and puzzle progress, including saves from the previous maze layout.
+     * Restores saved drops, hostile health, and puzzle or boss progress, including saves from the previous maze layout.
      *
-     * <p>Moves obstructed maze drops to open tiles and matches previous skeleton spawn tiles by encounter order.
+     * <p>Moves obstructed maze drops to open tiles and matches previous skeleton spawn tiles by encounter order. Recreates living summons at their
+     * saved homes if they still fit on the map.
      *
      * <p>Time: O(s + c) average and worst case for s encounters and c saved cell visits, plus inventory lookups and up to O(d * n) collision queries
-     * for d drops on n tiles, and O(p log p) to regenerate p door clues.<br>
-     * Space: O(d + s + p) for restored drops, removal bookkeeping, and door state.
+     * for d drops on n tiles, O(p log p) to regenerate p door clues, and up to O(m(n + m)) for m summons and n map tiles or existing mobs.<br>
+     * Space: O(d + s + p + m) for restored drops, removal bookkeeping, door state, and summons.
      */
     public void restoreMap(MapState state, GameAssets assets) {
         var maze = assets.mazeSection();
@@ -606,6 +697,21 @@ public final class GameSession {
         }
         if (memoization != null && state.memoization() != null) {
             memoization = memoization.restore(state.memoization());
+        }
+        if (boss != null && state.boss() != null) {
+            removeSummons();
+            boss.restore(state.boss());
+            if (boss.health() == 0) {
+                mobs.remove(boss);
+            } else {
+                for (var summon : state.boss().summons()) {
+                    if (summon.home().x() < columns && summon.home().y() < rows) {
+                        var skeleton = new SummonedSkeleton(summon.home());
+                        skeleton.restoreSavedHealth(summon.health());
+                        addHostile(skeleton, summon.home(), summonCollisions);
+                    }
+                }
+            }
         }
     }
 
@@ -804,6 +910,13 @@ public final class GameSession {
         update(dx, dy, false, seconds, workers);
     }
 
+    /** Consumes the notification for a lethal attack in O(1) average and worst-case time and space. */
+    public boolean takeDefeatNotice() {
+        boolean pending = defeatPending;
+        defeatPending = false;
+        return pending;
+    }
+
     /**
      * Advances the map simulation for one frame.
      *
@@ -828,12 +941,15 @@ public final class GameSession {
         }
         float elapsed = Math.min(seconds, MAX_SIMULATION_SECONDS);
         simulationTime += elapsed;
+        necklaceDefenseSeconds = Math.max(0f, necklaceDefenseSeconds - elapsed);
+        necklaceCooldownSeconds = Math.max(0f, necklaceCooldownSeconds - elapsed);
         if (!damageImpacts.isEmpty()) damageImpacts.values().removeIf(impact -> damageImpactAge(impact) >= DAMAGE_EFFECT_SECONDS);
         if (pacman != null) {
             pacman.advance(seconds);
             pacman.collectAlong(player.x(), player.y(), player.x(), player.y(), collisions);
         }
         swordCooldown = Math.max(0f, swordCooldown - elapsed);
+        boolean bossWaveWasCleared = hostiles.isEmpty();
         if (attackPending && swordCooldown == 0f && player.health() > 0) {
             swingSword();
         }
@@ -850,7 +966,7 @@ public final class GameSession {
             refreshPacmanExit();
             if (!player.hasPendingTeleport() && player.health() > 0) warpAtPacmanEdge(dx, dy);
         }
-        if (player.health() > 0) {
+        if (player.health() > 0 && !updateBoss(elapsed, startX, startY, bossWaveWasCleared)) {
             updateHostiles(elapsed, warpedAtEdge ? 0f : player.x() - startX, warpedAtEdge ? 0f : player.y() - startY);
         }
         if (treeRoom != null) {
@@ -893,14 +1009,62 @@ public final class GameSession {
         swingingSword = selected;
         swingX = facingX;
         swingY = facingY;
-        int damage = player.swordDamage();
+        long necklaceBonus = hasBossNecklace() ? NECKLACE_SWORD_BONUS : 0L;
+        int damage = (int) Math.min(Integer.MAX_VALUE, player.swordDamage() + necklaceBonus);
         mobs.removeIf(target -> {
-            if (target instanceof Skeleton && Math.hypot(target.x() - player.x(), target.y() - player.y()) <= SWING_RANGE && clearMeleePath(target)) {
+            if ((target instanceof Skeleton || target instanceof DoveBoss)
+                    && Math.hypot(target.x() - player.x(), target.y() - player.y()) <= SWING_RANGE
+                    && clearMeleePath(target)) {
                 target.takeDamage(damage);
                 return target.health() == 0;
             }
             return false;
         });
+        if (boss != null) {
+            if (boss.health() == 0) {
+                necklaceDefenseSeconds = 0f;
+                boss.resetAttacks();
+                removeSummons();
+            } else {
+                hostiles.removeIf(encounter -> encounter.mob instanceof SummonedSkeleton && encounter.mob.health() == 0);
+            }
+        }
+    }
+
+    /**
+     * Resolves Dove's attacks and skeleton waves, reporting whether the player was defeated.
+     *
+     * <p>Time: O(p + n) average and worst case for p shots and n mobs between waves, plus terrain and respawn queries.<br>
+     * Space: O(1) auxiliary space, plus any new projectiles or summons.
+     */
+    private boolean updateBoss(float elapsed, float startX, float startY, boolean waveWasCleared) {
+        if (boss == null || boss.health() == 0) return false;
+        if (boss.advanceWave(elapsed, waveWasCleared)) spawnBossWave();
+        int damage = boss.advanceAttacks(elapsed, player, startX, startY, collisions);
+        return damage > 0 && damagePlayer(damage);
+    }
+
+    /**
+     * Dismisses the boss's summons and preserves all other actors.
+     *
+     * <p>Time: O(n) average and worst case for n mobs and encounters.<br>
+     * Space: O(n) worst case for array removal marks.
+     */
+    private void removeSummons() {
+        hostiles.removeIf(encounter -> encounter.mob instanceof SummonedSkeleton);
+        mobs.removeIf(mob -> mob instanceof SummonedSkeleton);
+    }
+
+    /**
+     * Places one pursuing skeleton at each summon position when a wave is due.
+     *
+     * <p>Time: O(s(n + s)) average and worst case for s spawn positions and n existing mobs, plus placement queries.<br>
+     * Space: O(s) average and worst case for the new actors and encounters.
+     */
+    private void spawnBossWave() {
+        for (var spawn : boss.waveSpawns()) {
+            addHostile(new SummonedSkeleton(spawn), spawn, summonCollisions);
+        }
     }
 
     /**
@@ -951,18 +1115,35 @@ public final class GameSession {
         }
     }
 
-    /** Applies a ready attack and resets the encounter and Pacman keys after a defeat. */
+    /** Applies a ready skeleton attack and starts its cooldown in O(1) time and space, plus any player reset. */
     private boolean attackWith(HostileEncounter encounter) {
         encounter.cooldown = SKELETON_COOLDOWN;
-        player.takeDamage(15);
+        return damagePlayer(15);
+    }
+
+    /**
+     * Applies necklace defense to attacks and resets active encounters when the player is defeated.
+     *
+     * <p>Time: O(1) average and worst case for a nonlethal hit and O(n + p) on defeat for n encounters and p shots, plus placement and puzzle
+     * queries.<br>
+     * Space: O(n) worst case for removal marks, plus placement and puzzle scratch.
+     */
+    private boolean damagePlayer(int damage) {
+        int mitigatedDamage = necklaceDefenseSeconds > 0f ? damage - damage / 2 : damage;
+        player.takeDamage(mitigatedDamage);
         if (player.health() > 0) {
             return false;
         }
+        defeatPending = true;
         player.restoreHealth();
         arriveAt(entryPosition);
         if (pacman != null) {
             pacman.resetKeys(playerHitboxes, player.x(), player.y());
             refreshPacmanExit();
+        }
+        if (bossFightActive()) {
+            boss.resetFight();
+            removeSummons();
         }
         for (var survivor : hostiles) {
             if (survivor.mob.health() > 0) {

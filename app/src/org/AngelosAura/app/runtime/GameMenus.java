@@ -12,11 +12,13 @@ import java.util.List;
  * Space: O(n) average and worst case for the map list and main menu rows.
  */
 final class GameMenus {
-    /** Identifies the visible menu or active gameplay. */
+    /** Identifies the active play, menu, or end-of-run screen. */
     enum Screen {
         MAIN("Choose a map", ""),
         PLAYING("", ""),
         PAUSED("Paused", "resume"),
+        DEFEATED("You Died", ""),
+        VICTORY("You Win", ""),
         LOAD_SLOTS("Load Game", "back"),
         SAVE_SLOTS("Save Game", "back");
 
@@ -35,10 +37,13 @@ final class GameMenus {
         NONE,
         PLAY,
         LOAD,
-        SAVE
+        SAVE,
+        SHOP
     }
 
     private static final List<String> PAUSE_ENTRIES = List.of("Resume", "Save Game", "Main menu");
+    private static final List<String> DEFEAT_ENTRIES = List.of("Continue", "Shop");
+    private static final List<String> VICTORY_ENTRIES = List.of("New Game");
     private final List<String> maps;
     private final boolean[] occupied = new boolean[SaveStore.SLOT_COUNT];
     private Screen screen = Screen.MAIN;
@@ -78,11 +83,13 @@ final class GameMenus {
         return selected + 1;
     }
 
-    /** Returns the row count for navigation and mouse hit testing. */
+    /** Returns the current row count in O(1) average and worst-case time and space. */
     int entryCount() {
         return switch (screen) {
             case MAIN -> maps.size() + 2;
             case LOAD_SLOTS, SAVE_SLOTS -> occupied.length + 1;
+            case DEFEATED -> DEFEAT_ENTRIES.size();
+            case VICTORY -> VICTORY_ENTRIES.size();
             case PLAYING, PAUSED -> PAUSE_ENTRIES.size();
         };
     }
@@ -112,7 +119,11 @@ final class GameMenus {
             entries.add("Back");
             return entries;
         }
-        return PAUSE_ENTRIES;
+        return switch (screen) {
+            case DEFEATED -> DEFEAT_ENTRIES;
+            case VICTORY -> VICTORY_ENTRIES;
+            default -> PAUSE_ENTRIES;
+        };
     }
 
     /** Selects a menu entry by index. */
@@ -153,7 +164,19 @@ final class GameMenus {
         screen = Screen.PLAYING;
     }
 
-    /** Handles menu navigation or returns the command associated with the selected row. */
+    /** Pauses the run on the defeat screen in O(1) average and worst-case time and space. */
+    void showDefeat() {
+        screen = Screen.DEFEATED;
+        selected = 0;
+    }
+
+    /** Ends gameplay on the victory screen in O(1) average and worst-case time and space. */
+    void showVictory() {
+        screen = Screen.VICTORY;
+        selected = 0;
+    }
+
+    /** Handles menu navigation and returns the selected command in O(1) average and worst-case time and space. */
     Action activate() {
         if (screen == Screen.MAIN) {
             if (selected < maps.size()) {
@@ -163,6 +186,12 @@ final class GameMenus {
             if (selected == maps.size()) return Action.PLAY;
             screen = Screen.LOAD_SLOTS;
             selected = 0;
+        } else if (screen == Screen.DEFEATED) {
+            if (selected == 1) return Action.SHOP;
+            startPlaying();
+        } else if (screen == Screen.VICTORY) {
+            screen = Screen.MAIN;
+            selected = selectedMap;
         } else if (screen == Screen.PAUSED) {
             if (selected == 1) {
                 screen = Screen.SAVE_SLOTS;

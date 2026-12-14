@@ -20,9 +20,11 @@ import org.AngelosAura.app.game.Inventory;
 import org.AngelosAura.app.game.Item;
 import org.AngelosAura.app.game.Mob.Stats;
 import org.AngelosAura.app.game.SaveGame;
+import org.AngelosAura.app.game.SaveGame.BossState;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.MazeState;
 import org.AngelosAura.app.game.SaveGame.PlayerState;
+import org.AngelosAura.app.game.SaveGame.SummonState;
 import org.AngelosAura.app.game.content.GameAssets;
 import org.AngelosAura.app.game.content.GameAssets.ItemArtwork;
 import org.AngelosAura.app.game.content.GameAssets.MapDefinition;
@@ -41,6 +43,31 @@ import org.junit.jupiter.api.io.TempDir;
 /** Exercises save replacement, clean startup restoration, and invalid save handling. */
 class SaveStoreTest {
     @TempDir Path directory;
+
+    /** Verifies boss saves retain living summons and timers, including necklace timers from older saves. */
+    @Test
+    void roundTripsBossEncounter() throws IOException {
+        var session = new GameSession(10, 10);
+        var home = new Tile(2, 6);
+        var boss = new BossState(113, 1.25, 2.25, List.of(new SummonState(home, 12), new SummonState(home, 60)));
+        var spawn = new PlayerSpawn(5, 5);
+        var player = new PlayerState("boss", spawn, spawn, 90, 0, Economy.EMPTY, 0f, 0f, 8.5f, 53.5f);
+        var saved =
+                new SaveGame(player, session.inventory().saveState(), Map.of("boss", new MapState(List.of(), Map.of(), null, null, boss)), Map.of());
+        var store = SaveStore.forSlot(directory, 1);
+        store.write(saved);
+        assertEquals(saved, store.read());
+        var file = directory.resolve("save.json");
+        Files.writeString(
+                file,
+                Files.readString(file)
+                        .replace("necklaceDefenseSeconds", "necklaceImmunitySeconds")
+                        .replace("\"waveRespawnRemaining\":2.25", "\"summonRemaining\":17.25,\"nextSummon\":1"));
+        var legacy = store.read();
+        assertEquals(8.5f, legacy.player().necklaceDefenseSeconds());
+        assertEquals(5d, legacy.maps().get("boss").boss().waveRespawnRemaining());
+        assertEquals(boss.summons(), legacy.maps().get("boss").boss().summons());
+    }
 
     /** Checks that every numbered slot persists independently and Slot 1 can read an existing save file. */
     @Test

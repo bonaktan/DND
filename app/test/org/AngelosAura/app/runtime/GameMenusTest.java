@@ -8,6 +8,47 @@ import org.junit.jupiter.api.Test;
 
 /** Checks navigation and the commands for starting and saving runs. */
 class GameMenusTest {
+    /** Verifies that victory offers a new game through map selection, where another map can be chosen. */
+    @Test
+    void startsAnotherRunAfterVictory() {
+        var menus = new GameMenus(List.of("village", "boss"), "boss");
+        menus.startPlaying();
+        menus.showVictory();
+        assertEquals(GameMenus.Screen.VICTORY, menus.screen());
+        assertEquals("You Win", menus.screen().title);
+        assertEquals(List.of("New Game"), menus.entries());
+        assertEquals(1, menus.entryCount());
+
+        assertEquals(Action.NONE, menus.activate());
+        assertEquals(GameMenus.Screen.MAIN, menus.screen());
+        assertEquals("boss", menus.selectedMapId());
+        menus.select(0);
+        menus.activate();
+        menus.select(2);
+        assertEquals(Action.PLAY, menus.activate());
+        assertEquals("village", menus.selectedMapId());
+    }
+
+    /** Verifies that the defeat shop opens without resuming the run and Continue resumes it. */
+    @Test
+    void acknowledgesDefeatWithoutStartingAnotherRun() {
+        var menus = new GameMenus(List.of("boss"), "boss");
+        menus.startPlaying();
+        menus.showDefeat();
+        assertEquals(GameMenus.Screen.DEFEATED, menus.screen());
+        assertEquals("You Died", menus.screen().title);
+        assertEquals(List.of("Continue", "Shop"), menus.entries());
+        assertEquals(2, menus.entryCount());
+        menus.escape();
+        assertEquals(GameMenus.Screen.DEFEATED, menus.screen());
+        menus.select(1);
+        assertEquals(Action.SHOP, menus.activate());
+        assertEquals(GameMenus.Screen.DEFEATED, menus.screen());
+        menus.select(0);
+        assertEquals(Action.NONE, menus.activate());
+        assertEquals(GameMenus.Screen.PLAYING, menus.screen());
+    }
+
     /** Checks that map selection, resume, and returning to the main menu work. */
     @Test
     void selectsMapsAndReturnsThroughPauseMenu() {

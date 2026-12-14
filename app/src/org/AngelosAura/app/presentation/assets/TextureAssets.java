@@ -137,6 +137,16 @@ public final class TextureAssets implements Disposable {
     }
 
     /**
+     * Samples a single playback from an elapsed time, holding the last frame after it ends.
+     *
+     * <p>Time: O(f) average and worst-case upper bound for f frames.<br>
+     * Space: O(1) average and worst case.
+     */
+    public Texture onceAt(long elapsedMillis) {
+        return at(Math.clamp(elapsedMillis, 0L, loopDuration - 1L));
+    }
+
+    /**
      * Selects the texture for a given elapsed time.
      *
      * <p>Wraps elapsed milliseconds into the loop period and linearly scans the frame durations until the offset falls within a frame.
