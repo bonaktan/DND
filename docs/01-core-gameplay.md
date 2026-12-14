@@ -1,4 +1,4 @@
-# DND - Core Gameplay
+# The King in Yellow - Core Gameplay
 **Use of AI Declaration:** AI was **not used** to create the original requirements and story treatment. AI was used to document the playable build.
 
 ## Playable build
@@ -16,7 +16,7 @@ The standard run visits five map entries. See the [player guide](../README.md#pl
 Save and load are available through five local slots. The course brief and original story treatment below record the design targets for the project.
 
 ##  Deliverables Overview
-The project's goal is to make an RPG Dungeon and Dragons game that satisfies the requirements, restrictions, and criteria set by the course instructor.
+The project's goal is to make a role-playing game that satisfies the requirements, restrictions, and criteria set by the course instructor.
 
 ### Project Requirements
 Create an interactive adventure game that demonstrates multiple Data Structures and Algorithms concepts.

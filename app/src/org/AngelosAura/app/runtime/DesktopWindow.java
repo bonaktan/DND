@@ -22,7 +22,7 @@ public final class DesktopWindow {
     /** Opens fullscreen on the primary display with a stencil buffer for circular HUD clipping. */
     public void open(ApplicationListener listener, GameTuning tuning) {
         var config = new Lwjgl3ApplicationConfiguration();
-        config.setTitle("DND - Alpha");
+        config.setTitle("The King in Yellow - Alpha");
         config.setStencilBits(8);
         config.setFullscreenMode(Lwjgl3ApplicationConfiguration.getDisplayMode());
         config.setForegroundFPS(tuning.get(RENDER_FPS));

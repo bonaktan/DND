@@ -15,6 +15,7 @@ import org.AngelosAura.app.game.content.GameAssets.MapDefinition;
 import org.AngelosAura.app.game.content.GameAssets.PlayerSpawn;
 import org.AngelosAura.app.game.map.MapTeleport.Tile;
 import org.AngelosAura.app.game.map.TileCollisions;
+import org.AngelosAura.app.game.mob.DoveBoss;
 import org.AngelosAura.app.game.mob.Skeleton;
 import org.junit.jupiter.api.Test;
 

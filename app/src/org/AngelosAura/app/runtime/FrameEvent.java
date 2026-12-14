@@ -10,7 +10,7 @@ import jdk.jfr.Timespan;
 /** One render callback and the gap until the next callback starts. */
 @Name("dnd.Frame")
 @Label("Game frame")
-@Category("DND")
+@Category("The King in Yellow")
 @StackTrace(false)
 final class FrameEvent extends Event {
     @Timespan long interval;

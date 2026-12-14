@@ -2,9 +2,7 @@ package org.AngelosAura.app.game.map.pacman;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.BitSet;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -37,13 +35,6 @@ public final class PacmanRun {
     private static final double ORB_RADIUS = 0.68;
     private static final double PLAYER_ORB_RADIUS = 0.12;
     private static final double ORB_REACH = ORB_RADIUS + PLAYER_ORB_RADIUS;
-    private static final double GUIDE_THREAT_RANGE = Skeleton.REACH + 0.65;
-    private static final double GUIDE_NEARBY_KEY_DISTANCE = 4.0;
-    private static final Comparator<GuideReturn> GUIDE_SAFETY = Comparator.comparingLong(GuideReturn::melee).thenComparingLong(GuideReturn::nearby);
-    private static final Comparator<GuideReturn> GUIDE_ORDER =
-            GUIDE_SAFETY.thenComparingLong(GuideReturn::xp).thenComparingDouble(GuideReturn::distance);
-    private static final Comparator<GuideReturn> NEARBY_KEY_ORDER =
-            GUIDE_SAFETY.thenComparingDouble(GuideReturn::distance).thenComparingLong(GuideReturn::xp);
 
     /** Holds the five keys, four chaser homes, gate location, and time benchmark for a maze. */
     public record Rules(List<Tile> checkpoints, List<Tile> chaserSpawns, Path skeletonTexture, int parSeconds, Tile gate) {
@@ -111,6 +102,7 @@ public final class PacmanRun {
     private final BitSet collectedOrbs = new BitSet();
     private final BitSet carriedKeys = new BitSet();
     private final int reachableCount;
+    private final PacmanGuide guide;
     private List<Tile> keySpawns;
     private int collectedOrbCount;
     private double elapsedSeconds;
@@ -135,6 +127,7 @@ public final class PacmanRun {
         orbCells = reachableCells(collisions, x, y);
         openEdges = edgeTiles(orbCells);
         reachableCount = orbCells.cardinality();
+        guide = new PacmanGuide(columns, rows, orbCells, reachableCount, ORB_REACH, cell -> pickupAt(cell) == Pickup.XP);
         if (!isReachable(exit.x(), exit.y())) {
             throw new IllegalArgumentException("Pacman exit must be reachable from the entrance");
         }
@@ -310,12 +303,15 @@ public final class PacmanRun {
         }
     }
 
-    /** Reads the ground item in a cell without allocating a stack for every reachable tile. */
+    /** Reads the ground item at a coordinate in O(1) average and worst-case time and space. */
     public Pickup pickupAt(int x, int y) {
-        if (!isReachable(x, y)) return null;
-        int index = y * columns + x;
-        if (keyCells.get(index)) return carriedKeys.get(index) ? null : Pickup.KEY;
-        return collectedOrbs.get(index) ? null : Pickup.XP;
+        return isReachable(x, y) ? pickupAt(y * columns + x) : null;
+    }
+
+    /** Reads an item from the pickup bit sets at a reachable index in O(1) average and worst-case time and space. */
+    private Pickup pickupAt(int cell) {
+        if (keyCells.get(cell)) return carriedKeys.get(cell) ? null : Pickup.KEY;
+        return collectedOrbs.get(cell) ? null : Pickup.XP;
     }
 
     /** Reports whether a checkpoint still holds a key. */
@@ -333,20 +329,6 @@ public final class PacmanRun {
         return exitUnlocked() ? openTerrain : lockedTerrain;
     }
 
-    /** Stores the signed returns for combat exposure, XP, and distance in priority order. */
-    private record GuideReturn(long melee, long nearby, long xp, double distance) {
-        /** Adds a movement segment's signed returns to the return accumulated so far. */
-        GuideReturn plus(GuideReturn segment) {
-            return new GuideReturn(melee + segment.melee(), nearby + segment.nearby(), xp + segment.xp(), distance + segment.distance());
-        }
-    }
-
-    /** Stores one directed, traversable cardinal move and its signed return for this search. */
-    private record GuideEdge(int from, int to, GuideReturn value) {}
-
-    /** Holds the best known return and predecessor indexed by tile. */
-    private record GuidePaths(GuideReturn[] returns, int[] parents) {}
-
     /**
      * Finds a route that prioritizes nearby keys and then XP when there are no enemy positions to score.
      *
@@ -358,169 +340,19 @@ public final class PacmanRun {
     }
 
     /**
-     * Finds a safe route to an outstanding key or the unlocked exit and favors keys within short walking distance.
+     * Routes to a remaining key or the unlocked exit using the current pickups and enemy positions.
      *
-     * <p>Bellman–Ford relaxes traversable cardinal edges from the seeded origins around the player. Return components are compared in order: melee
-     * exposure, nearby exposure, XP, and distance. A fresh orb earns -1 XP. Every cardinal step subtracts from distance, so every cycle strictly
-     * lowers the return and an optimal route uses at most one visit per tile. A second search for nearby keys compares distance before XP while
-     * preserving the best attainable safety. Both searches reuse edge scores and store returns and predecessors in flat arrays.
+     * <p>The guide reuses the legal grid moves for the current footprint and scores them anew for each request.
      *
-     * <p>Time: O(n + m + e(m + p)) per refresh for n map tiles, e edges, m living hostiles, and p passes, plus collision queries. The average upper
-     * bound and worst case are O(n² + n m), since e is at most 4n and each search uses at most n - 1 passes.<br>
-     * Space: O(n) average and worst case for the edges, search state, and returned route.
+     * <p>Time: O(n + m + e(m + p)) average and worst case for n map tiles, m enemies, e legal moves, and p relaxation passes, plus collision queries.
+     * <br>
+     * Space: O(n) average and worst case for the grid and path search.
      */
     public List<Tile> guideRoute(MobCollisions collisions, float startX, float startY, List<Skeleton> hostiles) {
         if (completed) return List.of();
         boolean unlocked = exitUnlocked();
-        var terrain = terrain();
-        int size = Math.multiplyExact(columns, rows);
-        var seeds = new GuideReturn[size];
-        for (int y = Math.max(0, (int) Math.floor(startY)); y <= Math.min(rows - 1, (int) Math.ceil(startY)); y++) {
-            for (int x = Math.max(0, (int) Math.floor(startX)); x <= Math.min(columns - 1, (int) Math.ceil(startX)); x++) {
-                if (isReachable(x, y) && collisions.clearPath(startX, startY, x, y)) {
-                    int cell = y * columns + x;
-                    double distance = Math.hypot(startX - x, startY - y);
-                    seeds[cell] = guideSegmentReturn(startX, startY, x, y, entryXpReturn(startX, startY, x, y), 0.0 - distance, hostiles, terrain);
-                }
-            }
-        }
-
         var goals = unlocked ? List.of(exit) : keySpawns.stream().filter(this::hasKey).toList();
-        var edges = guideEdges(collisions, hostiles, terrain);
-        var paths = guidePaths(seeds, edges, GUIDE_ORDER);
-        int goal = guideGoal(goals, paths, GUIDE_ORDER, Double.POSITIVE_INFINITY);
-        if (goal < 0) return List.of();
-
-        if (!unlocked) {
-            // A straight-line distance is only a lower bound. The route itself must fit the limit.
-            var nearbyKeys = goals.stream().filter(key -> Math.hypot(startX - key.x(), startY - key.y()) <= GUIDE_NEARBY_KEY_DISTANCE).toList();
-            if (!nearbyKeys.isEmpty()) {
-                var nearbyPaths = guidePaths(seeds, edges, NEARBY_KEY_ORDER);
-                int nearbyGoal = guideGoal(nearbyKeys, nearbyPaths, NEARBY_KEY_ORDER, GUIDE_NEARBY_KEY_DISTANCE);
-                if (nearbyGoal >= 0 && GUIDE_SAFETY.compare(nearbyPaths.returns()[nearbyGoal], paths.returns()[goal]) >= 0) {
-                    goal = nearbyGoal;
-                    paths = nearbyPaths;
-                }
-            }
-        }
-        var route = new ArrayList<Tile>();
-        for (int cell = goal; cell >= 0; cell = paths.parents()[cell]) {
-            route.add(new Tile(cell % columns, cell / columns));
-        }
-        return List.copyOf(route.reversed());
-    }
-
-    /**
-     * Relaxes the shared grid edges with the requested ordering of signed returns.
-     *
-     * <p>Time: O(n + e p) average upper bound and worst case for n tiles, e edges, and p passes.<br>
-     * Space: O(n) average and worst case for the return and predecessor arrays.
-     */
-    private GuidePaths guidePaths(GuideReturn[] seeds, List<GuideEdge> edges, Comparator<GuideReturn> order) {
-        var best = seeds.clone();
-        var parents = new int[seeds.length];
-        Arrays.fill(parents, -1);
-        for (int pass = 1; pass < reachableCount; pass++) {
-            boolean improved = false;
-            for (var edge : edges) {
-                var from = best[edge.from()];
-                if (from == null) continue;
-                var candidate = from.plus(edge.value());
-                var current = best[edge.to()];
-                if (current == null || order.compare(candidate, current) > 0) {
-                    best[edge.to()] = candidate;
-                    parents[edge.to()] = edge.from();
-                    improved = true;
-                }
-            }
-            if (!improved) break;
-        }
-
-        return new GuidePaths(best, parents);
-    }
-
-    /**
-     * Selects the highest-ranked reachable objective within the allowed walking distance.
-     *
-     * <p>Time: O(k) average and worst case for k candidate objectives.<br>
-     * Space: O(1) average and worst case.
-     */
-    private int guideGoal(List<Tile> goals, GuidePaths paths, Comparator<GuideReturn> ranking, double maxDistance) {
-        int goal = -1;
-        var best = paths.returns();
-        for (Tile tile : goals) {
-            int cell = tile.y() * columns + tile.x();
-            if (best[cell] == null || -best[cell].distance() > maxDistance) continue;
-            int order = goal < 0 ? 1 : ranking.compare(best[cell], best[goal]);
-            if (order > 0 || (order == 0 && cell < goal)) goal = cell;
-        }
-        return goal;
-    }
-
-    /**
-     * Builds and scores legal cardinal moves once for the current gate and hostile positions.
-     *
-     * <p>Time: O(n + e + e m) average and worst case for n tiles, e edges, and m living hostiles, plus collision queries.<br>
-     * Space: O(e) average and worst case for the directed edges.
-     */
-    private List<GuideEdge> guideEdges(MobCollisions collisions, List<Skeleton> hostiles, TileCollisions terrain) {
-        var edges = new ArrayList<GuideEdge>();
-        for (int cell = orbCells.nextSetBit(0); cell >= 0; cell = orbCells.nextSetBit(cell + 1)) {
-            int x = cell % columns;
-            int y = cell / columns;
-            for (int direction = 0; direction < 4; direction++) {
-                int nx = x + (direction == 0 ? -1 : direction == 1 ? 1 : 0);
-                int ny = y + (direction == 2 ? -1 : direction == 3 ? 1 : 0);
-                if (!isReachable(nx, ny) || !collisions.clearPath(x, y, nx, ny)) continue;
-                int xp = pickupAt(nx, ny) == Pickup.XP ? -1 : 0;
-                edges.add(new GuideEdge(cell, ny * columns + nx, guideSegmentReturn(x, y, nx, ny, xp, -1, hostiles, terrain)));
-            }
-        }
-        return edges;
-    }
-
-    /**
-     * Calculates one segment's signed return using swept exposure checks.
-     *
-     * <p>Uses the same center-to-center sight check as melee. A clear segment within reach reduces the primary return, and a clear segment within the
-     * surrounding buffer reduces the secondary return. Distance is the length of the segment in tiles.
-     *
-     * <p>Time: O(m) average and worst case for m living hostiles, plus visibility queries.<br>
-     * Space: O(1) average and worst case beyond collision scratch.
-     */
-    private static GuideReturn guideSegmentReturn(
-            float x, float y, int nx, int ny, int xp, double distance, List<Skeleton> hostiles, TileCollisions terrain) {
-        long melee = 0;
-        long nearby = 0;
-        if (x != nx || y != ny) {
-            for (Skeleton hostile : hostiles) {
-                if (GroundItem.touches(hostile.x(), hostile.y(), Skeleton.REACH, x, y, nx, ny, terrain)) {
-                    melee--;
-                } else if (GroundItem.touches(hostile.x(), hostile.y(), GUIDE_THREAT_RANGE, x, y, nx, ny, terrain)) {
-                    nearby--;
-                }
-            }
-        }
-        return new GuideReturn(melee, nearby, xp, distance);
-    }
-
-    /**
-     * Scores the short connection from the player's fractional position with the normal orb pickup test.
-     *
-     * <p>Time: O(1) average and worst case for the bounded neighborhood, plus visibility queries.<br>
-     * Space: O(1) average and worst case beyond collision scratch.
-     */
-    private int entryXpReturn(float startX, float startY, int endX, int endY) {
-        int xp = 0;
-        var terrain = terrain();
-        for (int y = (int) Math.ceil(Math.min(startY, endY) - ORB_REACH); y <= Math.floor(Math.max(startY, endY) + ORB_REACH); y++) {
-            for (int x = (int) Math.ceil(Math.min(startX, endX) - ORB_REACH); x <= Math.floor(Math.max(startX, endX) + ORB_REACH); x++) {
-                if (pickupAt(x, y) == Pickup.XP && GroundItem.touches(x, y, ORB_REACH, startX, startY, endX, endY, terrain)) {
-                    xp--;
-                }
-            }
-        }
-        return xp;
+        return guide.findRoute(collisions, terrain(), startX, startY, hostiles, goals, !unlocked);
     }
 
     /** Returns the remaining level XP. */

@@ -12,8 +12,6 @@ import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import org.AngelosAura.app.GameTuning;
-import org.AngelosAura.app.game.DoveBoss.SummonedSkeleton;
-import org.AngelosAura.app.game.SaveGame.BossState;
 import org.AngelosAura.app.game.SaveGame.Drop;
 import org.AngelosAura.app.game.SaveGame.MapState;
 import org.AngelosAura.app.game.SaveGame.PlayerState;
@@ -33,6 +31,8 @@ import org.AngelosAura.app.game.map.tree.TreeMaze;
 import org.AngelosAura.app.game.map.tree.TreeMazeRun.Room;
 import org.AngelosAura.app.game.mob.Chicken;
 import org.AngelosAura.app.game.mob.Dove;
+import org.AngelosAura.app.game.mob.DoveBoss;
+import org.AngelosAura.app.game.mob.DoveBoss.SummonedSkeleton;
 import org.AngelosAura.app.game.mob.Player;
 import org.AngelosAura.app.game.mob.Skeleton;
 
@@ -652,7 +652,7 @@ public final class GameSession {
                 health.put(encounter.start, encounter.mob.health());
             }
         }
-        var bossState = boss == null ? null : new BossState(boss.health(), boss.warmupRemaining(), boss.waveRespawnRemaining(), summons);
+        var bossState = boss == null ? null : boss.snapshot(summons);
         return new MapState(drops, health, pacman == null ? null : pacman.snapshot(), memoization == null ? null : memoization.snapshot(), bossState);
     }
 

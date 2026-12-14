@@ -10,7 +10,7 @@ For an eight-topic defense, show [arrays](#arrays-and-bit-sets), [hashing](#hash
 
 The topic list gives examples. For each one you show, explain the problem it solves, how the implementation works, and why it fits.
 
-| Topic on the rubric | Where to explain it in DND | Reporter
+| Topic on the rubric | Where to explain it in The King in Yellow | Reporter
 | --- | --- | --- |
 | Arrays | [Inventory slots and flattened tile indices](#arrays-and-bit-sets) | aki (Inventory)
 | Linked lists | [libGDX JSON siblings](#linked-lists-and-stacks) and [ordered map definitions](#hash-maps-and-ordered-hash-collections) | Bonny (low prio!!!)
@@ -31,9 +31,9 @@ The topic list gives examples. For each one you show, explain the problem it sol
 
 ### Additional applications
 
-These examples are also implemented in DND and go beyond the examples named in the table.
+These examples are also implemented in The King in Yellow and go beyond the examples named in the table.
 
-| Topic | Where to explain it in DND |
+| Topic | Where to explain it in The King in Yellow |
 | --- | --- |
 | Bit sets | [Reachability, collected orbs, and key flags](#arrays-and-bit-sets) |
 | Rolling window | [FIFO expiry and a running sum for frame timings](#fifo-queues) |
@@ -98,7 +98,7 @@ flowchart TD
 ### Arrays and bit sets
 
 - **Inventory slots.** An `Item[]` holds eight numbered slots. All UI actions use the same offset, `slot - 1`, and a drop leaves a `null` entry so the other slot numbers stay stable. A fixed array matches the fixed set of hotkeys. Access and replacement take O(1), a full scan takes O(s), and storage is O(s) for s slots. [`Inventory.itemAt`](../app/src/org/AngelosAura/app/game/Inventory.java#L121)
-- **Tile and door indices.** Navigation flattens coordinates to `y * columns + x` and uses that index in distance and predecessor arrays. Pacman uses the same indexing for reachable cells, collected orbs, and key flags in `BitSet` fields. Door answers also have a direct index, `doorNumber - 1`, independent of generation order. Dense integer IDs give O(1) indexed access without a lookup table. Grid arrays take O(V) entries for V tiles, bit sets pack V flags into O(V) bits, and door answers take O(d) entries for d doors. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanRun` grid fields](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L106) · [`MemoizationPuzzle.addDoor`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L233)
+- **Tile and door indices.** Navigation flattens coordinates to `y * columns + x` and uses that index in distance and predecessor arrays. Pacman uses the same indexing for reachable cells, collected orbs, and key flags in `BitSet` fields. Door answers also have a direct index, `doorNumber - 1`, independent of generation order. Dense integer IDs give O(1) indexed access without a lookup table. Grid arrays take O(V) entries for V tiles, bit sets pack V flags into O(V) bits, and door answers take O(d) entries for d doors. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanRun` grid fields](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L97) · [`MemoizationPuzzle.addDoor`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L233)
 
 The inventory hotkey and the tile coordinates each give a direct index into their respective storage. The values here are illustrative.
 
@@ -135,7 +135,7 @@ flowchart LR
 
 ### FIFO queues
 
-- **Search frontiers.** Pacman reachability appends tile IDs to an integer array and reads them with a separate cursor. Each tile enters at most once, so a capacity of V covers the whole search with O(1) operations and O(V) space. Mob BFS uses a growable `ArrayDeque` with amortized O(1) enqueue, O(1) dequeue, and O(V) space. Both preserve discovery order, so the search finishes one layer of grid moves before the next. [`PacmanRun.reachableCells`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L243) · [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197)
+- **Search frontiers.** Pacman reachability appends tile IDs to an integer array and reads them with a separate cursor. Each tile enters at most once, so a capacity of V covers the whole search with O(1) operations and O(V) space. Mob BFS uses a growable `ArrayDeque` with amortized O(1) enqueue, O(1) dequeue, and O(V) space. Both preserve discovery order, so the search finishes one layer of grid moves before the next. [`PacmanRun.reachableCells`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L236) · [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197)
 - **Timing window.** Two synchronized libGDX `LongQueue` instances hold completion times and durations. The earliest sample is at the front, so expiry removes old samples without searching the entire window. Recording and eviction also update the running sum, so a timing snapshot can compute the mean in O(1). Each sample enters and leaves once, giving amortized O(1) work per recording and O(n) peak storage. A single recording can take O(n) when many samples expire or the buffers grow. [`TimingWindow.record`](../app/src/org/AngelosAura/app/runtime/TimingWindow.java#L26)
 
 The reachability queue stores tile IDs between its read cursor and append cursor. The timing window keeps corresponding entries at the same logical position in its two queues.
@@ -172,7 +172,7 @@ flowchart LR
 
 ### Min-heaps
 
-A Java `PriorityQueue` stores the pending origins for Dijkstra, A*, and greedy best-first search. Each mode supplies its own comparator so the lowest-priority value comes out first. The heap avoids scanning the whole frontier every time an origin is selected. Reading the minimum takes O(1), restoring heap order after insertion or removal takes O(log q) for q queued entries, and the heap uses O(q) space. An insertion that grows the backing array can also copy O(q) entries. [`Navigation.findRoute` frontier selection](../app/src/org/AngelosAura/app/game/Navigation.java#L213)
+A Java `PriorityQueue` stores the pending origins for Dijkstra, A*, and greedy best-first search. Each visit stores the priority computed for its search mode, and the heap pops the lowest value first. The heap avoids scanning the whole frontier every time an origin is selected. Reading the minimum takes O(1), restoring heap order after insertion or removal takes O(log q) for q queued entries, and the heap uses O(q) space. An insertion that grows the backing array can also copy O(q) entries. [`Navigation.findRoute` frontier selection](../app/src/org/AngelosAura/app/game/Navigation.java#L213)
 
 The root of this example heap holds the next entry to pop. A parent's priority is at most either child's priority. Siblings can appear in either order.
 
@@ -197,7 +197,7 @@ flowchart TD
 
 ### Graphs
 
-- **Movement graph.** Vertices are integer sprite origins, and each edge clears a collision sweep with the actor's footprint. Mob navigation generates up to eight neighbors on demand so it can use the current footprint without storing a separate adjacency list. The Route Guide builds up to four directed edges per tile once per refresh because repeated passes reuse the same collision and risk scores. This gives O(V) search storage with generated neighbors or O(V + E) storage including the guide's explicit E edges, where E ≤ 4V for the guide. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanRun.guideEdges`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L466)
+- **Movement graph.** Vertices are integer sprite origins, and each edge clears a collision sweep with the actor's footprint. Mob navigation generates up to eight neighbors on demand so it can use the current footprint without storing a separate adjacency list. The Route Guide caches up to four legal directed moves per tile for the current footprint, then computes fresh scores once per refresh for all relaxation passes. This gives O(V) search storage with generated neighbors or O(V + E) storage including the guide's explicit E edges, where E ≤ 4V for the guide. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`PacmanGuide.legalMoves`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanGuide.java#L192)
 - **Door dependency graph.** A prerequisite door points to a dependent door through a reference in the dependent clue. Each arithmetic clue has up to two references to earlier doors. The final clue references every earlier door. This makes the graph acyclic and gives the generator a dependency order up front. The clues store O(d) vertices and edges for d doors. [`MemoizationPuzzle.generate`](../app/src/org/AngelosAura/app/game/map/memoization/MemoizationPuzzle.java#L152)
 - **Rover checkpoint graph.** Each vertex is an authored checkpoint. The weight of a candidate connection is its collision-free route length. Prim keeps one best weight and parent per checkpoint and measures edges as needed, avoiding a full matrix of routes. The selected edges are stored as child lists with O(k) total tree state for k checkpoints, plus one temporary route search. [`Navigation.minimumSpanningPatrol`](../app/src/org/AngelosAura/app/game/Navigation.java#L74)
 
@@ -301,7 +301,7 @@ TIMING_STATISTICS(durations, totalNanos):
 
 ### Breadth-first search
 
-Pacman flood-fills from collision-free tile origins adjacent to the spawn to find where orbs may appear. With the gate closed, another flood fill limits where carried keys may respawn after defeat. The BFS chaser uses the same FIFO visit order and stores predecessors to recover a route with the fewest grid moves from the seeded origins. Diagonal moves count as one move each and cover more distance than cardinal moves. [`PacmanRun.reachableCells`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L243) · [`PacmanRun.resetKeys`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L617) · [Pacman reachability tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java) · [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197)
+Pacman flood-fills from collision-free tile origins adjacent to the spawn to find where orbs may appear. With the gate closed, another flood fill limits where carried keys may respawn after defeat. The BFS chaser uses the same FIFO visit order and stores predecessors to recover a route with the fewest grid moves from the seeded origins. Diagonal moves count as one move each and cover more distance than cardinal moves. [`PacmanRun.reachableCells`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L236) · [`PacmanRun.resetKeys`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L449) · [Pacman reachability tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java) · [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197)
 
 ```text
 REACHABLE_CELLS(start, footprint):
@@ -328,7 +328,7 @@ REACHABLE_CELLS(start, footprint):
 
 ### Dijkstra, A*, and greedy best-first search
 
-Mob pursuit first tests a direct segment and searches the movement grid when terrain blocks it. Cardinal moves cost 1 and diagonal moves cost √2. The four Pacman chasers select these three heap strategies or BFS by spawn index. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`Navigation.remainingDistance`](../app/src/org/AngelosAura/app/game/Navigation.java#L277) · [`PacmanChaser` strategies](../app/src/org/AngelosAura/app/game/map/pacman/PacmanChaser.java#L20) · [Mob pathfinding tests](../app/test/org/AngelosAura/app/game/MobPathfindingTest.java)
+Mob pursuit first tests a direct segment and searches the movement grid when terrain blocks it. Cardinal moves cost 1 and diagonal moves cost √2. The four Pacman chasers select these three heap strategies or BFS by spawn index. [`Navigation.findRoute`](../app/src/org/AngelosAura/app/game/Navigation.java#L197) · [`Navigation.remainingDistance`](../app/src/org/AngelosAura/app/game/Navigation.java#L283) · [`PacmanChaser` strategies](../app/src/org/AngelosAura/app/game/map/pacman/PacmanChaser.java#L20) · [Mob pathfinding tests](../app/test/org/AngelosAura/app/game/MobPathfindingTest.java)
 
 | Algorithm | Heap priority | Problem it solves and update rule |
 | --- | --- | --- |
@@ -387,7 +387,7 @@ FIND_ROUTE(start, target, footprint, mode, allowFallback):
 
 ### Reservoir sampling for unreachable destinations
 
-When an unreachable target permits fallback, navigation picks one uniformly random reachable origin without collecting a separate list. After seeing the kth eligible origin, it replaces the current sample with probability 1/k. Every previous origin had probability 1/(k − 1) and survives with probability (k − 1)/k, so all k origins have probability 1/k. The start itself is excluded, and an actual goal takes priority over the sample. [`Navigation.findRoute` fallback loop](../app/src/org/AngelosAura/app/game/Navigation.java#L231)
+When an unreachable target permits fallback, navigation picks one uniformly random reachable origin without collecting a separate list. After seeing the kth eligible origin, it replaces the current sample with probability 1/k. Every previous origin had probability 1/(k − 1) and survives with probability (k − 1)/k, so all k origins have probability 1/k. The start itself is excluded, and an actual goal takes priority over the sample. [`Navigation.findRoute` fallback loop](../app/src/org/AngelosAura/app/game/Navigation.java#L229)
 
 ```text
 SAMPLE_FALLBACK(tile, chosen, count):
@@ -563,7 +563,7 @@ SUBMIT(door, guess):
 
 ### Bellman–Ford for the Route Guide
 
-The purchased Route Guide finds a route to an outstanding key or the unlocked exit. Edge returns rank melee exposure first, then nearby enemy exposure, XP, and distance. Entering a fresh orb costs **−1 XP**. Each relaxation adds the edge return to its source tile's best known return and updates the destination and predecessor if the new return ranks higher. Repeated passes propagate improvements. Every cardinal step worsens distance, and the other components never improve on a cycle, so the best route can be simple. For a nearby key, a second relaxation run reuses the same edges and ranks distance ahead of XP after safety. The key wins only if the walk is within four tiles and is at least as safe as the default route. [`PacmanRun.guideRoute`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L372) · [`guidePaths`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L419) · [`guideGoal`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L448) · [Detailed Route Guide scoring](02-engine.md#pacman-route-guide) · [Pacman guide tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java)
+The purchased Route Guide finds a route to an outstanding key or the unlocked exit. Edge returns rank melee exposure first, then nearby enemy exposure, XP, and distance. Entering a fresh orb costs **−1 XP**. Each relaxation adds the edge return to its source tile's best known return and updates the destination and predecessor if the new return ranks higher. Repeated passes propagate improvements. Every cardinal step worsens distance, and the other components never improve on a cycle, so the best route can be simple. For a nearby key, a second relaxation run reuses the same edges and ranks distance ahead of XP after safety. The key wins only if the walk is within four tiles and is at least as safe as the default route. [`PacmanRun.guideRoute`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java#L351) · [`guidePaths`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanGuide.java#L142) · [`guideGoal`](../app/src/org/AngelosAura/app/game/map/pacman/PacmanGuide.java#L171) · [Detailed Route Guide scoring](02-engine.md#pacman-route-guide) · [Pacman guide tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java)
 
 ```text
 GUIDE_ROUTE(start, currentTerrain, hostiles):
@@ -571,7 +571,7 @@ GUIDE_ROUTE(start, currentTerrain, hostiles):
         return []
     goals ← [exit] if the gate is unlocked, otherwise the outstanding key locations
     seeds ← scored start segments to reachable corners with a clear sweep
-    edges ← legal directed cardinal moves with precomputed signed returns
+    edges ← cached legal cardinal moves for this footprint with fresh signed returns
     normalOrder ← (melee, nearby, XP, distance)
     nearOrder ← (melee, nearby, distance, XP)
 

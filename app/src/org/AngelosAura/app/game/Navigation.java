@@ -43,8 +43,8 @@ public final class Navigation {
         this.rows = rows;
     }
 
-    /** Holds a queued tile index and its current path distance. */
-    private record Visit(int tile, double distance) {}
+    /** Holds a queued tile, path distance, and precomputed priority in O(1) time and space. */
+    private record Visit(int tile, double distance, double priority) {}
 
     /** Identifies a directed patrol leg for a specific terrain and footprint. */
     private record PatrolLeg(MobCollisions collisions, Waypoint start, Waypoint target) {}
@@ -187,9 +187,9 @@ public final class Navigation {
      * <p>A clear straight segment needs no search. Otherwise a FIFO queue gives breadth-first search, and a min-heap gives Dijkstra, A*, or greedy
      * best-first search by ranking the distance traveled, estimated remaining distance, or both. Each edge must pass the same footprint sweep as
      * movement, including diagonals. A fractional start connects to the corners of its enclosing grid cell that it can reach directly. Distances and
-     * predecessors are indexed by flattened tile coordinates. The returned route excludes the start. If the target is unreachable and random fallback
-     * is enabled, reservoir sampling picks uniformly from the reachable tiles other than the start. The route is empty when no destination is found
-     * or the mob is already at the target.
+     * predecessors are indexed by flattened tile coordinates. Heap visits store their priority so comparisons do not recalculate the heuristic. The
+     * returned route excludes the start. If the target is unreachable and random fallback is enabled, reservoir sampling picks uniformly from the
+     * reachable tiles other than the start. The route is empty when no destination is found or the mob is already at the target.
      *
      * <p>Time: O(n log n) average and worst-case search bound for n map tiles, with O(n) collision queries. A direct route needs just one query.<br>
      * Space: O(n) average and worst-case search bound, plus collision-query scratch.
@@ -211,12 +211,7 @@ public final class Navigation {
         var previous = new int[tileCount];
         boolean firstVisitWins = search == Search.BREADTH_FIRST || search == Search.GREEDY_BEST_FIRST;
         Queue<Visit> frontier =
-                switch (search) {
-                    case BREADTH_FIRST -> new ArrayDeque<>();
-                    case DIJKSTRA -> new PriorityQueue<>(Comparator.comparingDouble(Visit::distance));
-                    case A_STAR -> new PriorityQueue<>(Comparator.comparingDouble(visit -> visit.distance() + remainingDistance(visit, target)));
-                    case GREEDY_BEST_FIRST -> new PriorityQueue<>(Comparator.comparingDouble(visit -> remainingDistance(visit, target)));
-                };
+                search == Search.BREADTH_FIRST ? new ArrayDeque<>() : new PriorityQueue<>(Comparator.comparingDouble(Visit::priority));
         for (int y = Math.max(0, (int) Math.floor(startY)); y <= Math.min(rows - 1, (int) Math.ceil(startY)); y++) {
             for (int x = Math.max(0, (int) Math.floor(startX)); x <= Math.min(columns - 1, (int) Math.ceil(startX)); x++) {
                 if (collisions.clearPath(startX, startY, x, y)) {
@@ -224,7 +219,7 @@ public final class Navigation {
                     double distance = Math.hypot(x - (double) startX, y - (double) startY);
                     distances[tile] = distance;
                     previous[tile] = -1;
-                    frontier.add(new Visit(tile, distance));
+                    frontier.add(visit(tile, distance, search, target));
                 }
             }
         }
@@ -256,7 +251,7 @@ public final class Navigation {
                     if (improves && collisions.clearPath(x, y, nextX, nextY)) {
                         distances[next] = distance;
                         previous[next] = visit.tile();
-                        frontier.add(new Visit(next, distance));
+                        frontier.add(visit(next, distance, search, target));
                     }
                 }
             }
@@ -273,8 +268,19 @@ public final class Navigation {
         return List.copyOf(path.reversed());
     }
 
-    /** Estimates remaining travel by Euclidean distance. */
-    private double remainingDistance(Visit visit, Waypoint target) {
-        return Math.hypot(visit.tile() % columns - target.x(), visit.tile() / columns - target.y());
+    /** Assigns a queued tile's search priority in O(1) average and worst-case time and space. */
+    private Visit visit(int tile, double distance, Search search, Waypoint target) {
+        double priority =
+                switch (search) {
+                    case BREADTH_FIRST, DIJKSTRA -> distance;
+                    case A_STAR -> distance + remainingDistance(tile, target);
+                    case GREEDY_BEST_FIRST -> remainingDistance(tile, target);
+                };
+        return new Visit(tile, distance, priority);
+    }
+
+    /** Estimates remaining travel by Euclidean distance in O(1) average and worst-case time and space. */
+    private double remainingDistance(int tile, Waypoint target) {
+        return Math.hypot(tile % columns - target.x(), tile / columns - target.y());
     }
 }

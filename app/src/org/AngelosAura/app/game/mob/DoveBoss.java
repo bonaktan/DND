@@ -1,14 +1,14 @@
-package org.AngelosAura.app.game;
+package org.AngelosAura.app.game.mob;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.AngelosAura.app.game.Mob;
 import org.AngelosAura.app.game.SaveGame.BossState;
+import org.AngelosAura.app.game.SaveGame.SummonState;
 import org.AngelosAura.app.game.content.GameAssets.BossSpawn;
 import org.AngelosAura.app.game.map.MapTeleport.Tile;
 import org.AngelosAura.app.game.map.TileCollisions;
-import org.AngelosAura.app.game.mob.Player;
-import org.AngelosAura.app.game.mob.Skeleton;
 
 /**
  * Runs Dove's ranged attacks, close-range strikes, and skeleton waves.
@@ -54,7 +54,7 @@ public final class DoveBoss extends Mob {
     private Impact impact;
 
     /** Places Dove with full health and retains the authored summon sequence in O(1) average and worst-case time and space. */
-    DoveBoss(BossSpawn spawn) {
+    public DoveBoss(BossSpawn spawn) {
         super(spawn.tile().x(), spawn.tile().y(), new Stats(650, 0));
         summonSpawns = spawn.summonSpawns();
     }
@@ -70,7 +70,7 @@ public final class DoveBoss extends Mob {
     }
 
     /** Returns the immutable skeleton wave positions in O(1) average and worst-case time and space. */
-    List<Tile> waveSpawns() {
+    public List<Tile> waveSpawns() {
         return summonSpawns;
     }
 
@@ -82,7 +82,7 @@ public final class DoveBoss extends Mob {
      * Time: O(1) average and worst case.<br>
      * Space: O(1) average and worst case.
      */
-    boolean advanceWave(float elapsed, boolean waveWasCleared) {
+    public boolean advanceWave(float elapsed, boolean waveWasCleared) {
         double waveThreshold = WARMUP_SECONDS - OPENING_WAVE_SECONDS;
         boolean openingWavePending = warmupRemaining > waveThreshold;
         warmupRemaining = Math.max(0d, warmupRemaining - elapsed);
@@ -94,11 +94,6 @@ public final class DoveBoss extends Mob {
         }
         waveRespawnRemaining = WAVE_RESPAWN_SECONDS;
         return true;
-    }
-
-    /** Returns the remaining opening countdown in O(1) average and worst-case time and space. */
-    double warmupRemaining() {
-        return warmupRemaining;
     }
 
     /** Selects Dove's boss artwork in O(1) average and worst-case time and space. */
@@ -124,7 +119,7 @@ public final class DoveBoss extends Mob {
      * Time: O(p) average and worst case for p in-flight shots, plus terrain queries.<br>
      * Space: O(p) for active shots and O(1) auxiliary space per step.
      */
-    int advanceAttacks(float elapsed, Mob player, float startX, float startY, TileCollisions terrain) {
+    public int advanceAttacks(float elapsed, Mob player, float startX, float startY, TileCollisions terrain) {
         if (warmupRemaining > 0d) return 0;
         float targetX = player.x() + 0.5f;
         float targetY = player.y() + 0.5f;
@@ -210,13 +205,20 @@ public final class DoveBoss extends Mob {
         return (-along - (float) Math.sqrt(discriminant)) / lengthSquared;
     }
 
-    /** Returns the remaining delay between skeleton waves in O(1) average and worst-case time and space. */
-    double waveRespawnRemaining() {
-        return waveRespawnRemaining;
+    /**
+     * Captures Dove's health and timers together with the session's ordered summons.
+     *
+     * <p>The save copies the living summon states and omits transient attacks.
+     *
+     * <p>Time: O(n) average and worst case for n living summons.<br>
+     * Space: O(n) average and worst case for the immutable snapshot.
+     */
+    public BossState snapshot(List<SummonState> summons) {
+        return new BossState(health(), warmupRemaining, waveRespawnRemaining, summons);
     }
 
     /** Restores durable encounter state in O(p) average and worst-case time to clear p transient shots and O(1) auxiliary space. */
-    void restore(BossState state) {
+    public void restore(BossState state) {
         restoreSavedHealth(state.health());
         warmupRemaining = Math.min(WARMUP_SECONDS, state.warmupRemaining());
         waveRespawnRemaining = Math.min(WAVE_RESPAWN_SECONDS, state.waveRespawnRemaining());
@@ -225,7 +227,7 @@ public final class DoveBoss extends Mob {
     }
 
     /** Clears the fight after player defeat in O(p) average and worst-case time for p shots and O(1) auxiliary space. */
-    void resetFight() {
+    public void resetFight() {
         restoreHealth();
         warmupRemaining = WARMUP_SECONDS;
         waveRespawnRemaining = WAVE_RESPAWN_SECONDS;
@@ -233,7 +235,7 @@ public final class DoveBoss extends Mob {
     }
 
     /** Clears transient attacks in O(p) average and worst-case time for p shots and O(1) auxiliary space. */
-    void resetAttacks() {
+    public void resetAttacks() {
         attackRemaining = 0f;
         volley = 0;
         hitGraceRemaining = 0f;
@@ -241,10 +243,15 @@ public final class DoveBoss extends Mob {
         projectiles.clear();
     }
 
-    /** Pursues the player throughout the boss arena using the ordinary skeleton route planner. */
-    static final class SummonedSkeleton extends Skeleton {
+    /**
+     * Pursues the player throughout the boss arena using the ordinary skeleton route planner.
+     *
+     * <p>Time: O(1) average for direct pursuit and O(n log n) worst case to plan a route on n tiles, plus collision queries.<br>
+     * Space: O(n) average upper bound and worst case for a route search on n tiles.
+     */
+    public static final class SummonedSkeleton extends Skeleton {
         /** Spawns a skeleton at its authored home in O(1) average and worst-case time and space. */
-        SummonedSkeleton(Tile home) {
+        public SummonedSkeleton(Tile home) {
             super(home.x(), home.y());
         }
 

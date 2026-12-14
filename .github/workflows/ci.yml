@@ -114,13 +114,13 @@ jobs:
         if: steps.tag.outputs.commit != ''
         run: |
           ./gradlew --no-daemon :app:distZip
-          mv app/build/distributions/app.zip DND.zip
+          mv app/build/distributions/app.zip The-King-in-Yellow.zip
 
       - uses: actions/upload-artifact@v7
         if: steps.tag.outputs.commit != ''
         with:
           name: desktop-distribution
-          path: DND.zip
+          path: The-King-in-Yellow.zip
           if-no-files-found: error
           overwrite: true
 
@@ -240,7 +240,7 @@ jobs:
             exit 1
           fi
 
-          gh release create "$GITHUB_REF_NAME" DND.zip \
+          gh release create "$GITHUB_REF_NAME" The-King-in-Yellow.zip \
             --verify-tag --generate-notes --prerelease="$PRERELEASE"
 
   auto-release:
@@ -278,7 +278,7 @@ jobs:
         if: steps.version.outputs.version != ''
         run: |
           ./gradlew --no-daemon :app:distZip
-          mv app/build/distributions/app.zip DND.zip
+          mv app/build/distributions/app.zip The-King-in-Yellow.zip
 
       - name: Create tag and release
         if: steps.version.outputs.version != ''
@@ -294,5 +294,5 @@ jobs:
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
             -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA"
-          gh release create "$VERSION" DND.zip --verify-tag \
+          gh release create "$VERSION" The-King-in-Yellow.zip --verify-tag \
             --generate-notes --prerelease="$PRERELEASE"

@@ -56,27 +56,30 @@ final class PacmanRunTest {
         assertEquals(0, session.completionBonus());
     }
 
-    /** Checks both vertical wrap directions and verifies that held movement continues at speed after landing. */
+    /**
+     * Checks that held movement continues at speed after wrapping in either vertical direction.
+     *
+     * <p>Each direction starts a fresh run so a random landing beside the exit cannot affect the other direction.
+     *
+     * <p>Time: O(1) average and worst case for the fixed test geometry and number of steps.<br>
+     * Space: O(1) average and worst case for the fixed test geometry.
+     */
     @Test
     void carriesVerticalVelocityAcrossBothOppositeEdges() {
         var tuning = new GameTuning(Map.of(PLAYER_SPEED, 8, PLAYER_ACCELERATION, 80));
-        var session = new GameSession(GEOMETRY, tuning, assets(new Tile(EXIT.x(), 2)), null, null);
         int top = GEOMETRY.rows() - 1;
-        session.arriveAt(new Tile(12, top));
-        session.update(0, 1, 0.25f);
-        assertTrue(session.warpedAtEdge());
-        assertEquals(0f, session.player().y());
-        session.update(0, 1, 0.0625f);
-        assertFalse(session.warpedAtEdge());
-        assertEquals(0.5f, session.player().y());
-
-        session.arriveAt(new Tile(12, 0));
-        session.update(0, -1, 0.25f);
-        assertTrue(session.warpedAtEdge());
-        assertEquals((float) top, session.player().y());
-        session.update(0, -1, 0.0625f);
-        assertFalse(session.warpedAtEdge());
-        assertEquals(top - 0.5f, session.player().y());
+        for (int direction : new int[] {-1, 1}) {
+            int start = direction > 0 ? top : 0;
+            int opposite = top - start;
+            var session = new GameSession(GEOMETRY, tuning, assets(new Tile(EXIT.x(), 2)), null, null);
+            session.arriveAt(new Tile(12, start));
+            session.update(0, direction, 0.25f);
+            assertTrue(session.warpedAtEdge());
+            assertEquals((float) opposite, session.player().y());
+            session.update(0, direction, 0.0625f);
+            assertFalse(session.warpedAtEdge());
+            assertEquals(opposite + direction * 0.5f, session.player().y());
+        }
     }
 
     /**

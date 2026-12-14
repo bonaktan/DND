@@ -7,7 +7,7 @@
 
 ## 1. Context
 
-DND is a Java desktop RPG. Its entry point loads authored assets and launches a libGDX window. The playable build progresses from the Village through the generated tree maze, Pacman, Memoization, and Dove's boss arena.
+The King in Yellow is a Java desktop RPG. Its entry point loads authored assets and launches a libGDX window. The playable build progresses from the Village through the generated tree maze, Pacman, Memoization, and Dove's boss arena.
 
 The game needs dungeon generation, inventory, shortest paths, enemy prioritization, and save/load. Asset designers and gameplay balancers must be able to change art, text, encounters, and game balance without editing Java or recompiling. [Core gameplay requirements](../01-core-gameplay.md)
 
@@ -31,7 +31,7 @@ The repository was scaffolded with `gradle init`. The build uses Kotlin DSL and 
 
 ## 3. Application Architecture
 
-DND currently has one Gradle subproject, `app`. Keep one subproject and give each part of the game its own Java package as it is introduced.
+The King in Yellow currently has one Gradle subproject, `app`. Keep one subproject and give each part of the game its own Java package as it is introduced.
 
 | Package | Responsibility |
 |---|---|

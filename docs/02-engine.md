@@ -1,7 +1,7 @@
 # Engine guide
 **Use of AI Declaration:** AI was **used** to draft this document, under the supervision of the Project Lead.
 
-DND runs a variable-timestep Java simulation and renders authored tile maps through libGDX and LWJGL3. This guide uses **engine layer** to mean the runtime, simulation, content loading, rendering, and diagnostics inside the single `app` Gradle subproject. The code is under `app/src/org/AngelosAura/app/`. The [architecture ADR](adr/0001-technical-architecture.md) records design decisions and proposals, and the [gameplay specification](01-core-gameplay.md) describes the broader game design.
+The King in Yellow runs a variable-timestep Java simulation and renders authored tile maps through libGDX and LWJGL3. This guide uses **engine layer** to mean the runtime, simulation, content loading, rendering, and diagnostics inside the single `app` Gradle subproject. The code is under `app/src/org/AngelosAura/app/`. The [architecture ADR](adr/0001-technical-architecture.md) records design decisions and proposals, and the [gameplay specification](01-core-gameplay.md) describes the broader game design.
 
 ## Core data structures
 
@@ -138,16 +138,16 @@ For example, if two routes are equally safe, a key three tiles away that costs t
 **How Bellman–Ford finds the highest return**
 
 1. Seed the legal starting tiles with the signed returns of their connections from the player's current position. Every other tile starts unreachable.
-2. Build a list of legal directed edges and score each edge once using the current orb and enemy positions. A move can have a different XP return in the reverse direction because it enters a different tile.
+2. Reuse the legal directed edges when the player footprint and gate state match the previous refresh, or rebuild them with collision sweeps. Score each edge once using the current orb and enemy positions. A move can have a different XP return in the reverse direction because it enters a different tile.
 3. Scan the edges. For each reachable source tile, add the edge return to the source tile's best known return. If that improves the destination tile's return, replace its return and predecessor. This update is called *relaxation*. Repeat until a full pass changes nothing, or until there have been `v - 1` passes for `v` eligible grid tiles.
 4. Compare the reachable objectives in safety, XP, and distance order. If an uncollected key is within four tiles by straight-line distance, run Bellman–Ford again on the same edges with distance ahead of XP. The straight-line check only identifies candidates. The second search measures the actual walk, and its winning key takes priority only if the walk is within four tiles and has the same best safety score.
 5. Equal returns go to the lower tile index. Walk the chosen predecessor chain backward, then reverse it to draw the route. If no objective is reachable, the guide has no route to draw.
 
 Every cardinal step subtracts one from distance, and all higher-priority components either decrease or stay the same. A loop therefore strictly lowers the return, even if it touches zero fresh orbs. An optimal route has no repeated tile, so it takes at most `v - 1` edges after the starting connection. Each complete pass can extend the best known routes by at least one edge. These properties give Bellman–Ford its pass bound and allow early exit when the labels stop changing.
 
-For `n` map tiles, `e` directed edges, `m` living enemies, and `p` total relaxation passes, a refresh uses O(`n + m + e(m + p)`) time plus terrain queries. The worst case is O(`n² + n m`) because there are at most four outgoing steps per tile and each of the at most two searches uses at most `n - 1` passes. Edge returns, the best-return and predecessor arrays, and the resulting path use O(`n`) space. The terrain sweeps and enemy scoring happen before relaxation, so later passes reuse the edge returns.
+For `n` map tiles, `e` directed edges, `m` living enemies, and `p` total relaxation passes, a refresh uses O(`n + m + e(m + p)`) time plus terrain queries. The worst case is O(`n² + n m`) because there are at most four outgoing steps per tile and each of the at most two searches uses at most `n - 1` passes. Edge returns, the best-return and predecessor arrays, and the resulting path use O(`n`) space. The guide checks grid movement when it builds the cached graph. It scores exposure and XP before relaxation, so later passes reuse the edge returns.
 
-The result is optimal for the modeled tile moves, current enemy positions, and the next objective. Enemies react to the player's actual movement, so the guide recalculates frequently. The route score makes no prediction about enemy positions when the player reaches a later segment, and the guide plans one objective at a time. [PacmanRun](../app/src/org/AngelosAura/app/game/map/pacman/PacmanRun.java) · [Guide tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java)
+The result is optimal for the modeled tile moves, current enemy positions, and the next objective. Enemies react to the player's actual movement, so the guide recalculates frequently. The route score makes no prediction about enemy positions when the player reaches a later segment, and the guide plans one objective at a time. [PacmanGuide](../app/src/org/AngelosAura/app/game/map/pacman/PacmanGuide.java) · [Guide tests](../app/test/org/AngelosAura/app/game/PacmanRunTest.java)
 
 ### Chicken spawning, wandering, and patrols
 
@@ -181,7 +181,7 @@ Pacman builds rover patrols once at map setup using Prim’s minimum spanning tr
 
 `DoveBoss` tracks her opening delay, attack timing, projectiles, and skeleton wave timing. She uses line-of-sight melee in close range. Her ranged cycle fires two five-shot fans aimed at the player, then a ten-shot radial ring. Projectiles test relative motion against the player's swept path and check terrain before dealing damage. The boss compacts surviving projectiles in place in O(`p`) time for `p` live shots, plus terrain queries.
 
-The session spawns a wave from the authored summon positions, starts the next wave's timer after the last summon dies, and dismisses the remaining summons when the boss is defeated. The runtime opens the victory menu once Dove's health reaches zero. [DoveBoss](../app/src/org/AngelosAura/app/game/DoveBoss.java) · [Boss configuration](../assets/maps/boss/boss.json)
+The session spawns a wave from the authored summon positions, starts the next wave's timer after the last summon dies, and dismisses the remaining summons when the boss is defeated. The runtime opens the victory menu once Dove's health reaches zero. [DoveBoss](../app/src/org/AngelosAura/app/game/mob/DoveBoss.java) · [Boss configuration](../assets/maps/boss/boss.json)
 
 ## Inventory and world drops
 

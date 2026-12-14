@@ -2,7 +2,7 @@
 
 ## Repository basics
 
-- DND is a Java 25 desktop game. Java sources live in `app/src/` and tests in `app/test/`.
+- The King in Yellow is a Java 25 desktop game. Java sources live in `app/src/` and tests in `app/test/`.
 - From the repo root, use `./run build` to build and `./run test` to test. See [README.md](README.md) for launch and formatting commands.
 - Game content and media live in `assets/`. See [assets/README.md](assets/README.md) for formats and validation.
 

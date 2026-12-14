@@ -1,6 +1,6 @@
-# DND
+# The King in Yellow
 
-DND is a single-player Java desktop RPG.
+The King in Yellow is a single-player Java desktop RPG.
 
 - [Core gameplay](docs/01-core-gameplay.md) covers the course requirements, story treatment, and playable maps.
 - The [engine guide](docs/02-engine.md) explains the runtime, and the [data structures and algorithms guide](docs/03-data-structures-and-algorithms.md) connects the implementation to the course rubric.
@@ -96,4 +96,4 @@ To release, change the `version` assignment in `app/build.gradle.kts` to a newer
 
 For a tagged release, `./run release` or `.\run.bat release` can commit the version bump, create the tag, and push both. The helper requires Python 3, an authenticated GitHub CLI, and a local `main` that matches `origin/main` with no staged changes.
 
-Manually pushed release tags must match the Gradle application version and point to a commit already reachable from `main`. If CI already passed on `main` for the exact tagged commit, the release reuses that result. Otherwise, the tag runs verification on all three platforms. Releases include `DND.zip`. A version such as `1.2.3-rc.1` publishes a prerelease. If publication fails after the tag is created, inspect the tag and workflow logs before completing the release manually.
+Manually pushed release tags must match the Gradle application version and point to a commit already reachable from `main`. If CI already passed on `main` for the exact tagged commit, the release reuses that result. Otherwise, the tag runs verification on all three platforms. Releases include `The-King-in-Yellow.zip`. A version such as `1.2.3-rc.1` publishes a prerelease. If publication fails after the tag is created, inspect the tag and workflow logs before completing the release manually.

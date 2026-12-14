@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import org.AngelosAura.app.game.DoveBoss;
 import org.AngelosAura.app.game.Economy;
 import org.AngelosAura.app.game.SaveGame;
 import org.AngelosAura.app.game.SaveGame.BossState;
@@ -33,6 +32,7 @@ import org.AngelosAura.app.game.map.pacman.PacmanRun;
 import org.AngelosAura.app.game.map.tree.TreeMazePuzzle;
 import org.AngelosAura.app.game.map.tree.TreeMazePuzzle.Node;
 import org.AngelosAura.app.game.map.tree.TreeMazeRun.Progress;
+import org.AngelosAura.app.game.mob.DoveBoss;
 
 /**
  * Reads and atomically replaces a desktop game save slot.
