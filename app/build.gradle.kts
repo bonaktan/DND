@@ -12,7 +12,7 @@ plugins {
     id("com.diffplug.spotless") version "8.12.0"
 }
 
-version = "1.0.0-rc.1"
+version = "1.0.0"
 
 tasks.register("printVersion") {
     val applicationVersion = project.version.toString()

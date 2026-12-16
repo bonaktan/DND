@@ -46,7 +46,7 @@ Walk up to a numbered door and press **E** to read its scroll. One door has a st
 
 Open a scroll to see your purchased **Pen and Paper** below it on the left and your **Calculator** on the right. Click a tool to type into it, or press **Tab** for notes and **C** for the calculator from the scroll. Click the scroll or press **Esc** to return to the tumblers. Away from a door, select either tool in the inventory to open it.
 
-In the shop after Pacman, **Pen and Paper** costs **12 XP** and the **Calculator** costs **10 XP**. In the calculator, type two whole numbers with **+**, **-**, **\***, or **/**, then press **Enter** to calculate. Press **Delete** to clear.
+In the shop after Pacman, **Pen and Paper** costs **12 XP** and the **Calculator** costs **10 XP**. In the calculator, type two or more whole numbers joined by **+**, **-**, **\***, or **/**, then press **Enter**. Multiplication and division are evaluated before addition and subtraction. Press **Delete** to clear.
 
 ## Combat
 
